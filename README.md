@@ -50,6 +50,10 @@ When `qpdf`, `pdftotext` (Poppler), `gs` (Ghostscript), or `soffice` (LibreOffic
 
 Machine-readable checksums and expected assertions are written to [`data/fixtures.jsonl`](data/fixtures.jsonl), the verified baseline report is written to [`results/BASELINE-REPORT.md`](results/BASELINE-REPORT.md), and empirical Ghostscript/`qpdf` remediation tests (`pdfwrite` vector leak vs. `pdfimage24` raster clean vs. `-80.2%` lossless stream compression) are recorded in [`results/CLI-REMEDIATION-MATRIX.md`](results/CLI-REMEDIATION-MATRIX.md) via `python3 scripts/benchmark_cli_remediations.py`.
 
+![PDF Fake-Redaction Byte Leak Audit Across CLI Tools](docs/pdf-redaction-leak-comparison.svg)
+
+*Hugging Face Datasets Mirror Card*: [`huggingface/README.md`](huggingface/README.md) · *GitHub Actions Verification CI*: [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
+
 ---
 
 ## Maintainer & Scope Disclosure
