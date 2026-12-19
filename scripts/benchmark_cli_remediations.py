@@ -22,13 +22,14 @@ CORPUS_DIR = os.path.join(ROOT, "corpus")
 RESULTS_DIR = os.path.join(ROOT, "results")
 
 
-def run_remediation_experiments() -> dict:
+def run_remediation_experiments(write_reports: bool = True) -> dict:
     gs_bin = shutil.which("gs")
     qpdf_bin = shutil.which("qpdf")
     if not gs_bin or not qpdf_bin:
         raise RuntimeError("Both `gs` (Ghostscript) and `qpdf` are required to run CLI remediation experiments.")
 
-    os.makedirs(RESULTS_DIR, exist_ok=True)
+    if write_reports:
+        os.makedirs(RESULTS_DIR, exist_ok=True)
     experiments = []
 
     with tempfile.TemporaryDirectory() as td:
@@ -117,25 +118,26 @@ def run_remediation_experiments() -> dict:
             all_ok = False
 
     report = {"allAssertionsPassed": all_ok, "experiments": experiments}
-    with open(os.path.join(RESULTS_DIR, "cli-remediation-experiments.json"), "w", encoding="utf-8") as f:
-        json.dump(report, f, indent=2, ensure_ascii=False)
-        f.write("\n")
+    if write_reports:
+        with open(os.path.join(RESULTS_DIR, "cli-remediation-experiments.json"), "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2, ensure_ascii=False)
+            f.write("\n")
 
-    md = [
-        "# Empirical CLI Remediation Matrix (`Ghostscript` & `qpdf`)",
-        "",
-        "| ID | Fixture | CLI Transformation | Outcome | Technical Finding |",
-        "| --- | --- | --- | --- | --- |",
-    ]
-    for e in experiments:
-        if "still_leaks" in e:
-            outcome = f"**STILL LEAKS** (`{e['canaries_found'][0]}`)" if e["still_leaks"] else "**CLEAN (`0` byte leaks)**"
-        else:
-            outcome = f"**`-{e['reduction_pct']}%` lossless** (`{e['orig_bytes']}B → {e['compressed_bytes']}B`)"
-        md.append(f"| `{e['id']}` | {e['fixture']} | `{e['command']}` | {outcome} | {e['finding']} |")
+        md = [
+            "# Empirical CLI Remediation Matrix (`Ghostscript` & `qpdf`)",
+            "",
+            "| ID | Fixture | CLI Transformation | Outcome | Technical Finding |",
+            "| --- | --- | --- | --- | --- |",
+        ]
+        for e in experiments:
+            if "still_leaks" in e:
+                outcome = f"**STILL LEAKS** (`{e['canaries_found'][0]}`)" if e["still_leaks"] else "**CLEAN (`0` byte leaks)**"
+            else:
+                outcome = f"**`-{e['reduction_pct']}%` lossless** (`{e['orig_bytes']}B → {e['compressed_bytes']}B`)"
+            md.append(f"| `{e['id']}` | {e['fixture']} | `{e['command']}` | {outcome} | {e['finding']} |")
 
-    with open(os.path.join(RESULTS_DIR, "CLI-REMEDIATION-MATRIX.md"), "w", encoding="utf-8") as f:
-        f.write("\n".join(md) + "\n")
+        with open(os.path.join(RESULTS_DIR, "CLI-REMEDIATION-MATRIX.md"), "w", encoding="utf-8") as f:
+            f.write("\n".join(md) + "\n")
 
     return report
 

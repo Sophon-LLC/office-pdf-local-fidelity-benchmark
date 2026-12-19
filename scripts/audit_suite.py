@@ -125,8 +125,9 @@ def audit_ooxml_file(path: str, fmt: str) -> dict:
     return info
 
 
-def run_benchmark(roundtrip_soffice: bool = False) -> dict:
-    os.makedirs(RESULTS_DIR, exist_ok=True)
+def run_benchmark(roundtrip_soffice: bool = False, write_reports: bool = True) -> dict:
+    if write_reports:
+        os.makedirs(RESULTS_DIR, exist_ok=True)
     with open(MANIFEST_PATH, encoding="utf-8") as mf:
         rows = [json.loads(line) for line in mf if line.strip()]
     results = []
@@ -197,33 +198,34 @@ def run_benchmark(roundtrip_soffice: bool = False) -> dict:
         "results": results,
     }
 
-    with open(os.path.join(RESULTS_DIR, "baseline-verification.json"), "w", encoding="utf-8") as f:
-        json.dump(summary, f, indent=2, ensure_ascii=False)
-        f.write("\n")
+    if write_reports:
+        with open(os.path.join(RESULTS_DIR, "baseline-verification.json"), "w", encoding="utf-8") as f:
+            json.dump(summary, f, indent=2, ensure_ascii=False)
+            f.write("\n")
 
-    md_lines = [
-        "# Baseline Verification Report — Office & PDF Local Fidelity Benchmark (`v1.0.0`)",
-        "",
-        f"- **Total Synthetic Fixtures**: `{summary['totalFixtures']}` (`8` PDF + `6` DOCX + `6` XLSX + `5` PPTX)",
-        f"- **Verification Result**: **`{summary['passedFixtures']} / {summary['totalFixtures']}` PASS**",
-        f"- **Host CLI Cross-Validators**: `qpdf={summary['toolsDetected']['qpdf']}`, `pdftotext={summary['toolsDetected']['pdftotext']}`, `gs={summary['toolsDetected']['ghostscript']}`, `soffice={summary['toolsDetected']['soffice']}`",
-        "",
-        "| ID | Format | Category | Bytes | Key Verification Outcome | Status |",
-        "| --- | :---: | --- | ---: | --- | :---: |",
-    ]
-    for r in results:
-        m = r["metrics"]
-        if r["format"] == "pdf":
-            detail = f"leak={m['leak_detected']}, canaries={m['canaries_detected'] or 'none'}, qpdf_clean={m['qpdf_check_clean']}"
-        else:
-            soff = f", soffice_pdf={m['soffice_export_ms']}ms" if "soffice_export_ms" in m else ""
-            detail = f"opc_valid={m['opc_valid']}, xml_parts={m['xml_parts']}{soff}"
-        md_lines.append(
-            f"| `{r['id']}` | `{r['format'].upper()}` | `{r['category']}` | `{m.get('bytes', '-') if r['format']=='pdf' else '-'}` | {detail} | {'PASS' if r['passed'] else 'FAIL'} |"
-        )
+        md_lines = [
+            "# Baseline Verification Report — Office & PDF Local Fidelity Benchmark (`v1.0.0`)",
+            "",
+            f"- **Total Synthetic Fixtures**: `{summary['totalFixtures']}` (`8` PDF + `6` DOCX + `6` XLSX + `5` PPTX)",
+            f"- **Verification Result**: **`{summary['passedFixtures']} / {summary['totalFixtures']}` PASS**",
+            f"- **Host CLI Cross-Validators**: `qpdf={summary['toolsDetected']['qpdf']}`, `pdftotext={summary['toolsDetected']['pdftotext']}`, `gs={summary['toolsDetected']['ghostscript']}`, `soffice={summary['toolsDetected']['soffice']}`",
+            "",
+            "| ID | Format | Category | Bytes | Key Verification Outcome | Status |",
+            "| --- | :---: | --- | ---: | --- | :---: |",
+        ]
+        for r in results:
+            m = r["metrics"]
+            if r["format"] == "pdf":
+                detail = f"leak={m['leak_detected']}, canaries={m['canaries_detected'] or 'none'}, qpdf_clean={m['qpdf_check_clean']}"
+            else:
+                soff = f", soffice_pdf={m['soffice_export_ms']}ms" if "soffice_export_ms" in m else ""
+                detail = f"opc_valid={m['opc_valid']}, xml_parts={m['xml_parts']}{soff}"
+            md_lines.append(
+                f"| `{r['id']}` | `{r['format'].upper()}` | `{r['category']}` | `{m.get('bytes', '-') if r['format']=='pdf' else '-'}` | {detail} | {'PASS' if r['passed'] else 'FAIL'} |"
+            )
 
-    with open(os.path.join(RESULTS_DIR, "BASELINE-REPORT.md"), "w", encoding="utf-8") as f:
-        f.write("\n".join(md_lines) + "\n")
+        with open(os.path.join(RESULTS_DIR, "BASELINE-REPORT.md"), "w", encoding="utf-8") as f:
+            f.write("\n".join(md_lines) + "\n")
 
     return summary
 

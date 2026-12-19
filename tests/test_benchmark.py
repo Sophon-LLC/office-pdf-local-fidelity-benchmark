@@ -18,7 +18,7 @@ class BenchmarkTestSuite(unittest.TestCase):
         self.assertEqual(len(first), 25)
         self.assertEqual([r["sha256"] for r in first], [r["sha256"] for r in second])
 
-        summary = audit_suite.run_benchmark(roundtrip_soffice=False)
+        summary = audit_suite.run_benchmark(roundtrip_soffice=False, write_reports=False)
         self.assertEqual(summary["totalFixtures"], 25)
         self.assertEqual(summary["passedFixtures"], 25)
         self.assertEqual(summary["failedFixtures"], 0)
@@ -38,7 +38,7 @@ class BenchmarkTestSuite(unittest.TestCase):
         if not (shutil.which("gs") and shutil.which("qpdf")):
             self.skipTest("gs or qpdf not installed")
         import benchmark_cli_remediations
-        rep = benchmark_cli_remediations.run_remediation_experiments()
+        rep = benchmark_cli_remediations.run_remediation_experiments(write_reports=False)
         self.assertTrue(rep["allAssertionsPassed"])
         self.assertEqual(len(rep["experiments"]), 5)
 
