@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="360" viewBox="0 0 880 360" role="img" aria-label="25-Fixture Synthetic Office and PDF Corpus Coverage Matrix">
+  <defs>
+    <style>
+      .bg { fill: #0d1117; }
+      .card { fill: #161b22; stroke: #30363d; stroke-width: 1; }
+      .title { fill: #f0f6fc; font: 700 18px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .sub { fill: #8b949e; font: 400 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .h { fill: #f0f6fc; font: 700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .n { fill: #58a6ff; font: 800 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .b { fill: #c9d1d9; font: 400 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .ok { fill: #3fb950; font: 700 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .foot { fill: #6e7681; font: 400 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    </style>
+  </defs>
+  <rect class="bg" width="880" height="360" rx="12"/>
+  <text class="title" x="30" y="42">Deterministic 25-Fixture Diagnostic Corpus Coverage (PDF + OOXML)</text>
+  <text class="sub" x="30" y="63">Zero external personal data · Bit-for-bit deterministic SHA-256 generation · Cross-verified via qpdf, Poppler, Ghostscript &amp; headless LibreOffice</text>
+
+  <!-- PDF -->
+  <rect class="card" x="30" y="84" width="195" height="224" rx="10"/>
+  <text class="n" x="48" y="122">8</text>
+  <text class="h" x="76" y="120">PDF Fixtures</text>
+  <text class="ok" x="48" y="142">qpdf + pdftotext: 8/8 PASS</text>
+  <text class="b" x="48" y="168">• /CropBox hidden margin</text>
+  <text class="b" x="48" y="188">• Black-box fake redaction</text>
+  <text class="b" x="48" y="208">• True byte-removed control</text>
+  <text class="b" x="48" y="228">• Unflattened /AcroForm</text>
+  <text class="b" x="48" y="248">• Flattened form control</text>
+  <text class="b" x="48" y="268">• /Info &amp; XMP metadata leak</text>
+  <text class="b" x="48" y="288">• Multi-page &amp; stream baseline</text>
+
+  <!-- DOCX -->
+  <rect class="card" x="238" y="84" width="195" height="224" rx="10"/>
+  <text class="n" x="256" y="122">6</text>
+  <text class="h" x="284" y="120">DOCX Fixtures</text>
+  <text class="ok" x="256" y="142">soffice round-trip: 6/6 PASS</text>
+  <text class="b" x="256" y="168">• Heading style hierarchy</text>
+  <text class="b" x="256" y="188">• Tracked changes (ins/del)</text>
+  <text class="b" x="256" y="208">• Inline review comments</text>
+  <text class="b" x="256" y="228">• gridSpan merged tables</text>
+  <text class="b" x="256" y="248">• CJK + Arabic RTL (w:bidi)</text>
+  <text class="b" x="256" y="268">• Running header PAGE field</text>
+  <text class="b" x="256" y="288">• custom.xml doc properties</text>
+
+  <!-- XLSX -->
+  <rect class="card" x="446" y="84" width="195" height="224" rx="10"/>
+  <text class="n" x="464" y="122">6</text>
+  <text class="h" x="492" y="120">XLSX Fixtures</text>
+  <text class="ok" x="464" y="142">soffice round-trip: 6/6 PASS</text>
+  <text class="b" x="464" y="168">• SUM / AVERAGE / IF formulas</text>
+  <text class="b" x="464" y="188">• Multi-sheet cross-refs</text>
+  <text class="b" x="464" y="208">• UTF-8 CJK sharedStrings</text>
+  <text class="b" x="464" y="228">• Currency &amp; ISO date numFmts</text>
+  <text class="b" x="464" y="248">• mergeCells header spans</text>
+  <text class="b" x="464" y="268">• 1,000-row checksum table</text>
+  <text class="b" x="464" y="288">• Zero external macros</text>
+
+  <!-- PPTX -->
+  <rect class="card" x="654" y="84" width="195" height="224" rx="10"/>
+  <text class="n" x="672" y="122">5</text>
+  <text class="h" x="700" y="120">PPTX Fixtures</text>
+  <text class="ok" x="672" y="142">soffice round-trip: 5/5 PASS</text>
+  <text class="b" x="672" y="168">• 16:9 widescreen EMU grid</text>
+  <text class="b" x="672" y="188">• 3-slide master/layout deck</text>
+  <text class="b" x="672" y="208">• Speaker notes preservation</text>
+  <text class="b" x="672" y="228">• Dual vector shape cards</text>
+  <text class="b" x="672" y="248">• Multilingual CJK slides</text>
+  <text class="b" x="672" y="268">• Strict OOXML rels audit</text>
+  <text class="b" x="672" y="288">• Reproducible MIT/CC0</text>
+
+  <text class="foot" x="30" y="338">Source: github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark · MIT Code / CC0-1.0 Corpus &amp; Charts</text>
+</svg>

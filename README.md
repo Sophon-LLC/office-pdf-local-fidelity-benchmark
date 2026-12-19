@@ -52,6 +52,8 @@ Machine-readable checksums and expected assertions are written to [`data/fixture
 
 ![PDF Fake-Redaction Byte Leak Audit Across CLI Tools](docs/pdf-redaction-leak-comparison.svg)
 
+![Deterministic 25-Fixture Diagnostic Corpus Coverage Matrix](docs/ooxml-and-pdf-corpus-coverage.svg)
+
 *Hugging Face Datasets Mirror Card*: [`huggingface/README.md`](huggingface/README.md) · *GitHub Actions Verification CI*: [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
 
 ---
