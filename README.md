@@ -48,7 +48,7 @@ When `qpdf`, `pdftotext` (Poppler), `gs` (Ghostscript), or `soffice` (LibreOffic
 | `XLSX-01` .. `XLSX-06` | `.xlsx` | `6` | `SUM`/`AVERAGE`/`IF` formulas, multi-sheet cross-references, CJK `sharedStrings`, currency & ISO-8601 date `numFmts`, `mergeCells`, 1,000-row checksum table |
 | `PPTX-01` .. `PPTX-05` | `.pptx` | `5` | 16:9 widescreen slide geometry (`12192000×6858000` EMU), 3-slide master/layout deck, speaker notes preservation/hygiene, dual vector cards, multilingual CJK typography |
 
-Machine-readable checksums and expected assertions are written to [`data/fixtures.jsonl`](data/fixtures.jsonl), and the latest verified baseline report is written to [`results/BASELINE-REPORT.md`](results/BASELINE-REPORT.md).
+Machine-readable checksums and expected assertions are written to [`data/fixtures.jsonl`](data/fixtures.jsonl), the verified baseline report is written to [`results/BASELINE-REPORT.md`](results/BASELINE-REPORT.md), and empirical Ghostscript/`qpdf` remediation tests (`pdfwrite` vector leak vs. `pdfimage24` raster clean vs. `-80.2%` lossless stream compression) are recorded in [`results/CLI-REMEDIATION-MATRIX.md`](results/CLI-REMEDIATION-MATRIX.md) via `python3 scripts/benchmark_cli_remediations.py`.
 
 ---
 

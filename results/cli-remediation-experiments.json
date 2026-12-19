@@ -1,0 +1,55 @@
+{
+  "allAssertionsPassed": true,
+  "experiments": [
+    {
+      "id": "REM-01",
+      "fixture": "PDF-02 (Black-Box Overlay)",
+      "command": "gs -sDEVICE=pdfwrite",
+      "still_leaks": true,
+      "canaries_found": [
+        "SYNTH-CANARY-OVERLAY-9942"
+      ],
+      "expected_still_leaks": true,
+      "finding": "Vector PDF rewrite preserves selectable text stream underneath the black rectangle."
+    },
+    {
+      "id": "REM-02",
+      "fixture": "PDF-02 (Black-Box Overlay)",
+      "command": "gs -sDEVICE=pdfimage24 -r150",
+      "still_leaks": false,
+      "canaries_found": [],
+      "expected_still_leaks": false,
+      "finding": "Full-page rasterization destroys underlying text operators, eliminating byte leak (trades off vector text searchability)."
+    },
+    {
+      "id": "REM-03",
+      "fixture": "PDF-01 (/CropBox Margin)",
+      "command": "qpdf --empty --pages in.pdf 1 -- out.pdf",
+      "still_leaks": true,
+      "canaries_found": [
+        "SYNTH-CANARY-CROPBOX-7319"
+      ],
+      "expected_still_leaks": true,
+      "finding": "Page extraction preserves full MediaBox content streams outside the non-destructive CropBox."
+    },
+    {
+      "id": "REM-04",
+      "fixture": "PDF-01 (/CropBox Margin)",
+      "command": "gs -dUseCropBox -sDEVICE=pdfimage24 -r150",
+      "still_leaks": false,
+      "canaries_found": [],
+      "expected_still_leaks": false,
+      "finding": "Rasterizing strictly within CropBox removes out-of-frame text streams completely."
+    },
+    {
+      "id": "REM-05",
+      "fixture": "PDF-08 (Uncompressed Stream)",
+      "command": "qpdf --stream-data=compress --object-streams=generate",
+      "orig_bytes": 5052,
+      "compressed_bytes": 1001,
+      "reduction_pct": 80.2,
+      "expected_min_reduction_pct": 50.0,
+      "finding": "Lossless Flate + object-stream packing reduced file size from 5052B to 1001B (-80.2%)."
+    }
+  ]
+}

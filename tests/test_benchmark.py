@@ -33,6 +33,15 @@ class BenchmarkTestSuite(unittest.TestCase):
         self.assertEqual(by_id["PDF-03"]["metrics"]["canaries_detected"], [])
         self.assertEqual(by_id["PDF-05"]["metrics"]["canaries_detected"], [])
 
+    def test_cli_remediation_matrix_if_tools_present(self):
+        import shutil
+        if not (shutil.which("gs") and shutil.which("qpdf")):
+            self.skipTest("gs or qpdf not installed")
+        import benchmark_cli_remediations
+        rep = benchmark_cli_remediations.run_remediation_experiments()
+        self.assertTrue(rep["allAssertionsPassed"])
+        self.assertEqual(len(rep["experiments"]), 5)
+
 
 if __name__ == "__main__":
     unittest.main()
