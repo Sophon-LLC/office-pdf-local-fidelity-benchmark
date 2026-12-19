@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If this diagnostic corpus or harness helps your research or editorial testing, please cite the repository."
+title: "Office & PDF Local Fidelity and Redaction Hygiene Benchmark"
+type: dataset
+authors:
+  - name: "Sophon LLC"
+repository-code: "https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark"
+url: "https://sophoninc.com/"
+license: MIT
+version: 1.0.0
+date-released: 2026-12-18
+keywords:
+  - ooxml
+  - docx
+  - xlsx
+  - pptx
+  - pdf-redaction
+  - cropbox
+  - document-security
+  - reproducible-benchmark
