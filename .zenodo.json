@@ -1,0 +1,39 @@
+{
+  "title": "Office & PDF Local Fidelity and Redaction Hygiene Benchmark (25 Synthetic Fixtures + CLI Auditor)",
+  "description": "Deterministic 25-fixture synthetic corpus (8 PDF, 6 DOCX, 6 XLSX, 5 PPTX) and vendor-neutral CLI verification suite (qpdf, Poppler pdftotext, Ghostscript, headless LibreOffice) for auditing PDF fake-redaction byte leaks (/CropBox margins, black-rectangle overlays, unflattened AcroForm fields, XMP metadata) and OOXML structural preservation.",
+  "upload_type": "dataset",
+  "license": "cc-zero",
+  "access_right": "open",
+  "creators": [
+    {
+      "name": "Sophon LLC",
+      "affiliation": "Sophon LLC (Sheridan, Wyoming, United States)"
+    }
+  ],
+  "keywords": [
+    "PDF redaction",
+    "PDF security",
+    "OOXML",
+    "DOCX",
+    "XLSX",
+    "PPTX",
+    "document fidelity",
+    "benchmark",
+    "qpdf",
+    "Poppler",
+    "Ghostscript",
+    "LibreOffice"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    },
+    {
+      "identifier": "10.5281/zenodo.22227265",
+      "relation": "references",
+      "scheme": "doi"
+    }
+  ]
+}
