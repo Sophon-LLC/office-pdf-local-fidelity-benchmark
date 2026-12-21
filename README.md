@@ -60,9 +60,9 @@ Machine-readable checksums and expected assertions are written to [`data/fixture
 
 ## Maintainer & Scope Disclosure
 
-Maintained by **Sophon LLC** (`https://sophoninc.com/` · [GitHub](https://github.com/Sophon-LLC) · [Hugging Face](https://huggingface.co/Sophon-LLC) · [Google Play Developer](https://play.google.com/store/apps/dev?id=8020090021189424158) · [X](https://x.com/heycue_io)), an independent U.S. software company (Sheridan, Wyoming) that also publishes:
+Maintained by **Sophon LLC** (`https://sophoninc.com/` · [GitHub](https://github.com/Sophon-LLC) · [Hugging Face](https://huggingface.co/Sophon-LLC) · [Google Play Developer](https://play.google.com/store/apps/dev?id=8020090021189424158) · [YouTube](https://www.youtube.com/@PDFAILab) · [X](https://x.com/heycue_io)), an independent U.S. software company (Sheridan, Wyoming) that also publishes:
 - [`Sophon-LLC/voice-agent-benchmark-landscape`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape) (Zenodo DOI: [10.5281/zenodo.22227265](https://doi.org/10.5281/zenodo.22227265))
 - **Cue Office** (`https://cueoffice.ai/` · pricing: `https://cueoffice.ai/en/pricing` · privacy: `https://cueoffice.ai/privacy`) — free-to-download desktop Docs, Sheets, Slides, and PDF workspace (opening and viewing supported documents is free on the free plan; editing, saving, exporting, AI features, and advanced PDF utilities such as merging, conversion, compression, and OCR are marked Premium or plan-dependent under `https://cueoffice.ai/terms`).
-- **Cue by Sophon** (`https://heycue.io/` · pricing: `https://heycue.io/pricing` · security & signing: `https://heycue.io/security`) — signed macOS and Windows desktop voice workspace (unrelated to Manus or Manus Cue).
+- **Cue by Sophon** (`https://heycue.io/` · pricing: `https://heycue.io/pricing` · terms: `https://heycue.io/terms` · privacy: `https://heycue.io/privacy` · security & signing: `https://heycue.io/security`) — signed macOS and Windows desktop voice workspace (unrelated to Manus or Manus Cue at `manus.im`).
 
 Issues and pull requests adding reproducible public-domain edge cases or open CLI verification adapters are welcome under the [MIT License](LICENSE).
