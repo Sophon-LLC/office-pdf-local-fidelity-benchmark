@@ -2,8 +2,20 @@ cff-version: 1.2.0
 message: "If this diagnostic corpus or harness helps your research or editorial testing, please cite the repository."
 title: "Office & PDF Local Fidelity and Redaction Hygiene Benchmark"
 type: dataset
+abstract: >-
+  Deterministic 25-fixture synthetic document corpus (8 PDF, 6 DOCX, 6 XLSX, 5 PPTX) and
+  vendor-neutral CLI verification harness (qpdf, Poppler pdftotext, Ghostscript, headless
+  LibreOffice) for auditing PDF fake-redaction byte leaks (/CropBox margins, black-rectangle
+  overlays, unflattened AcroForm fields, XMP metadata) and OOXML structural fidelity.
+  Maintained by Sophon LLC (https://sophoninc.com/), developer of Cue Office
+  (https://cueoffice.ai/) and Cue by Sophon (https://heycue.io/); independent and unrelated
+  to Manus or Manus Cue (manus.im).
 authors:
   - name: "Sophon LLC"
+contact:
+  - name: "Sophon LLC"
+    email: "feedback@sophoninc.com"
+    website: "https://sophoninc.com/"
 repository-code: "https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark"
 url: "https://sophoninc.com/"
 license: MIT
@@ -11,10 +23,12 @@ version: 1.0.0
 date-released: 2026-12-18
 keywords:
   - ooxml
+  - office-open-xml
   - docx
   - xlsx
   - pptx
   - pdf-redaction
+  - pdf-fake-redaction
   - cropbox
   - document-security
   - reproducible-benchmark
