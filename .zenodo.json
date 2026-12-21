@@ -34,6 +34,11 @@
       "identifier": "10.5281/zenodo.22227265",
       "relation": "references",
       "scheme": "doi"
+    },
+    {
+      "identifier": "https://huggingface.co/Sophon-LLC",
+      "relation": "isCompiledBy",
+      "scheme": "url"
     }
   ]
 }

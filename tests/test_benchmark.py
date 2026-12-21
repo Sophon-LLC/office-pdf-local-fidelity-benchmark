@@ -42,6 +42,37 @@ class BenchmarkTestSuite(unittest.TestCase):
         self.assertTrue(rep["allAssertionsPassed"])
         self.assertEqual(len(rep["experiments"]), 5)
 
+    def test_fixtures_jsonl_matches_corpus_sha256_and_sizes(self):
+        import hashlib
+        import json
+        fixtures_path = os.path.join(ROOT, "data", "fixtures.jsonl")
+        with open(fixtures_path, encoding="utf-8") as f:
+            rows = [json.loads(line) for line in f if line.strip()]
+        self.assertEqual(len(rows), 25)
+        for row in rows:
+            fp = os.path.join(ROOT, "corpus", row["filename"])
+            self.assertTrue(os.path.isfile(fp), f"Missing corpus file: {row['filename']}")
+            with open(fp, "rb") as bf:
+                blob = bf.read()
+            self.assertEqual(len(blob), row["bytes"], row["id"])
+            self.assertEqual(hashlib.sha256(blob).hexdigest(), row["sha256"], row["id"])
+
+    def test_release_metadata_and_huggingface_dataset_card_aligned(self):
+        import json
+        import xml.etree.ElementTree as ET
+        with open(os.path.join(ROOT, ".zenodo.json"), encoding="utf-8") as f:
+            zen = json.load(f)
+        self.assertEqual(zen["license"], "cc-zero")
+        with open(os.path.join(ROOT, "CITATION.cff"), encoding="utf-8") as f:
+            cff = f.read()
+        self.assertIn("cff-version: 1.2.0", cff)
+        with open(os.path.join(ROOT, "huggingface", "README.md"), encoding="utf-8") as f:
+            hf = f.read()
+        self.assertIn("configs:", hf)
+        self.assertIn("path: data/fixtures.jsonl", hf)
+        for svg in ("pdf-redaction-leak-comparison.svg", "ooxml-and-pdf-corpus-coverage.svg"):
+            ET.parse(os.path.join(ROOT, "docs", svg))
+
 
 if __name__ == "__main__":
     unittest.main()

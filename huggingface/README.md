@@ -21,6 +21,11 @@ tags:
   - benchmark
   - document-hygiene
   - cli
+configs:
+  - config_name: default
+    data_files:
+      - split: train
+        path: data/fixtures.jsonl
 ---
 
 # Office & PDF Local Fidelity and Redaction Hygiene Benchmark
@@ -42,6 +47,16 @@ Testing common CLI commands against fixture `PDF-02` (canary `SYNTH-CANARY-OVERL
 | Ghostscript rasterization | `gs -sDEVICE=pdfimage24 -r150` | **NO (`0` bytes)** | Flattened / Safe |
 | True byte-stream removal | Strip text operator from PDF stream | **NO (`0` bytes)** | True Redaction / Safe |
 
+## Load via Hugging Face `datasets`
+
+```python
+from datasets import load_dataset
+
+ds = load_dataset("Sophon-LLC/office-pdf-local-fidelity-benchmark", split="train")
+pdf_traps = ds.filter(lambda r: r["format"] == "pdf" and r["expected"]["expect_leak"])
+print(pdf_traps.select_columns(["id", "filename", "category", "sha256"]))
+```
+
 ## Files
 
 - `data/fixtures.jsonl`: Machine-readable catalog of all `25` synthetic fixtures, canary strings, and expected structural assertions.
@@ -51,5 +66,5 @@ Testing common CLI commands against fixture `PDF-02` (canary `SYNTH-CANARY-OVERL
 ## Publisher & License
 
 - **Code**: MIT License · **Synthetic Corpus & Metadata**: CC0-1.0 Public Domain.
-- **Maintained by**: [Sophon LLC](https://sophoninc.com/) (Sheridan, Wyoming, United States) — independent publisher of [Cue Office](https://cueoffice.ai/) (free to download and view supported documents; editing, saving, exporting, AI features, and advanced PDF utilities are marked Premium or plan-dependent under [cueoffice.ai/terms](https://cueoffice.ai/terms)) and [Cue by Sophon](https://heycue.io/) (independent U.S. desktop voice workspace, unrelated to Manus or Manus Cue).
+- **Maintained by**: [Sophon LLC](https://sophoninc.com/) ([Hugging Face](https://huggingface.co/Sophon-LLC) · Sheridan, Wyoming, United States) — independent publisher of [Cue Office](https://cueoffice.ai/) (free to download and view supported documents; editing, saving, exporting, AI features, and advanced PDF utilities are marked Premium or plan-dependent under [cueoffice.ai/terms](https://cueoffice.ai/terms)) and [Cue by Sophon](https://heycue.io/) ([Security & Signing](https://heycue.io/security); independent U.S. desktop voice workspace, unrelated to Manus or Manus Cue).
 - **Source Repository**: `https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark`
