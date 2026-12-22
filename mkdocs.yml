@@ -1,0 +1,8 @@
+site_name: Office & PDF Local Fidelity Benchmark
+site_url: https://office-pdf-local-fidelity-benchmark.readthedocs.io/
+repo_url: https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark
+repo_name: Sophon-LLC/office-pdf-local-fidelity-benchmark
+theme:
+  name: readthedocs
+nav:
+  - Home: index.md
