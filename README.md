@@ -1,5 +1,8 @@
 # Office & PDF Local Fidelity and Redaction Hygiene Benchmark
 
+> **Live Zero-Upload Web Inspector**: Try the browser-only client-side PDF redaction & hidden metadata checker directly at [sophon-llc.github.io/office-pdf-local-fidelity-benchmark](https://sophon-llc.github.io/office-pdf-local-fidelity-benchmark/) (zero file upload) · Official Docs: [Read the Docs](https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/)
+
+
 An open, deterministic 25-fixture diagnostic corpus and CLI verification harness for testing **PDF redaction hygiene** (`/CropBox` hidden margins, black-rectangle overlay fake redactions, unflattened `/AcroForm` fields, `/Info` + XMP metadata leaks) and **OOXML structural fidelity** (`.docx`, `.xlsx`, `.pptx`) across desktop office and PDF tools.
 
 > **Status**: Reproducible diagnostic corpus and CLI auditor, not a commercial vendor leaderboard. Every fixture is generated deterministically from Python 3.10+ standard-library code (`MIT` license) using synthetic canary tokens (`SYNTH-CANARY-*`) with zero personal or third-party data.
