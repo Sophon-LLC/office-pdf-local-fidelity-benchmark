@@ -1,5 +1,7 @@
 # Office & PDF Local Fidelity and Redaction Hygiene Benchmark
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Sophon-LLC/office-pdf-local-fidelity-benchmark/blob/main/notebooks/pdf-redaction-leak-audit.ipynb) · [View rendered notebook (nbviewer)](https://nbviewer.org/github/Sophon-LLC/office-pdf-local-fidelity-benchmark/blob/main/notebooks/pdf-redaction-leak-audit.ipynb)
+
 > **Live Zero-Upload Web Inspector**: Try the browser-only client-side PDF redaction & hidden metadata checker directly at [sophon-llc.github.io/office-pdf-local-fidelity-benchmark](https://sophon-llc.github.io/office-pdf-local-fidelity-benchmark/) (zero file upload) · Official Docs: [Read the Docs](https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/)
 
 
