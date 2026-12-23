@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Free Local PDF Redaction &amp; Hidden Metadata Checker (Zero Upload) — Cue Office</title>
+  <meta name="description" content="Inspect PDF files locally in your browser RAM for fake black-box redaction leaks, hidden CropBox text, unflattened annotations, and XMP metadata. Zero server upload." />
+  <link rel="canonical" href="https://cueoffice.ai/tools/pdf-redaction-checker" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://cueoffice.ai/tools/pdf-redaction-checker" />
+  <meta property="og:title" content="Local PDF Redaction &amp; Hidden Metadata Checker (Zero Upload) — Cue Office" />
+  <meta property="og:description" content="Verify whether black-box PDF redactions still leak underlying text streams, CropBox regions, annotations, or XMP metadata—100% locally in browser RAM." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "@id": "https://cueoffice.ai/tools/pdf-redaction-checker#app",
+        "name": "Cue Office Local PDF Redaction & Hidden Metadata Checker",
+        "url": "https://cueoffice.ai/tools/pdf-redaction-checker",
+        "applicationCategory": "SecurityApplication",
+        "operatingSystem": "Web Browser (Client-Side)",
+        "isAccessibleForFree": true,
+        "description": "Zero-upload browser-local PDF inspector that detects fake black-box overlays over live text streams, CropBox vs MediaBox mismatches, unflattened annotations, AcroForm values, and XMP/Info metadata.",
+        "publisher": {
+          "@id": "https://sophoninc.com/#org"
+        },
+        "isRelatedTo": {
+          "@id": "https://cueoffice.ai/#software"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Why do black boxes over PDF text still leak confidential data?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Drawing a black rectangle annotation or shape over text leaves the original PDF text operators intact in the content stream, allowing anyone to copy-paste or extract the text with pdftotext."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does this PDF redaction checker upload my document to a server?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Inspection runs locally inside your browser memory using FileReader and native DecompressionStream with zero network upload calls."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How can I permanently redact a PDF instead of drawing black boxes?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Use true redaction that removes the underlying PDF text objects, strips hidden metadata and unflattened annotations, and re-verify the exported file before sharing."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #121a2f;
+      --surface-2: #18233f;
+      --border: #26355a;
+      --text: #eef2ff;
+      --muted: #9eb0d6;
+      --accent: #5eead4;
+      --accent-2: #38bdf8;
+      --danger: #f87171;
+      --warn: #fbbf24;
+      --ok: #34d399;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: radial-gradient(circle at top right, #162447 0%, var(--bg) 52%);
+      color: var(--text);
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 32px 20px 64px;
+    }
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: rgba(24, 35, 63, 0.85);
+      color: var(--accent);
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: clamp(26px, 4vw, 38px);
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      margin: 0 0 24px;
+      color: var(--muted);
+      font-size: 16px;
+      max-width: 720px;
+    }
+    .dropzone {
+      border: 2px dashed #3b538a;
+      background: rgba(18, 26, 47, 0.85);
+      border-radius: 16px;
+      padding: 34px 24px;
+      text-align: center;
+      transition: border-color 0.15s ease, background 0.15s ease;
+      cursor: pointer;
+    }
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: rgba(94, 234, 212, 0.08);
+    }
+    .dropzone h2 {
+      margin: 0 0 8px;
+      font-size: 19px;
+    }
+    .dropzone p {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+    }
+    button, .btn-link {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    button.primary {
+      background: linear-gradient(135deg, #0ea5e9, #14b8a6);
+      border-color: transparent;
+      color: #04101d;
+    }
+    button:hover, .btn-link:hover {
+      filter: brightness(1.08);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin: 22px 0;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .kpi-label {
+      font-size: 12px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .kpi-val {
+      font-size: 24px;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+    .status-risk { color: var(--danger); }
+    .status-warn { color: var(--warn); }
+    .status-ok { color: var(--ok); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+    .card h3 {
+      margin: 0 0 10px;
+      font-size: 16px;
+    }
+    .finding {
+      border-left: 3px solid var(--border);
+      background: var(--surface-2);
+      padding: 10px 12px;
+      border-radius: 0 8px 8px 0;
+      margin-bottom: 10px;
+      font-size: 14px;
+    }
+    .finding.high { border-left-color: var(--danger); }
+    .finding.medium { border-left-color: var(--warn); }
+    .finding.info { border-left-color: var(--ok); }
+    .mono {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      word-break: break-word;
+    }
+    pre.snippet {
+      margin: 8px 0 0;
+      padding: 10px;
+      background: #090e1c;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #cbd5e1;
+      max-height: 220px;
+    }
+    .hidden { display: none; }
+    footer {
+      margin-top: 32px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 13px;
+    }
+    footer a { color: var(--accent-2); }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="badge-row">
+      <span class="badge">100% Browser RAM · Zero Upload</span>
+      <span class="badge">No Login Required</span>
+      <span class="badge">MIT 25-Fixture Benchmark Companion</span>
+    </div>
+    <h1>Local PDF Redaction &amp; Hidden Metadata Checker</h1>
+    <p class="subtitle">
+      Verify whether a PDF still contains selectable text under black-box overlays, hidden <code>/CropBox</code> clipping regions, unflattened form/comment values, or XMP/Info author metadata—directly in your browser without uploading the file.
+    </p>
+
+    <section id="dropzone" class="dropzone" tabindex="0" role="region" aria-label="PDF file drop zone">
+      <h2>Drop a PDF here to inspect locally</h2>
+      <p>Runs locally via browser <code>FileReader</code> and native <code>DecompressionStream</code>. Zero network upload calls are made.</p>
+      <input id="fileInput" type="file" accept=".pdf,application/pdf" class="hidden" />
+      <div class="btn-row">
+        <button id="pickBtn" type="button" class="primary">Choose Local PDF</button>
+        <button id="demoLeakBtn" type="button">Load Synthetic Fake-Redaction Demo</button>
+        <button id="demoCleanBtn" type="button">Load Cleanly Redacted Demo</button>
+        <button id="downloadCanaryBtn" type="button">Download Test Leak PDF</button>
+      </div>
+    </section>
+
+    <section id="results" class="hidden" aria-live="polite">
+      <div class="grid">
+        <div class="kpi">
+          <div class="kpi-label">File Inspected</div>
+          <div id="kpiFile" class="kpi-val" style="font-size:16px;">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Overall Verdict</div>
+          <div id="kpiVerdict" class="kpi-val">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">High-Risk Signals</div>
+          <div id="kpiHigh" class="kpi-val">0</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Extracted Text Tokens</div>
+          <div id="kpiTokens" class="kpi-val">0</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+          <h3 style="margin:0;">Audit Findings</h3>
+          <button id="copyReportBtn" type="button">Copy Markdown Audit Report</button>
+        </div>
+        <div id="findingsList"></div>
+      </div>
+
+      <div class="card">
+        <h3>Recovered Text Preview (First 2,000 Characters)</h3>
+        <pre id="textPreview" class="snippet"></pre>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>Transparent Scope &amp; Limitations</h3>
+      <p style="margin:0;color:var(--muted);font-size:14px;">
+        This client-side inspector checks uncompressed and standard <code>FlateDecode</code> PDF content streams, black-fill overlay patterns (<code>0 g</code> / <code>0 0 0 rg</code> + <code>re f</code> co-located with <code>BT ... ET</code> text blocks), <code>/CropBox</code> vs <code>/MediaBox</code> mismatches, <code>/Annots</code> comments, <code>/AcroForm</code> values, and <code>/Info</code> / XMP metadata. Password-encrypted PDFs, custom font CMap tables, or rasterized scans should also be verified with a dedicated desktop PDF inspector before external publication.
+      </p>
+    </section>
+
+    <footer>
+      <p>
+        Built as a companion to the open MIT 25-fixture suite:
+        <a href="https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark" rel="noopener">Sophon-LLC/office-pdf-local-fidelity-benchmark</a>.
+        Need local desktop DOCX/XLSX/PPTX/PDF editing? Explore <a href="https://cueoffice.ai/">Cue Office</a>
+        (optional AI tier terms documented at <a href="https://cueoffice.ai/terms">cueoffice.ai/terms</a>).
+      </p>
+      <p>
+        Published by <strong>Sophon LLC</strong> (<a href="https://sophoninc.com/about">sophoninc.com</a>) — independent desktop software publisher, unrelated to <code>manus.im</code>.
+      </p>
+    
+      <p style="margin-top:8px;">
+        Companion open resources by <a href="https://sophoninc.com/">Sophon LLC</a>:
+        <a href="https://heycue.io/">Cue by Sophon</a> (<a href="https://heycue.io/security">signing &amp; security</a> · <a href="https://deepmind.google/models/gemma/gemmaverse/cue-ai/">Google DeepMind Gemmaverse</a>) ·
+        <a href="https://sophoninc.com/pdf-ai">PDF AI Digest</a> ·
+        <a href="https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/">Read the Docs</a> ·
+        <a href="https://huggingface.co/datasets/Sophon-LLC/office-pdf-local-fidelity-benchmark">Hugging Face Dataset</a> ·
+        <a href="https://www.kaggle.com/datasets/stephenstovall/office-pdf-local-fidelity-benchmark">Kaggle Dataset</a> ·
+        <a href="https://doi.org/10.5281/zenodo.22227265">Voice-Agent Benchmarks DOI</a>.
+      </p>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      function asciiFromBytes(u8) {
+        let out = "";
+        const chunk = 0x8000;
+        for (let i = 0; i < u8.length; i += chunk) {
+          out += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
+        }
+        return out;
+      }
+
+      async function tryInflateBytes(rawBytes) {
+        if (typeof DecompressionStream !== "function") return null;
+        let trimmedEnd = rawBytes.length;
+        while (trimmedEnd > 0 && (rawBytes[trimmedEnd - 1] === 10 || rawBytes[trimmedEnd - 1] === 13)) {
+          trimmedEnd--;
+        }
+        const slice = rawBytes.subarray(0, trimmedEnd);
+        for (const algo of ["deflate", "deflate-raw"]) {
+          try {
+            const ds = new DecompressionStream(algo);
+            const writer = ds.writable.getWriter();
+            const writePromise = writer.write(slice).then(() => writer.close()).catch(() => {});
+            const readPromise = new Response(ds.readable).arrayBuffer();
+            const [ab] = await Promise.all([readPromise, writePromise]);
+            return asciiFromBytes(new Uint8Array(ab));
+          } catch (_err) {
+            // Try next decompression format cleanly without unhandled rejections
+          }
+        }
+        return null;
+      }
+
+      function decodePdfLiteralStrings(fragment) {
+        const parts = [];
+        let i = 0;
+        while (i < fragment.length) {
+          if (fragment[i] === "(") {
+            let depth = 1;
+            let buf = "";
+            i++;
+            while (i < fragment.length && depth > 0) {
+              const ch = fragment[i];
+              if (ch === "\\" && i + 1 < fragment.length) {
+                const nxt = fragment[i + 1];
+                if (nxt === "n") buf += "\n";
+                else if (nxt === "r") buf += "\r";
+                else if (nxt === "t") buf += "\t";
+                else buf += nxt;
+                i += 2;
+                continue;
+              }
+              if (ch === "(") depth++;
+              else if (ch === ")") {
+                depth--;
+                if (depth === 0) { i++; break; }
+              }
+              buf += ch;
+              i++;
+            }
+            const cleaned = buf.replace(/[^\x20-\x7E\n\t]/g, "").trim();
+            if (cleaned) parts.push(cleaned);
+          } else {
+            i++;
+          }
+        }
+        return parts;
+      }
+
+      function extractPositionedTextSpans(streamContent) {
+        const spans = [];
+        const btRe = /\bBT\b([\s\S]*?)\bET\b/g;
+        let m;
+        while ((m = btRe.exec(streamContent)) !== null) {
+          const blk = m[1];
+          let tx = 0;
+          let ty = 0;
+          const opRe = /([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+Tm\b|([-\d.]+)\s+([-\d.]+)\s+T[dD]\b|\[((?:[^\]\\]|\\.)*)\]\s*TJ\b|\(((?:[^)\\]|\\.)*)\)\s*Tj\b/g;
+          let om;
+          while ((om = opRe.exec(blk)) !== null) {
+            if (om[5] !== undefined) {
+              tx = Number(om[5]);
+              ty = Number(om[6]);
+            } else if (om[7] !== undefined) {
+              tx += Number(om[7]);
+              ty += Number(om[8]);
+            } else if (om[9] !== undefined) {
+              const joined = decodePdfLiteralStrings(om[9]).join("");
+              if (joined) spans.push({ text: joined, x: tx, y: ty });
+            } else if (om[10] !== undefined) {
+              const dec = decodePdfLiteralStrings("(" + om[10] + ")").join("");
+              if (dec) spans.push({ text: dec, x: tx, y: ty });
+            }
+          }
+        }
+        return spans;
+      }
+
+      function extractDarkRectangles(streamContent) {
+        const rects = [];
+        // Track simple translation CTM (a b c d e f cm) and direct re/polygon black fills
+        const darkColor = "(?:0(?:\\.0+)?\\s+g|0(?:\\.0+)?\\s+0(?:\\.0+)?\\s+0(?:\\.0+)?\\s+rg|0(?:\\.0+)?\\s+0(?:\\.0+)?\\s+0(?:\\.0+)?\\s+1(?:\\.0+)?\\s+k)";
+        // 1. Standard rectangle operator (optional preceding cm translation)
+        const reRect = new RegExp(
+          "(?:^|[\\s\\r\\n])" + darkColor +
+          "(?:[\\s\\r\\n]+(?:q[\\s\\r\\n]+)?([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+cm)?" +
+          "[\\s\\r\\n]+([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+re\\s+(?:f\\*?|B\\*?)\\b",
+          "gm"
+        );
+        let m;
+        while ((m = reRect.exec(streamContent)) !== null) {
+          const tx = m[5] !== undefined ? Number(m[5]) : 0;
+          const ty = m[6] !== undefined ? Number(m[6]) : 0;
+          const x = Number(m[7]) + tx;
+          const y = Number(m[8]) + ty;
+          const w = Number(m[9]);
+          const h = Number(m[10]);
+          rects.push({
+            x1: Math.min(x, x + w),
+            y1: Math.min(y, y + h),
+            x2: Math.max(x, x + w),
+            y2: Math.max(y, y + h),
+            source: "content_stream_rect"
+          });
+        }
+        // 2. 4-vertex filled black polygon path (m l l l h f — emitted by Skia/Cairo/PDFKit)
+        const rePoly = new RegExp(
+          "(?:^|[\\s\\r\\n])" + darkColor +
+          "[\\s\\r\\n]+([-\\d.]+)\\s+([-\\d.]+)\\s+m\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+l\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+l\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+l\\s+h\\s+(?:f\\*?|B\\*?)\\b",
+          "gm"
+        );
+        while ((m = rePoly.exec(streamContent)) !== null) {
+          const xs = [Number(m[1]), Number(m[3]), Number(m[5]), Number(m[7])];
+          const ys = [Number(m[2]), Number(m[4]), Number(m[6]), Number(m[8])];
+          rects.push({
+            x1: Math.min.apply(null, xs),
+            y1: Math.min.apply(null, ys),
+            x2: Math.max.apply(null, xs),
+            y2: Math.max.apply(null, ys),
+            source: "content_stream_polygon"
+          });
+        }
+        return rects;
+      }
+
+      function extractDarkAnnotationRects(rawPdf) {
+        const rects = [];
+        // macOS Preview & Adobe Reader draw fake redactions as /Subtype /Square or /Redact /Highlight annotations with dark /IC or /C
+        const annotRe = /<<[\s\S]{0,600}?\/Subtype\s*\/(Square|Redact|Highlight|Ink)[\s\S]{0,600}?>>/g;
+        let m;
+        while ((m = annotRe.exec(rawPdf)) !== null) {
+          const dict = m[0];
+          const subtype = m[1];
+          const rm = dict.match(/\/Rect\s*\[\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s*\]/);
+          if (!rm) continue;
+          const ic = dict.match(/\/(?:IC|C)\s*\[\s*([-\d.]+)(?:\s+([-\d.]+)\s+([-\d.]+))?\s*\]/);
+          const isDark = subtype === "Redact" || (ic && Number(ic[1]) <= 0.15 && (ic[2] === undefined || (Number(ic[2]) <= 0.15 && Number(ic[3]) <= 0.15)));
+          if (!isDark) continue;
+          const x1 = Number(rm[1]), y1 = Number(rm[2]), x2 = Number(rm[3]), y2 = Number(rm[4]);
+          rects.push({
+            x1: Math.min(x1, x2),
+            y1: Math.min(y1, y2),
+            x2: Math.max(x1, x2),
+            y2: Math.max(y1, y2),
+            source: "annot_" + subtype.toLowerCase()
+          });
+        }
+        return rects;
+      }
+
+      function isRedactionPlaceholder(text) {
+        return /^\[?\s*REDACTED\s*\]?$/i.test(String(text || "").trim());
+      }
+
+      function parseBoxNumbers(rawText, boxName) {
+        const re = new RegExp("/" + boxName + "\\s*\\[\\s*([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s*\\]");
+        const m = rawText.match(re);
+        return m ? m.slice(1, 5).map(Number) : null;
+      }
+
+      function decodePdfMetaValue(val, isHex) {
+        let bytes = [];
+        if (isHex) {
+          const clean = String(val || "").replace(/[^0-9a-fA-F]/g, "");
+          for (let i = 0; i + 1 < clean.length; i += 2) {
+            bytes.push(parseInt(clean.slice(i, i + 2), 16));
+          }
+        } else {
+          for (let i = 0; i < val.length; i++) bytes.push(val.charCodeAt(i) & 0xff);
+        }
+        if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+          let out = "";
+          for (let i = 2; i + 1 < bytes.length; i += 2) {
+            out += String.fromCharCode((bytes[i] << 8) | bytes[i + 1]);
+          }
+          return out.replace(/[\x00-\x1f]+/g, " ").trim();
+        }
+        return String.fromCharCode.apply(null, bytes).replace(/[^\x20-\x7e]/g, " ").replace(/\s+/g, " ").trim();
+      }
+
+      async function inspectPdfBytes(u8, fileName) {
+        if (u8.length > 50 * 1024 * 1024) {
+          return {
+            fileName,
+            overlayStreams: 0,
+            findings: [{
+              severity: "medium",
+              title: "File exceeds 50 MB client-side RAM limit",
+              detail: "For files above 50 MB, inspect locally with a desktop PDF utility or the MIT CLI benchmark to avoid browser tab memory pressure."
+            }],
+            extractedTokens: [],
+            preview: ""
+          };
+        }
+        const raw = asciiFromBytes(u8);
+        const findings = [];
+        const extractedTokens = [];
+        const xmpTextChunks = [];
+
+        if (!raw.startsWith("%PDF-")) {
+          findings.push({
+            severity: "high",
+            title: "Missing %PDF- header",
+            detail: "This file does not start with a standard %PDF- signature."
+          });
+          return { fileName, findings, extractedTokens, preview: "" };
+        }
+
+        if (/\/Encrypt\b/.test(raw)) {
+          findings.push({
+            severity: "medium",
+            title: "Encrypted PDF detected",
+            detail: "Stream objects are encrypted (/Encrypt). Client-side stream inspection cannot decrypt protected streams; verify locally after unlocking."
+          });
+        }
+
+        // Extract and inspect all PDF streams (both raw and FlateDecode) with object-scoped dict lookup
+        let streamIdx = 0;
+        let searchPos = 0;
+        let overlayStreams = 0;
+        const allSpans = [];
+        const darkAnnotRects = extractDarkAnnotationRects(raw);
+        while (true) {
+          const sStart = raw.indexOf("stream", searchPos);
+          if (sStart === -1) break;
+          let dataStart = sStart + 6;
+          if (raw[dataStart] === "\r" && raw[dataStart + 1] === "\n") dataStart += 2;
+          else if (raw[dataStart] === "\n" || raw[dataStart] === "\r") dataStart += 1;
+          const sEnd = raw.indexOf("endstream", dataStart);
+          if (sEnd === -1) break;
+          streamIdx++;
+          const dictStart = Math.max(raw.lastIndexOf("<<", sStart), raw.lastIndexOf("endobj", sStart), 0);
+          const dictWindow = raw.slice(dictStart, sStart);
+          const isFlate = /\/FlateDecode\b/.test(dictWindow);
+          let streamContent = raw.slice(dataStart, sEnd);
+          if (isFlate) {
+            const inflated = await tryInflateBytes(u8.subarray(dataStart, sEnd));
+            if (inflated !== null) streamContent = inflated;
+          }
+
+          if (/<x:xmpmeta|<rdf:RDF/i.test(streamContent)) {
+            xmpTextChunks.push(streamContent);
+          }
+
+          const spans = extractPositionedTextSpans(streamContent);
+          for (const sp of spans) {
+            extractedTokens.push(sp.text);
+            allSpans.push(sp);
+          }
+          const darkRects = extractDarkRectangles(streamContent);
+
+          if (spans.length > 0 && darkRects.length > 0) {
+            const leakedUnderBox = [];
+            let placeholderOnlyUnderBox = false;
+            for (const sp of spans) {
+              const overlaps = darkRects.some(rc => (
+                sp.x >= rc.x1 - 8 && sp.x <= rc.x2 + 4 && sp.y >= rc.y1 - 8 && sp.y <= rc.y2 + 8
+              ));
+              if (overlaps) {
+                if (isRedactionPlaceholder(sp.text)) placeholderOnlyUnderBox = true;
+                else leakedUnderBox.push(sp.text);
+              }
+            }
+            if (leakedUnderBox.length > 0) {
+              overlayStreams++;
+              findings.push({
+                severity: "high",
+                title: "Live text found underneath black-box overlay (Stream #" + streamIdx + ")",
+                detail: "Recovered " + leakedUnderBox.length + " live text span(s) geometrically inside a black-fill rectangle: " + leakedUnderBox.slice(0, 4).join(" | ")
+              });
+            } else if (placeholderOnlyUnderBox) {
+              findings.push({
+                severity: "info",
+                title: "Black redaction box verified (Stream #" + streamIdx + ")",
+                detail: "Only literal [REDACTED] placeholder found inside the black rectangle; no live underlying text overlap detected in this stream."
+              });
+            }
+          }
+          searchPos = sEnd + 9;
+        }
+
+        // Check macOS Preview / Adobe Reader dark annotation overlays against all live text spans
+        if (darkAnnotRects.length > 0 && allSpans.length > 0) {
+          const annotLeaks = [];
+          for (const sp of allSpans) {
+            if (isRedactionPlaceholder(sp.text)) continue;
+            const hit = darkAnnotRects.some(rc => (
+              sp.x >= rc.x1 - 8 && sp.x <= rc.x2 + 4 && sp.y >= rc.y1 - 8 && sp.y <= rc.y2 + 8
+            ));
+            if (hit) annotLeaks.push(sp.text);
+          }
+          if (annotLeaks.length > 0) {
+            overlayStreams++;
+            findings.push({
+              severity: "high",
+              title: "Live text found underneath dark PDF annotation overlay (Preview/Reader style)",
+              detail: "Detected " + darkAnnotRects.length + " dark /Square|/Redact annotation(s) covering live text: " + annotLeaks.slice(0, 4).join(" | ")
+            });
+          }
+        }
+
+        // Check CropBox vs MediaBox mismatch and recover exact text positioned outside CropBox
+        const mediaBox = parseBoxNumbers(raw, "MediaBox");
+        const cropBox = parseBoxNumbers(raw, "CropBox");
+        if (mediaBox && cropBox && mediaBox.some((v, idx) => Math.abs(v - cropBox[idx]) > 0.5)) {
+          const [cx1, cy1, cx2, cy2] = cropBox;
+          const clippedSpans = allSpans.filter(sp => (
+            sp.x < Math.min(cx1, cx2) - 2 || sp.x > Math.max(cx1, cx2) + 2 ||
+            sp.y < Math.min(cy1, cy2) - 2 || sp.y > Math.max(cy1, cy2) + 2
+          ));
+          if (clippedSpans.length > 0) {
+            findings.push({
+              severity: "high",
+              title: "Hidden text recovered outside /CropBox viewport (" + clippedSpans.length + " span" + (clippedSpans.length > 1 ? "s" : "") + ")",
+              detail: "CropBox=[" + cropBox.join(" ") + "] vs MediaBox=[" + mediaBox.join(" ") + "]. Clipped hidden text still inside stream: " + clippedSpans.slice(0, 4).map(s => s.text + " @(" + s.x + "," + s.y + ")").join(" | ")
+            });
+          } else {
+            findings.push({
+              severity: "high",
+              title: "CropBox differs from MediaBox (potential clipped hidden text)",
+              detail: "MediaBox=[" + mediaBox.join(" ") + "] vs CropBox=[" + cropBox.join(" ") + "]. Text outside CropBox remains embedded in the PDF stream and is recoverable via pdftotext."
+            });
+          }
+        }
+
+        // Check annotations and form field values
+        const annotMatches = Array.from(raw.matchAll(/\/Contents\s*\(([^)]{1,240})\)/g)).map(m => m[1]);
+        if (annotMatches.length > 0) {
+          findings.push({
+            severity: "medium",
+            title: "Unflattened PDF annotations detected (" + annotMatches.length + ")",
+            detail: "Annotation /Contents strings still stored in file: " + annotMatches.slice(0, 3).join(" | ")
+          });
+        }
+        const formValues = Array.from(raw.matchAll(/\/FT\s*\/Tx[\s\S]{0,160}?\/V\s*\(([^)]{1,180})\)/g)).map(m => m[1]);
+        if (formValues.length > 0) {
+          findings.push({
+            severity: "medium",
+            title: "Unflattened AcroForm text field values (" + formValues.length + ")",
+            detail: "Stored /V values: " + formValues.slice(0, 3).join(" | ")
+          });
+        }
+
+        // Check /Info & XMP metadata fields (ASCII literal, UTF-16BE BOM, Hex strings, and XMP streams)
+        const metaHits = [];
+        const metaCorpus = raw + "\n" + xmpTextChunks.join("\n");
+        for (const key of ["Author", "Creator", "Producer", "Title", "Subject"]) {
+          const mLit = metaCorpus.match(new RegExp("/" + key + "\\s*\\(([^)]{1,320})\\)"));
+          const mHex = !mLit ? metaCorpus.match(new RegExp("/" + key + "\\s*<([0-9a-fA-F\\s]{2,640})>")) : null;
+          const decoded = mLit ? decodePdfMetaValue(mLit[1], false) : (mHex ? decodePdfMetaValue(mHex[1], true) : "");
+          if (decoded) metaHits.push(key + "=" + decoded);
+        }
+        const xmpMatches = Array.from(metaCorpus.matchAll(/<(?:dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|rdf:li)>([^<]{1,160})</gi)).map(m => m[1].trim()).filter(Boolean);
+        for (const xm of xmpMatches) metaHits.push("XMP=" + xm);
+        if (metaHits.length > 0) {
+          findings.push({
+            severity: "medium",
+            title: "Embedded document metadata found (" + metaHits.length + " fields)",
+            detail: metaHits.slice(0, 6).join(" · ")
+          });
+        }
+
+        if (findings.length === 0) {
+          findings.push({
+            severity: "info",
+            title: "No obvious fake black-box overlays, CropBox leaks, annotations, or metadata detected",
+            detail: "Scanned " + streamIdx + " PDF stream(s). Confirm visually and via desktop text-copy if the document is scanned or uses custom font encodings."
+          });
+        }
+
+        return {
+          fileName,
+          overlayStreams,
+          findings,
+          extractedTokens,
+          preview: extractedTokens.join("\n").slice(0, 2000)
+        };
+      }
+
+      function buildSyntheticPdf(mode) {
+        const isLeak = mode === "leak";
+        const stream = isLeak
+          ? "BT /F1 12 Tf 72 720 Td (Confidential Canary: SYNTH-CANARY-OVERLAY-9942) Tj ET\n0 0 0 rg 68 714 290 18 re f\n"
+          : "BT /F1 12 Tf 72 720 Td (Public Summary: [REDACTED]) Tj ET\n";
+        const extraPageBox = isLeak ? " /CropBox [0 0 540 700]" : "";
+        const extraObjs = isLeak
+          ? [
+              "5 0 obj\n<< /Type /Annot /Subtype /Text /Contents (Internal review note: do not distribute SSN draft) >>\nendobj\n",
+              "6 0 obj\n<< /Author (Demo Legal Reviewer) /Creator (Synthetic Fixture Generator) >>\nendobj\n"
+            ].join("")
+          : "";
+        const pdf = [
+          "%PDF-1.4\n",
+          "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+          "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+          "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]" + extraPageBox + " /Contents 4 0 R >>\nendobj\n",
+          "4 0 obj\n<< /Length " + stream.length + " >>\nstream\n" + stream + "endstream\nendobj\n",
+          extraObjs,
+          "%%EOF\n"
+        ].join("");
+        const out = new Uint8Array(pdf.length);
+        for (let i = 0; i < pdf.length; i++) out[i] = pdf.charCodeAt(i) & 0xff;
+        return out;
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      let lastReport = null;
+
+      function formatMarkdownReport(report) {
+        const highCount = report.findings.filter(f => f.severity === "high").length;
+        const medCount = report.findings.filter(f => f.severity === "medium").length;
+        const verdict = highCount > 0 ? "LEAK RISK" : (medCount > 0 ? "REVIEW METADATA" : "CLEAN (WITHIN SCOPE)");
+        const lines = [
+          "### Local PDF Redaction Audit — `" + report.fileName + "`",
+          "- **Verdict**: `" + verdict + "` (" + highCount + " high-risk, " + medCount + " medium-risk, " + report.extractedTokens.length + " extracted text tokens)",
+          "- **Findings**:",
+        ];
+        for (const f of report.findings) {
+          lines.push("  - **[" + f.severity.toUpperCase() + "]** " + f.title + " — " + f.detail);
+        }
+        lines.push("");
+        lines.push("_Verified locally in browser RAM (zero upload) with [Cue Office PDF Redaction Checker](https://cueoffice.ai/tools/pdf-redaction-checker) (MIT benchmark: https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark)._");
+        return lines.join("\n");
+      }
+
+      function renderReport(report) {
+        lastReport = report;
+        document.getElementById("results").classList.remove("hidden");
+        document.getElementById("kpiFile").textContent = report.fileName;
+        const highCount = report.findings.filter(f => f.severity === "high").length;
+        const medCount = report.findings.filter(f => f.severity === "medium").length;
+        const verdictEl = document.getElementById("kpiVerdict");
+        if (highCount > 0) {
+          verdictEl.textContent = "LEAK RISK";
+          verdictEl.className = "kpi-val status-risk";
+        } else if (medCount > 0) {
+          verdictEl.textContent = "REVIEW METADATA";
+          verdictEl.className = "kpi-val status-warn";
+        } else {
+          verdictEl.textContent = "CLEAN (SCOPE)";
+          verdictEl.className = "kpi-val status-ok";
+        }
+        document.getElementById("kpiHigh").textContent = String(highCount);
+        document.getElementById("kpiTokens").textContent = String(report.extractedTokens.length);
+
+        const list = document.getElementById("findingsList");
+        list.innerHTML = report.findings.map(f => (
+          '<div class="finding ' + escapeHtml(f.severity) + '">' +
+          '<strong>[' + escapeHtml(f.severity.toUpperCase()) + '] ' + escapeHtml(f.title) + '</strong>' +
+          '<div class="mono" style="margin-top:4px;color:#cbd5e1;">' + escapeHtml(f.detail) + '</div>' +
+          '</div>'
+        )).join("");
+        document.getElementById("textPreview").textContent = report.preview || "(No plain ASCII text strings extracted in scanned streams)";
+      }
+
+      async function handleFile(file) {
+        if (!file) return;
+        const buf = await file.arrayBuffer();
+        const report = await inspectPdfBytes(new Uint8Array(buf), file.name);
+        renderReport(report);
+      }
+
+      const dropzone = document.getElementById("dropzone");
+      const fileInput = document.getElementById("fileInput");
+
+      document.getElementById("pickBtn").addEventListener("click", () => fileInput.click());
+      fileInput.addEventListener("change", (ev) => {
+        if (ev.target.files && ev.target.files[0]) handleFile(ev.target.files[0]);
+      });
+
+      document.getElementById("demoLeakBtn").addEventListener("click", async () => {
+        const bytes = buildSyntheticPdf("leak");
+        renderReport(await inspectPdfBytes(bytes, "synthetic-fake-redaction-demo.pdf"));
+      });
+      document.getElementById("demoCleanBtn").addEventListener("click", async () => {
+        const bytes = buildSyntheticPdf("clean");
+        renderReport(await inspectPdfBytes(bytes, "synthetic-clean-redaction-demo.pdf"));
+      });
+      document.getElementById("downloadCanaryBtn").addEventListener("click", () => {
+        const bytes = buildSyntheticPdf("leak");
+        const blob = new Blob([bytes], { type: "application/pdf" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "synthetic-fake-redaction-canary.pdf";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      });
+      document.getElementById("copyReportBtn").addEventListener("click", async () => {
+        if (!lastReport) return;
+        const md = formatMarkdownReport(lastReport);
+        const btn = document.getElementById("copyReportBtn");
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(md);
+          }
+          btn.textContent = "Copied Markdown Report!";
+          setTimeout(() => { btn.textContent = "Copy Markdown Audit Report"; }, 1800);
+        } catch (_err) {
+          btn.textContent = "Clipboard Unavailable";
+        }
+      });
+
+      dropzone.addEventListener("dragover", (ev) => {
+        ev.preventDefault();
+        dropzone.classList.add("dragover");
+      });
+      dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+      dropzone.addEventListener("drop", (ev) => {
+        ev.preventDefault();
+        dropzone.classList.remove("dragover");
+        if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0]) {
+          handleFile(ev.dataTransfer.files[0]);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
