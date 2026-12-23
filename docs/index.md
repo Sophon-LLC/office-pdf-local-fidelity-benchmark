@@ -86,3 +86,5 @@ Issues and pull requests adding reproducible public-domain edge cases or open CL
 - **One-Click Google Colab Audit Notebook:** [Run 25-Fixture Audit in Colab](https://colab.research.google.com/github/Sophon-LLC/office-pdf-local-fidelity-benchmark/blob/main/notebooks/pdf-redaction-leak-audit.ipynb)
 - **Sophon LLC Open Engineering Portal:** [sophon-llc.github.io](https://sophon-llc.github.io/)
 - **Field Guides (EN / JA / ZH):** [English (Write.as)](https://write.as/tzigs9wfun3tu) · [日本語 (Write.as)](https://write.as/jpsuzeru1o1fi) · [中文 (Write.as)](https://write.as/1z89bnoh6xrpw)
+- **Hugging Face Live Interactive Space (DR 90):** [Sophon-LLC/pdf-redaction-leak-checker](https://huggingface.co/spaces/Sophon-LLC/pdf-redaction-leak-checker) ([Standalone Static App](https://sophon-llc-pdf-redaction-leak-checker.static.hf.space/))
+- **Companion Voice Benchmark (v1.1.0, Zenodo DOI):** [Sophon-LLC/voice-agent-benchmark-landscape](https://huggingface.co/datasets/Sophon-LLC/voice-agent-benchmark-landscape) · [Explorer Space](https://huggingface.co/spaces/Sophon-LLC/voice-agent-benchmark-explorer) · [DOI 10.5281/zenodo.25570051](https://zenodo.org/records/25570051)
