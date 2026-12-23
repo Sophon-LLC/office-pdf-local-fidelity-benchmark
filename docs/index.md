@@ -80,3 +80,9 @@ Issues and pull requests adding reproducible public-domain edge cases or open CL
 - [Zenn.dev Japanese Walkthrough](https://zenn.dev/sophoninc/articles/519c2afcf139d6)
 - [Google DeepMind Gemmaverse Case Study (Cue AI)](https://deepmind.google/models/gemma/gemmaverse/cue-ai/)
 - [Voice Agent Benchmark Landscape (Zenodo DOI 10.5281/zenodo.22227265)](https://doi.org/10.5281/zenodo.22227265)
+
+## Reproducible Notebook & Multilingual Field Guides
+
+- **One-Click Google Colab Audit Notebook:** [Run 25-Fixture Audit in Colab](https://colab.research.google.com/github/Sophon-LLC/office-pdf-local-fidelity-benchmark/blob/main/notebooks/pdf-redaction-leak-audit.ipynb)
+- **Sophon LLC Open Engineering Portal:** [sophon-llc.github.io](https://sophon-llc.github.io/)
+- **Field Guides (EN / JA / ZH):** [English (Write.as)](https://write.as/tzigs9wfun3tu) · [日本語 (Write.as)](https://write.as/jpsuzeru1o1fi) · [中文 (Write.as)](https://write.as/1z89bnoh6xrpw)
