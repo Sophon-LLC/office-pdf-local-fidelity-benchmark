@@ -311,7 +311,7 @@
     <section class="card">
       <h3>Transparent Scope &amp; Limitations</h3>
       <p style="margin:0;color:var(--muted);font-size:14px;">
-        This client-side inspector checks uncompressed and standard <code>FlateDecode</code> PDF content streams, black-fill overlay patterns (<code>0 g</code> / <code>0 0 0 rg</code> + <code>re f</code> co-located with <code>BT ... ET</code> text blocks), <code>/CropBox</code> vs <code>/MediaBox</code> mismatches, <code>/Annots</code> comments, <code>/AcroForm</code> values, and <code>/Info</code> / XMP metadata. Password-encrypted PDFs, custom font CMap tables, or rasterized scans should also be verified with a dedicated desktop PDF inspector before external publication.
+        This client-side inspector checks uncompressed and standard <code>FlateDecode</code> PDF content streams, black-fill overlay patterns (<code>0 g</code> / <code>0 0 0 rg</code> / <code>0 0 0 1 k</code> + <code>re f</code> or polygon fills overlapping <code>BT ... ET</code> text blocks, ignoring thin &lt;4pt table rules), <code>/CropBox</code> vs <code>/MediaBox</code> mismatches, <code>/Annots</code> comments, <code>/AcroForm</code> values, and <code>/Info</code> / XMP metadata. Password-encrypted PDFs, multi-stage filter chains, custom font CMap tables, or rasterized scans should also be verified with a dedicated desktop PDF inspector before external publication.
       </p>
     </section>
 
@@ -325,6 +325,7 @@
       <p>
         Published by <strong>Sophon LLC</strong> (<a href="https://sophoninc.com/about">sophoninc.com</a>) — independent desktop software publisher, unrelated to <code>manus.im</code>.
       </p>
+
     
       <p style="margin-top:8px;">
         Companion open resources by <a href="https://sophoninc.com/">Sophon LLC</a>:
@@ -459,6 +460,7 @@
           const y = Number(m[8]) + ty;
           const w = Number(m[9]);
           const h = Number(m[10]);
+          if (Math.abs(w) < 4 || Math.abs(h) < 4) continue;
           rects.push({
             x1: Math.min(x, x + w),
             y1: Math.min(y, y + h),
@@ -476,11 +478,16 @@
         while ((m = rePoly.exec(streamContent)) !== null) {
           const xs = [Number(m[1]), Number(m[3]), Number(m[5]), Number(m[7])];
           const ys = [Number(m[2]), Number(m[4]), Number(m[6]), Number(m[8])];
+          const x1 = Math.min.apply(null, xs);
+          const x2 = Math.max.apply(null, xs);
+          const y1 = Math.min.apply(null, ys);
+          const y2 = Math.max.apply(null, ys);
+          if (x2 - x1 < 4 || y2 - y1 < 4) continue;
           rects.push({
-            x1: Math.min.apply(null, xs),
-            y1: Math.min.apply(null, ys),
-            x2: Math.max.apply(null, xs),
-            y2: Math.max.apply(null, ys),
+            x1,
+            y1,
+            x2,
+            y2,
             source: "content_stream_polygon"
           });
         }
@@ -501,11 +508,14 @@
           const isDark = subtype === "Redact" || (ic && Number(ic[1]) <= 0.15 && (ic[2] === undefined || (Number(ic[2]) <= 0.15 && Number(ic[3]) <= 0.15)));
           if (!isDark) continue;
           const x1 = Number(rm[1]), y1 = Number(rm[2]), x2 = Number(rm[3]), y2 = Number(rm[4]);
+          const rx1 = Math.min(x1, x2), rx2 = Math.max(x1, x2);
+          const ry1 = Math.min(y1, y2), ry2 = Math.max(y1, y2);
+          if (rx2 - rx1 < 4 || ry2 - ry1 < 4) continue;
           rects.push({
-            x1: Math.min(x1, x2),
-            y1: Math.min(y1, y2),
-            x2: Math.max(x1, x2),
-            y2: Math.max(y1, y2),
+            x1: rx1,
+            y1: ry1,
+            x2: rx2,
+            y2: ry2,
             source: "annot_" + subtype.toLowerCase()
           });
         }
@@ -578,28 +588,82 @@
           });
         }
 
-        // Extract and inspect all PDF streams (both raw and FlateDecode) with object-scoped dict lookup
+        // Extract and inspect all PDF streams (raw and single-stage FlateDecode) with /Length & filter-chain parity
         let streamIdx = 0;
         let searchPos = 0;
         let overlayStreams = 0;
+        let uninspectedStreams = 0;
         const allSpans = [];
         const darkAnnotRects = extractDarkAnnotationRects(raw);
         while (true) {
           const sStart = raw.indexOf("stream", searchPos);
           if (sStart === -1) break;
+          const prevCh = sStart > 0 ? raw[sStart - 1] : "\n";
+          const nextCh = raw[sStart + 6];
+          if (!/[\s>]/.test(prevCh) || (nextCh !== "\r" && nextCh !== "\n")) {
+            searchPos = sStart + 6;
+            continue;
+          }
+          // Skip comments between stream dictionary >> and stream keyword
+          const dictBoundary = Math.max(raw.lastIndexOf("endobj", sStart), raw.lastIndexOf("endstream", sStart), 0);
+          const preStream = raw.slice(dictBoundary, sStart);
+          const dictCloseIdx = preStream.lastIndexOf(">>");
+          if (dictCloseIdx === -1) {
+            searchPos = sStart + 6;
+            continue;
+          }
+          const betweenDictAndStream = preStream.slice(dictCloseIdx + 2).replace(/%[^\r\n]*/g, "").trim();
+          if (betweenDictAndStream.length > 0) {
+            searchPos = sStart + 6;
+            continue;
+          }
+          const dictOpenIdx = preStream.lastIndexOf("<<", dictCloseIdx);
+          const dictWindow = dictOpenIdx !== -1 ? preStream.slice(dictOpenIdx, dictCloseIdx + 2) : preStream;
+
           let dataStart = sStart + 6;
           if (raw[dataStart] === "\r" && raw[dataStart + 1] === "\n") dataStart += 2;
           else if (raw[dataStart] === "\n" || raw[dataStart] === "\r") dataStart += 1;
-          const sEnd = raw.indexOf("endstream", dataStart);
+
+          let sEnd = -1;
+          const lenMatch = dictWindow.match(/\/Length\s+(\d+)(?!\s+\d+\s+R\b)/);
+          if (lenMatch) {
+            const declaredLen = Number(lenMatch[1]);
+            const candidateEnd = dataStart + declaredLen;
+            if (declaredLen >= 0 && candidateEnd <= u8.length) {
+              const tail = raw.slice(candidateEnd, Math.min(raw.length, candidateEnd + 32));
+              if (/^\s*endstream\b/.test(tail)) {
+                sEnd = candidateEnd;
+              }
+            }
+          }
+          if (sEnd === -1) {
+            sEnd = raw.indexOf("endstream", dataStart);
+          }
           if (sEnd === -1) break;
           streamIdx++;
-          const dictStart = Math.max(raw.lastIndexOf("<<", sStart), raw.lastIndexOf("endobj", sStart), 0);
-          const dictWindow = raw.slice(dictStart, sStart);
-          const isFlate = /\/FlateDecode\b/.test(dictWindow);
-          let streamContent = raw.slice(dataStart, sEnd);
-          if (isFlate) {
+
+          const filterListMatch = dictWindow.match(/\/Filter\s*\[([^\]]*)\]/);
+          const filterSingleMatch = !filterListMatch ? dictWindow.match(/\/Filter\s*(\/[A-Za-z0-9]+)/) : null;
+          const filters = filterListMatch
+            ? (filterListMatch[1].match(/\/[A-Za-z0-9]+/g) || [])
+            : (filterSingleMatch ? [filterSingleMatch[1]] : []);
+          const isImageStream = /\/Subtype\s*\/Image\b/.test(dictWindow);
+          const isImageOnlyFilter = filters.length > 0 && filters.every(fn => (
+            fn === "/DCTDecode" || fn === "/JPXDecode" || fn === "/CCITTFaxDecode" || fn === "/JBIG2Decode"
+          ));
+
+          let streamContent = "";
+          if (filters.length === 0) {
+            streamContent = raw.slice(dataStart, sEnd);
+          } else if (filters.length === 1 && filters[0] === "/FlateDecode") {
             const inflated = await tryInflateBytes(u8.subarray(dataStart, sEnd));
-            if (inflated !== null) streamContent = inflated;
+            if (inflated !== null) {
+              streamContent = inflated;
+            } else if (!isImageStream) {
+              uninspectedStreams++;
+            }
+          } else if (!isImageStream && !isImageOnlyFilter) {
+            uninspectedStreams++;
           }
 
           if (/<x:xmpmeta|<rdf:RDF/i.test(streamContent)) {
@@ -640,7 +704,16 @@
               });
             }
           }
-          searchPos = sEnd + 9;
+          const endTagPos = raw.indexOf("endstream", sEnd);
+          searchPos = endTagPos !== -1 ? endTagPos + 9 : sEnd + 9;
+        }
+
+        if (uninspectedStreams > 0) {
+          findings.push({
+            severity: "medium",
+            title: "Uninspected compressed PDF stream(s) detected (" + uninspectedStreams + ")",
+            detail: "One or more non-image streams use multi-stage or unsupported compression filters that could not be decoded in browser RAM. Verify locally with a desktop PDF inspector or CLI before external release."
+          });
         }
 
         // Check macOS Preview / Adobe Reader dark annotation overlays against all live text spans
