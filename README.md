@@ -77,3 +77,12 @@ Issues and pull requests adding reproducible public-domain edge cases or open CL
 - **MIT MCP Server (`io.github.Sophon-LLC/sophon-mcp`)**: Run `audit_pdf_bytes_locally` and `list_pdf_ooxml_fixtures` offline with zero uploads via [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp) ([Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=sophon-mcp) · [Glama Official Listing](https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp) · [Read the Docs](https://sophon-mcp.readthedocs.io/en/latest/)).
 - **Installable Agent Skill (`SKILL.md`)**: [`skills/pdf-redaction-audit/SKILL.md`](https://github.com/Sophon-LLC/sophon-mcp/tree/main/skills/pdf-redaction-audit) (plus portable Agent Plugins 1.0.0 [`plugin.json`](https://github.com/Sophon-LLC/sophon-mcp/blob/main/plugin.json)).
 - **Canonical Engineering Hub**: [sophon-llc.github.io](https://sophon-llc.github.io/) · [RSS 2.0 Feed](https://sophon-llc.github.io/feed.xml)
+
+## Automated CI, pre-commit & RAG Pre-Ingestion Gate
+
+To enforce these redaction and metadata checks automatically in pull requests, local commits, or RAG pipelines without uploading PDFs:
+
+- **GitHub Action:** `uses: Sophon-LLC/sophon-mcp@main` ([workflow example](https://github.com/Sophon-LLC/sophon-mcp/blob/main/examples/integrations/github-actions-pdf-gate.yml))
+- **`pre-commit` Hook:** `id: sophon-pdf-redaction-audit` ([config example](https://github.com/Sophon-LLC/sophon-mcp/blob/main/examples/integrations/pre-commit-config.yaml))
+- **Standalone CLI:** `npx --yes --package=@sophon-llc/sophon-mcp sophon-pdf-audit --fail-on high ./docs/`
+- **Remediation Loop (`qpdf` / `mat2` / `Dangerzone` / `Stirling-PDF`):** [remediation-loop-qpdf-mat2.md](https://github.com/Sophon-LLC/sophon-mcp/blob/main/examples/integrations/remediation-loop-qpdf-mat2.md)
