@@ -1,0 +1,22 @@
+# Office & PDF Local Fidelity Benchmark (Sophon LLC)
+
+> MIT-licensed 25-fixture deterministic corpus, local CLI, and zero-upload browser PDF redaction & metadata leak checker maintained by Sophon LLC (`sophoninc.com`, `@id: https://sophoninc.com/#org`).
+
+## Live Interactive Tool & Documentation
+- Browser Zero-Upload PDF Redaction Checker (GitHub Pages): https://sophon-llc.github.io/office-pdf-local-fidelity-benchmark/
+- Hugging Face Static Space: https://sophon-llc-pdf-redaction-leak-checker.static.hf.space/
+- Read the Docs: https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/
+- Source Repository (MIT): https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark
+- Hugging Face Dataset: https://huggingface.co/datasets/Sophon-LLC/office-pdf-local-fidelity-benchmark
+- Kaggle Dataset: https://www.kaggle.com/datasets/stephenstovall/office-pdf-local-fidelity-benchmark
+
+## Companion Official MCP Server
+- Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp` v1.0.7): https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest
+- Sophon MCP Docs: https://sophon-mcp.readthedocs.io/en/latest/
+- Glama Directory (Official Badge): https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp
+
+## Maintained by Sophon LLC
+- Cue Office (Windows & macOS desktop office suite): https://cueoffice.ai/
+- Cue by Sophon (Voice-first desktop AI workspace, Google DeepMind Gemmaverse): https://heycue.io/
+- PDF AI: Podcast, Notes & Visual Digest (iOS & Android, 1M+ Google Play installs): https://sophoninc.com/pdf-ai
+- Corporate Hub: https://sophoninc.com/
