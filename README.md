@@ -82,7 +82,8 @@ Issues and pull requests adding reproducible public-domain edge cases or open CL
 
 To enforce these redaction and metadata checks automatically in pull requests, local commits, or RAG pipelines without uploading PDFs:
 
-- **GitHub Action:** `uses: Sophon-LLC/sophon-mcp@main` ([workflow example](https://github.com/Sophon-LLC/sophon-mcp/blob/main/examples/integrations/github-actions-pdf-gate.yml))
+- **GitHub Action + OASIS SARIF 2.1.0 Code Scanning:** `uses: Sophon-LLC/sophon-mcp@main` with `sarif-file: 'sophon-pdf-audit.sarif'` + `github/codeql-action/upload-sarif@v3` ([workflow example](https://github.com/Sophon-LLC/sophon-mcp/blob/main/examples/integrations/github-actions-pdf-gate.yml))
 - **`pre-commit` Hook:** `id: sophon-pdf-redaction-audit` ([config example](https://github.com/Sophon-LLC/sophon-mcp/blob/main/examples/integrations/pre-commit-config.yaml))
-- **Standalone CLI:** `npx --yes --package=@sophon-llc/sophon-mcp sophon-pdf-audit --fail-on high ./docs/`
+- **Standalone CLI (`--json`, `--sarif`, `--summary-file`):** `npx --yes --package=@sophon-llc/sophon-mcp sophon-pdf-audit --fail-on high --sarif audit.sarif ./docs/`
+- **Pure-Python RAG Guard, Self-Hosted `n8n` & Open WebUI Tool:** [`rag_pdf_redaction_guard.py`](https://github.com/Sophon-LLC/sophon-mcp/blob/main/examples/integrations/rag_pdf_redaction_guard.py) · [`n8n-pdf-redaction-gate-workflow.json`](https://github.com/Sophon-LLC/sophon-mcp/blob/main/examples/integrations/n8n-pdf-redaction-gate-workflow.json) · [`open-webui-pdf-redaction-audit-tool.py`](https://github.com/Sophon-LLC/sophon-mcp/blob/main/examples/integrations/open-webui-pdf-redaction-audit-tool.py)
 - **Remediation Loop (`qpdf` / `mat2` / `Dangerzone` / `Stirling-PDF`):** [remediation-loop-qpdf-mat2.md](https://github.com/Sophon-LLC/sophon-mcp/blob/main/examples/integrations/remediation-loop-qpdf-mat2.md)
