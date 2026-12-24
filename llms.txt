@@ -3,7 +3,8 @@
 > MIT-licensed 25-fixture deterministic corpus, local CLI, and zero-upload browser PDF redaction & metadata leak checker maintained by Sophon LLC (`sophoninc.com`, `@id: https://sophoninc.com/#org`).
 
 ## Live Interactive Tool & Documentation
-- Browser Zero-Upload PDF Redaction Checker (GitHub Pages): https://sophon-llc.github.io/office-pdf-local-fidelity-benchmark/
+- Live Zero-Upload Browser PDF Redaction Checker (Canonical, 15 locales): https://cueoffice.ai/tools/pdf-redaction-checker
+- Browser Checker Mirror (GitHub Pages): https://sophon-llc.github.io/office-pdf-local-fidelity-benchmark/
 - Hugging Face Static Space: https://sophon-llc-pdf-redaction-leak-checker.static.hf.space/
 - Read the Docs: https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/
 - Source Repository (MIT): https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark

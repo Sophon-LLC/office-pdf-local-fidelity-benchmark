@@ -1,6 +1,6 @@
 # Office & PDF Local Fidelity and Redaction Hygiene Benchmark
 
-> **Live Zero-Upload Web Inspector**: Try the browser-only client-side PDF redaction & hidden metadata checker directly at [sophon-llc.github.io/office-pdf-local-fidelity-benchmark](https://sophon-llc.github.io/office-pdf-local-fidelity-benchmark/) (zero file upload) · Official Docs: [Read the Docs](https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/)
+> **Live Zero-Upload Web Inspector (15 locales)**: Try the browser-only client-side PDF redaction & hidden metadata checker directly at [cueoffice.ai/tools/pdf-redaction-checker](https://cueoffice.ai/tools/pdf-redaction-checker) (zero file upload · [GitHub Pages Mirror](https://sophon-llc.github.io/office-pdf-local-fidelity-benchmark/)) · Official Docs: [Read the Docs](https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/)
 
 
 An open, deterministic 25-fixture diagnostic corpus and CLI verification harness for testing **PDF redaction hygiene** (`/CropBox` hidden margins, black-rectangle overlay fake redactions, unflattened `/AcroForm` fields, `/Info` + XMP metadata leaks) and **OOXML structural fidelity** (`.docx`, `.xlsx`, `.pptx`) across desktop office and PDF tools.
