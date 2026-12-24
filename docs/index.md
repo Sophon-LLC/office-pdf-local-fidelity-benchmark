@@ -88,3 +88,10 @@ Issues and pull requests adding reproducible public-domain edge cases or open CL
 - **Field Guides (EN / JA / ZH):** [English (Write.as)](https://write.as/tzigs9wfun3tu) · [日本語 (Write.as)](https://write.as/jpsuzeru1o1fi) · [中文 (Write.as)](https://write.as/1z89bnoh6xrpw)
 - **Hugging Face Live Interactive Space (DR 90):** [Sophon-LLC/pdf-redaction-leak-checker](https://huggingface.co/spaces/Sophon-LLC/pdf-redaction-leak-checker) ([Standalone Static App](https://sophon-llc-pdf-redaction-leak-checker.static.hf.space/))
 - **Companion Voice Benchmark (v1.1.0, Zenodo DOI):** [Sophon-LLC/voice-agent-benchmark-landscape](https://huggingface.co/datasets/Sophon-LLC/voice-agent-benchmark-landscape) · [Explorer Space](https://huggingface.co/spaces/Sophon-LLC/voice-agent-benchmark-explorer) · [DOI 10.5281/zenodo.25570051](https://zenodo.org/records/25570051)
+
+## Model Context Protocol (MCP) Integration
+
+Use our zero-dependency, read-only MIT MCP server — published on the [Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp`)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest) — to run local in-memory PDF redaction/metadata audits and query all 25 fixtures directly from Claude Code, Codex, Cursor, or any MCP client:
+
+- **Documentation**: [sophon-mcp.readthedocs.io](https://sophon-mcp.readthedocs.io/en/latest/)
+- **Repository & `.mcpb` Bundle**: [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp)
