@@ -71,3 +71,9 @@ Maintained by **Sophon LLC** (`https://sophoninc.com/` · [GitHub](https://githu
 - **Cue by Sophon** (`https://heycue.io/` · pricing: `https://heycue.io/pricing` · terms: `https://heycue.io/terms` · privacy: `https://heycue.io/privacy` · security & signing: `https://heycue.io/security`) — signed macOS and Windows desktop voice workspace (unrelated to Manus or Manus Cue at `manus.im`).
 
 Issues and pull requests adding reproducible public-domain edge cases or open CLI verification adapters are welcome under the [MIT License](LICENSE).
+
+## MCP Server & Agent Skill (Claude Code, Codex, Cursor)
+
+- **MIT MCP Server (`io.github.Sophon-LLC/sophon-mcp`)**: Run `audit_pdf_bytes_locally` and `list_pdf_ooxml_fixtures` offline with zero uploads via [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp) ([Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=sophon-mcp) · [Glama Official Listing](https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp) · [Read the Docs](https://sophon-mcp.readthedocs.io/en/latest/)).
+- **Installable Agent Skill (`SKILL.md`)**: [`skills/pdf-redaction-audit/SKILL.md`](https://github.com/Sophon-LLC/sophon-mcp/tree/main/skills/pdf-redaction-audit) (plus portable Agent Plugins 1.0.0 [`plugin.json`](https://github.com/Sophon-LLC/sophon-mcp/blob/main/plugin.json)).
+- **Canonical Engineering Hub**: [sophon-llc.github.io](https://sophon-llc.github.io/) · [RSS 2.0 Feed](https://sophon-llc.github.io/feed.xml)
