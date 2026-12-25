@@ -381,14 +381,6 @@
         return out;
       }
 
-      function escapeHtml(str) {
-        return String(str)
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;")
-          .replace(/'/g, "&#39;");
-      }
 
       let lastReport = null;
 
@@ -430,12 +422,23 @@
         document.getElementById("kpiTokens").textContent = String(report.extractedTokens.length);
 
         const list = document.getElementById("findingsList");
-        list.innerHTML = report.findings.map(f => (
-          '<div class="finding ' + escapeHtml(f.severity) + '">' +
-          '<strong>[' + escapeHtml(f.severity.toUpperCase()) + '] ' + escapeHtml(f.title) + '</strong>' +
-          '<div class="mono" style="margin-top:4px;color:#cbd5e1;">' + escapeHtml(f.detail) + '</div>' +
-          '</div>'
-        )).join("");
+        list.textContent = "";
+        const allowedSev = new Set(["high", "medium", "low", "info"]);
+        for (const f of report.findings) {
+          const sev = allowedSev.has(f.severity) ? f.severity : "info";
+          const card = document.createElement("div");
+          card.className = "finding " + sev;
+          const strong = document.createElement("strong");
+          strong.textContent = "[" + sev.toUpperCase() + "] " + String(f.title || "");
+          card.appendChild(strong);
+          const detail = document.createElement("div");
+          detail.className = "mono";
+          detail.style.marginTop = "4px";
+          detail.style.color = "#cbd5e1";
+          detail.textContent = String(f.detail || "");
+          card.appendChild(detail);
+          list.appendChild(card);
+        }
         document.getElementById("textPreview").textContent = report.preview || "(No plain ASCII text strings extracted in scanned streams)";
       }
 

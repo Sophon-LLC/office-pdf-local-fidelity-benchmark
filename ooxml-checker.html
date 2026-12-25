@@ -42,7 +42,7 @@
       "applicationCategory": "SecurityApplication",
       "operatingSystem": "Web Browser (Client-Side)",
       "isAccessibleForFree": true,
-      "softwareVersion": "1.2.0",
+      "softwareVersion": "1.3.0",
       "description": "Zero-upload browser-local OOXML (.docx, .xlsx, .pptx) static auditor using native DecompressionStream('deflate-raw') with connect-src 'none' CSP. Detects macros, DDE/web formulas, external beacons, XXE, Zip-Slip, duplicate ZIP shadowing, tracked deletions, vanished text, veryHidden sheets, speaker notes, residual metadata, and invisible Unicode prompt injections.",
       "publisher": {
         "@id": "https://sophoninc.com/#org"
@@ -76,7 +76,7 @@
           "name": "Can AI agents or CI pipelines run the same OOXML audit locally?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. This browser engine shares 100% static detection parity with Sophon-LLC/sophon-mcp v1.2.0 (Node MCP tool audit_ooxml_locally, sophon-ooxml-audit SARIF 2.1.0 CLI, zero-dependency Python stdlib CLI, and the ooxml-leak-audit MIT Agent Skill)."
+            "text": "Yes. This browser engine shares 100% static detection parity with Sophon-LLC/sophon-mcp v1.3.0 (Node MCP tool audit_ooxml_locally, sophon-ooxml-audit SARIF 2.1.0 CLI, zero-dependency Python stdlib CLI, and the ooxml-leak-audit MIT Agent Skill)."
           }
         }
       ]
@@ -473,7 +473,7 @@
     <div class="badge-row">
       <span class="badge">100% Browser RAM · Zero Upload</span>
       <span class="badge">CSP connect-src &#39;none&#39;</span>
-      <span class="badge">Engine v1.2.0 · sophon-mcp Parity</span>
+      <span class="badge">Engine v1.3.0 · sophon-mcp Parity</span>
       <span class="badge">No Login Required</span>
     </div>
     <h1>Local OOXML (.docx / .xlsx / .pptx) Security &amp; Outbound Leak Checker</h1>
@@ -536,7 +536,7 @@
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
           <div>
             <h3 style="margin:0;">Progressive AI Context Inspector (L0 / L1 / L2)</h3>
-            <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Inspect token-budgeted Manifest, Structural Outline / Sheet Schema, and Targeted Anchor Slices locally (100% parity with sophon-mcp v1.2.0 inspect_ooxml_context).</p>
+            <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Inspect token-budgeted Manifest, Structural Outline / Sheet Schema, and Targeted Anchor Slices locally (100% parity with sophon-mcp v1.3.0 inspect_ooxml_context).</p>
           </div>
           <button id="copyCtxBtn" type="button">Copy Context JSON</button>
         </div>
@@ -579,16 +579,16 @@
 
     <section class="card">
       <h3>Automate the Exact Same Audit in CI, Pre-Commit, or AI Agents (MIT)</h3>
-      <p style="margin:0 0 8px;color:var(--muted);font-size:14px;">This browser engine shares 100% static detection parity with Sophon-LLC/sophon-mcp v1.2.0 (Node.js MCP tool audit_ooxml_locally, OASIS SARIF 2.1.0 CLI, pure Python 3.10+ stdlib CLI, and the ooxml-leak-audit Agent Skill).</p>
+      <p style="margin:0 0 8px;color:var(--muted);font-size:14px;">This browser engine shares 100% static detection parity with Sophon-LLC/sophon-mcp v1.3.0 (Node.js MCP tool audit_ooxml_locally, OASIS SARIF 2.1.0 CLI, pure Python 3.10+ stdlib CLI, and the ooxml-leak-audit Agent Skill).</p>
       <pre class="snippet"><code># Zero-install security audit CLI with OASIS SARIF 2.1.0 output
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.2.0 sophon-ooxml-audit \
+npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.3.0 sophon-ooxml-audit \
   ./board-deck.pptx ./model.xlsx --fail-on high --sarif ooxml-audit.sarif
 
 # Zero-install Progressive OOXML Context CLI (L0 Manifest -> L1 Schema -> L2 Anchor Slice)
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.2.0 sophon-ooxml-context \
+npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.3.0 sophon-ooxml-context \
   ./model.xlsx --level L1 --max-tokens 1200
 
-# Install all 7 MIT Agent Skills (Claude Code / Codex / Cursor / Antigravity)
+# Install all 8 MIT Agent Skills (Claude Code / Codex / Cursor / Antigravity)
 claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
     </section>
 
@@ -617,7 +617,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         <a href="https://cueoffice.ai/ar/tools/ooxml-security-checker" hreflang="ar">العربية</a>
       </nav>
       <p>
-        MIT Engine <code>ooxml-security-engine.js</code> v1.2.0 ·
+        MIT Engine <code>ooxml-security-engine.js</code> v1.3.0 ·
         <a href="https://github.com/Sophon-LLC/sophon-mcp" rel="noopener">Sophon-LLC/sophon-mcp</a> ·
         <a href="https://github.com/Sophon-LLC/agent-plugins" rel="noopener">Sophon-LLC/agent-plugins</a> ·
         <a href="https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark" rel="noopener">Sophon-LLC/office-pdf-local-fidelity-benchmark</a>.
@@ -670,7 +670,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
   "clipboardUnavailable": "Clipboard Unavailable",
   "ctx": {
     "heading": "Progressive AI Context Inspector (L0 / L1 / L2)",
-    "lead": "Inspect token-budgeted Manifest, Structural Outline / Sheet Schema, and Targeted Anchor Slices locally (100% parity with sophon-mcp v1.2.0 inspect_ooxml_context).",
+    "lead": "Inspect token-budgeted Manifest, Structural Outline / Sheet Schema, and Targeted Anchor Slices locally (100% parity with sophon-mcp v1.3.0 inspect_ooxml_context).",
     "btnL0": "L0 Manifest",
     "btnL1": "L1 Outline & Schema",
     "btnL2": "L2 Anchor Slice",
@@ -951,7 +951,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
           lines.push("  - **[" + String(it.severity).toUpperCase() + " · " + it.category + "]** " + it.title + " — " + it.detail);
         }
         lines.push("");
-        lines.push("_Verified locally in browser RAM (zero upload, CSP `connect-src 'none'`) with [Cue Office OOXML Security Checker](" + UI.canonical + ") (parity with `Sophon-LLC/sophon-mcp` v1.2.0)._");
+        lines.push("_Verified locally in browser RAM (zero upload, CSP `connect-src 'none'`) with [Cue Office OOXML Security Checker](" + UI.canonical + ") (parity with `Sophon-LLC/sophon-mcp` v1.3.0)._");
         return lines.join("\n");
       }
 
@@ -1131,7 +1131,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         }
 
         const safeCliFile = String(lastFileName || "document.docx").replace(/["\\\r\n]/g, "_");
-        let cliCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.2.0 sophon-ooxml-context "' + safeCliFile + '" --level ' + ctxLevel;
+        let cliCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.3.0 sophon-ooxml-context "' + safeCliFile + '" --level ' + ctxLevel;
         if (ctxLevel === "L2" && ctxAnchor) {
           cliCmd += ' --anchor "' + String(ctxAnchor).replace(/["\\\r\n]/g, "") + '"';
         }
@@ -1187,7 +1187,20 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
       document.getElementById("ctxL1Btn").addEventListener("click", function () { ctxLevel = "L1"; refreshContextView(); });
       document.getElementById("ctxL2Btn").addEventListener("click", function () { ctxLevel = "L2"; refreshContextView(); });
       document.getElementById("ctxBudgetSelect").addEventListener("change", function () { refreshContextView(); });
-      document.getElementById("ctxIncludeHidden").addEventListener("change", function () { refreshContextView(); });
+      document.getElementById("ctxIncludeHidden").addEventListener("change", async function () {
+        if (lastBytes) {
+          const stripEl = document.getElementById("ctxStripUnicode");
+          const hiddenEl = document.getElementById("ctxIncludeHidden");
+          const l0 = await extractOoxmlContextBytes(lastBytes, {
+            level: "L0",
+            max_tokens: 400,
+            include_hidden: Boolean(hiddenEl && hiddenEl.checked),
+            strip_invisible_unicode: !stripEl || Boolean(stripEl.checked),
+          });
+          ctxAnchors = collectAnchorsFromL0(l0);
+        }
+        await refreshContextView();
+      });
       document.getElementById("ctxStripUnicode").addEventListener("change", function () { refreshContextView(); });
 
       document.getElementById("copyCtxBtn").addEventListener("click", async function () {
