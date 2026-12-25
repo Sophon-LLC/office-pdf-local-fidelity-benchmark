@@ -1,5 +1,5 @@
 /**
- * Cue Office Local PDF Redaction & Metadata Hygiene Engine (v2.0.0)
+ * Cue Office Local PDF Redaction & Metadata Hygiene Engine (v2.0.1)
  * Pure client-side zero-upload static PDF auditor (browser RAM & Node.js 20+).
  *
  * Capabilities:
@@ -18,7 +18,7 @@
 (function (root) {
   "use strict";
 
-  const ENGINE_VERSION = "2.0.0";
+  const ENGINE_VERSION = "2.0.1";
   const MAX_PDF_BYTES = 50 * 1024 * 1024; // 50 MiB browser RAM limit
   const MAX_FLATE_STREAMS = 256;
   const MAX_INFLATED_PER_STREAM = 4 * 1024 * 1024; // 4 MiB per-stream zip-bomb cap
@@ -340,7 +340,7 @@
       i += 1;
     }
     const text = rawBytes ? decodeBytesToCleanString(new Uint8Array(rawBytes)) : "";
-    return { text, next: i };
+    return { text, next: i, closed: depth === 0 };
   }
 
   function applyCtm(ctm, x, y) {
@@ -394,11 +394,13 @@
   async function inspectPdfStreams(u8, latin1) {
     const streams = [];
     const filteredRanges = [];
+    const allStreamRanges = [];
     let streamCount = 0;
     let flateDecompressed = 0;
     let uninspectedStreams = 0;
     let totalInflatedBytes = 0;
     let hitBudgetCap = false;
+    let malformedParenResyncs = 0;
 
     const n = latin1.length;
     let i = 0;
@@ -418,7 +420,20 @@
         continue;
       }
       if (ch === "(") {
-        i = scanPdfLiteralString(latin1, i, n, false).next;
+        const openPos = i;
+        const scanLimit = Math.min(n, openPos + 65536);
+        const lit = scanPdfLiteralString(latin1, openPos, scanLimit, false);
+        if (lit.closed) {
+          i = lit.next;
+        } else {
+          uninspectedStreams += 1;
+          if (malformedParenResyncs < 8) {
+            malformedParenResyncs += 1;
+            i = openPos + 1;
+          } else {
+            i = scanLimit;
+          }
+        }
         if (dictDepth === 0) lastDictStr = null;
         continue;
       }
@@ -443,9 +458,7 @@
         continue;
       }
       if (ch === "<") {
-        i += 1;
-        while (i < n && latin1[i] !== ">") i += 1;
-        if (i < n) i += 1;
+        i = skipHexStringIfValid(latin1, i, n);
         if (dictDepth === 0) lastDictStr = null;
         continue;
       }
@@ -500,6 +513,7 @@
           }
           i = endIdx + "endstream".length;
           streamCount += 1;
+          allStreamRanges.push([dataStart, endIdx]);
 
           if (dictStr === null) {
             uninspectedStreams += 1;
@@ -593,22 +607,26 @@
       i += 1;
     }
 
-    let strippedLatin1 = latin1;
-    if (filteredRanges.length > 0) {
+    const stripRanges = (ranges) => {
+      if (ranges.length === 0) return latin1;
       const chunks = [];
       let pos = 0;
-      for (const [rs, re] of filteredRanges) {
+      for (const [rs, re] of ranges) {
         if (rs > pos) chunks.push(latin1.slice(pos, rs));
         chunks.push("\n");
         pos = re;
       }
       if (pos < latin1.length) chunks.push(latin1.slice(pos));
-      strippedLatin1 = chunks.join("");
-    }
+      return chunks.join("");
+    };
+
+    const strippedLatin1 = stripRanges(filteredRanges);
+    const nonStreamLatin1 = stripRanges(allStreamRanges);
 
     return {
       streams,
       strippedLatin1,
+      nonStreamLatin1,
       streamCount,
       flateDecompressed,
       uninspectedStreams,
@@ -972,7 +990,7 @@
           if (pendingPaths.length < 256) {
             const [px, py] = applyCtm(ctm, vals[0], vals[1]);
             if (Number.isFinite(px) && Number.isFinite(py)) {
-              currentBbox = { count: 1, x1: px, y1: py, x2: px, y2: py };
+              currentBbox = { count: 1, x1: px, y1: py, x2: px, y2: py, pts: [[px, py]], hasCurve: false, truncated: false };
               pendingPaths.push(currentBbox);
             } else {
               currentBbox = null;
@@ -993,6 +1011,15 @@
             if (px > currentBbox.x2) currentBbox.x2 = px;
             if (py < currentBbox.y1) currentBbox.y1 = py;
             if (py > currentBbox.y2) currentBbox.y2 = py;
+            if (tok === "l") {
+              if (currentBbox.pts.length < 256) {
+                currentBbox.pts.push([px, py]);
+              } else {
+                currentBbox.truncated = true;
+              }
+            } else {
+              currentBbox.hasCurve = true;
+            }
           }
         }
         opStack.length = 0;
@@ -1011,6 +1038,7 @@
         if (darkFill && pendingPaths.length > 0) {
           for (const box of pendingPaths) {
             if (box.count < 3 || box.x2 - box.x1 < 4 || box.y2 - box.y1 < 4) continue;
+            if (box.pts && !box.hasCurve && !box.truncated && polygonMinThickness(box.pts) < 3.99) continue;
             if (state.totalRects >= MAX_RECTS_TOTAL) {
               state.hitCap = true;
               break;
@@ -1033,54 +1061,195 @@
     return { spans, rects };
   }
 
-  function extractBalancedDictAround(text, anchorIdx, anchorLen, maxSpan) {
-    const limit = maxSpan || 1200;
-    const minStart = Math.max(0, anchorIdx - limit);
-    const maxEnd = Math.min(text.length, anchorIdx + anchorLen + limit);
-
-    // Walk backward from anchorIdx to find the enclosing unmatched `<<`
-    let depth = 0;
-    let dictStart = -1;
-    for (let i = anchorIdx - 1; i >= minStart; i -= 1) {
-      if (i > minStart && text[i] === ">" && text[i - 1] === ">") {
-        depth += 1;
-        i -= 1;
-      } else if (i > minStart && text[i] === "<" && text[i - 1] === "<") {
-        if (depth === 0) {
-          dictStart = i - 1;
-          break;
-        }
-        depth -= 1;
-        i -= 1;
-      }
+  function polygonMinThickness(pts) {
+    const n = pts.length;
+    if (n < 3) return 0;
+    let twiceArea = 0;
+    let perimeter = 0;
+    for (let i = 0; i < n; i += 1) {
+      const [x1, y1] = pts[i];
+      const [x2, y2] = pts[(i + 1) % n];
+      twiceArea += x1 * y2 - x2 * y1;
+      perimeter += Math.hypot(x2 - x1, y2 - y1);
     }
-    if (dictStart === -1) return null;
+    const area = Math.abs(twiceArea) * 0.5;
+    if (perimeter <= 0 || area <= 0) return 0;
+    const h = perimeter * 0.5;
+    const disc = h * h - 4 * area;
+    return disc > 0 ? (h - Math.sqrt(disc)) * 0.5 : h * 0.5;
+  }
 
-    // Walk forward from dictStart skipping strings to find the matching `>>`
-    let fwdDepth = 0;
-    let i = dictStart;
-    while (i < maxEnd) {
-      const ch = text[i];
+  function skipHexStringIfValid(text, idx, limit) {
+    let j = idx + 1;
+    while (j < limit) {
+      const c = text.charCodeAt(j);
+      const isHex = (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102);
+      const isWs = c === 32 || c === 9 || c === 10 || c === 13 || c === 12 || c === 0;
+      if (isHex || isWs) {
+        j += 1;
+        continue;
+      }
+      if (c === 62) return j + 1;
+      return idx + 1;
+    }
+    return idx + 1;
+  }
+
+  function stripNestedDictsAndLiterals(dict) {
+    const out = [];
+    const end = dict.length - 2;
+    let i = 2;
+    let depth = 0;
+    while (i < end) {
+      const ch = dict[i];
+      if (ch === "%") {
+        i += 1;
+        while (i < end && dict[i] !== "\n" && dict[i] !== "\r") i += 1;
+        if (depth === 0) out.push(" ");
+        continue;
+      }
       if (ch === "(") {
-        i = scanPdfLiteralString(text, i, maxEnd, false).next;
+        i = scanPdfLiteralString(dict, i, end, false).next;
+        if (depth === 0) out.push(" ");
         continue;
       }
-      if (ch === "<" && i + 1 < maxEnd && text[i + 1] === "<") {
-        fwdDepth += 1;
-        i += 2;
-        continue;
-      }
-      if (ch === ">" && i + 1 < maxEnd && text[i + 1] === ">") {
-        fwdDepth -= 1;
-        i += 2;
-        if (fwdDepth === 0) {
-          return text.slice(dictStart, i);
+      if (ch === "<") {
+        if (i + 1 < end && dict[i + 1] === "<") {
+          depth += 1;
+          i += 2;
+          if (depth === 1) out.push(" ");
+          continue;
         }
+        const nextHex = skipHexStringIfValid(dict, i, end);
+        if (depth === 0) out.push(dict.slice(i, nextHex));
+        i = nextHex;
         continue;
       }
+      if (ch === ">" && i + 1 < end && dict[i + 1] === ">") {
+        if (depth > 0) depth -= 1;
+        i += 2;
+        continue;
+      }
+      if (depth === 0) out.push(ch);
       i += 1;
     }
-    return null;
+    return out.join("");
+  }
+
+  function extractBalancedDictsForPattern(text, anchorRegex, state, maxSpan) {
+    const out = [];
+    const probe = new RegExp(anchorRegex.source, anchorRegex.flags.replace("g", ""));
+    if (!probe.test(text)) return out;
+    const re = new RegExp(anchorRegex.source, anchorRegex.flags.includes("g") ? anchorRegex.flags : anchorRegex.flags + "g");
+    const spanLimit = maxSpan || 16384;
+    const fwdBudget = Math.max(text.length * 2, 65536);
+    let fwdSpent = 0;
+    let cursor = 0;
+    let malformedParenResyncs = 0;
+    const openStack = [];
+    const triedDictStarts = new Set();
+    const n = text.length;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const anchor = m.index;
+      const anchorEnd = anchor + m[0].length;
+      while (cursor < anchor) {
+        const ch = text[cursor];
+        if (ch === "%") {
+          cursor += 1;
+          while (cursor < n && text[cursor] !== "\n" && text[cursor] !== "\r") cursor += 1;
+          continue;
+        }
+        if (ch === "(") {
+          const openPos = cursor;
+          const scanLimit = Math.min(n, openPos + 65536);
+          const lit = scanPdfLiteralString(text, openPos, scanLimit, false);
+          if (lit.closed) {
+            cursor = lit.next;
+          } else {
+            if (state) state.hitCap = true;
+            if (malformedParenResyncs < 8) {
+              malformedParenResyncs += 1;
+              cursor = openPos + 1;
+            } else {
+              cursor = scanLimit;
+            }
+          }
+          continue;
+        }
+        if (ch === "<") {
+          if (cursor + 1 < n && text[cursor + 1] === "<") {
+            openStack.push(cursor);
+            cursor += 2;
+            continue;
+          }
+          cursor = skipHexStringIfValid(text, cursor, n);
+          continue;
+        }
+        if (ch === ">" && cursor + 1 < n && text[cursor + 1] === ">") {
+          if (openStack.length > 0) openStack.pop();
+          cursor += 2;
+          continue;
+        }
+        cursor += 1;
+      }
+      if (cursor > anchor || openStack.length === 0) continue;
+      const dictStart = openStack[openStack.length - 1];
+      if (anchor - dictStart > spanLimit) continue;
+      if (triedDictStarts.has(dictStart)) continue;
+      triedDictStarts.add(dictStart);
+
+      const limit = Math.min(n, dictStart + spanLimit);
+      let fwd = anchorEnd;
+      let fwdDepth = 1;
+      let dictEnd = -1;
+      while (fwd < limit) {
+        fwdSpent += 1;
+        if (fwdSpent > fwdBudget) {
+          if (state) state.hitCap = true;
+          return out;
+        }
+        const ch = text[fwd];
+        if (ch === "%") {
+          fwd += 1;
+          while (fwd < limit && text[fwd] !== "\n" && text[fwd] !== "\r") fwd += 1;
+          continue;
+        }
+        if (ch === "(") {
+          const openPos = fwd;
+          const lit = scanPdfLiteralString(text, openPos, limit, false);
+          if (lit.closed) {
+            fwd = lit.next;
+          } else {
+            if (state) state.hitCap = true;
+            fwd = openPos + 1;
+          }
+          continue;
+        }
+        if (ch === "<") {
+          if (fwd + 1 < limit && text[fwd + 1] === "<") {
+            fwdDepth += 1;
+            fwd += 2;
+            continue;
+          }
+          fwd = skipHexStringIfValid(text, fwd, limit);
+          continue;
+        }
+        if (ch === ">" && fwd + 1 < limit && text[fwd + 1] === ">") {
+          fwdDepth -= 1;
+          fwd += 2;
+          if (fwdDepth === 0) {
+            dictEnd = fwd;
+            break;
+          }
+          continue;
+        }
+        fwd += 1;
+      }
+      if (dictEnd === -1) continue;
+      out.push({ match: m, dict: text.slice(dictStart, dictEnd) });
+    }
+    return out;
   }
 
   function parseAnnotColorArray(dict, key) {
@@ -1116,21 +1285,24 @@
 
   function extractDarkAnnotationRects(text, state) {
     const rects = [];
-    const subtypeRe = /\/Subtype[ \t\r\n]{0,16}\/(Square|Redact|Highlight|Ink)\b/g;
-    let m;
-    while ((m = subtypeRe.exec(text)) !== null) {
-      const subtype = m[1];
-      const dict = extractBalancedDictAround(text, m.index, m[0].length, 1200);
-      if (!dict) continue;
-      const rm = dict.match(
+    const hits = extractBalancedDictsForPattern(
+      text,
+      /\/Subtype[ \t\r\n]{0,16}\/(Square|Redact|Highlight|Ink)\b/g,
+      state,
+      16384
+    );
+    for (const { match, dict } of hits) {
+      const subtype = match[1];
+      const topDict = stripNestedDictsAndLiterals(dict);
+      const rm = topDict.match(
         /\/Rect[ \t\r\n]{0,16}\[[ \t\r\n]{0,16}([+\-\d.]{1,24})[ \t\r\n]{1,16}([+\-\d.]{1,24})[ \t\r\n]{1,16}([+\-\d.]{1,24})[ \t\r\n]{1,16}([+\-\d.]{1,24})[ \t\r\n]{0,16}\]/
       );
       if (!rm) continue;
       // Prefer interior fill color (/IC) whenever present so a dark border (/C [0 0 0])
-      // around a white box (/IC [1 1 1]) does not false-positive, and a white border
-      // (/C [1 1 1]) around a dark fill (/IC [0 0 0] or CMYK [0 0 0 1]) is caught.
-      const icNums = parseAnnotColorArray(dict, "IC");
-      const cNums = icNums ? null : parseAnnotColorArray(dict, "C");
+      // around a white box (/IC [1 1 1]) or transparent interior (/IC []) does not false-positive,
+      // and a white border (/C [1 1 1]) around a dark fill (/IC [0 0 0] or CMYK [0 0 0 1]) is caught.
+      const icNums = parseAnnotColorArray(topDict, "IC");
+      const cNums = icNums ? null : parseAnnotColorArray(topDict, "C");
       const isDark =
         subtype === "Redact" ||
         (icNums ? isDarkColorArray(icNums) : isDarkColorArray(cNums));
@@ -1369,6 +1541,7 @@
     const scanState = { hitCap: false, totalSpans: 0, totalRects: 0 };
 
     const metadataCorpora = [streamScan.strippedLatin1];
+    const objectCorpora = [streamScan.nonStreamLatin1];
     const xmpTextChunks = [];
     const allSpans = [];
     const allStreamDarkRects = [];
@@ -1377,6 +1550,7 @@
     for (const st of streamScan.streams) {
       if (st.isObjStm) {
         metadataCorpora.push(st.content);
+        objectCorpora.push(st.content);
       }
       if (/<x:xmpmeta\b|<rdf:RDF\b/i.test(st.content)) {
         xmpTextChunks.push(st.content);
@@ -1435,9 +1609,9 @@
       }
     }
 
-    // Dark /Square, /Redact, /Highlight, /Ink annotations across raw PDF + decompressed /ObjStm
+    // Dark /Square, /Redact, /Highlight, /Ink annotations across object-level PDF + decompressed /ObjStm
     const darkAnnotRects = [];
-    for (const txt of metadataCorpora) {
+    for (const txt of objectCorpora) {
       const aRects = extractDarkAnnotationRects(txt, scanState);
       for (const rc of aRects) darkAnnotRects.push(rc);
     }
@@ -1538,12 +1712,9 @@
     }
 
     const formValues = [];
-    for (const txt of metadataCorpora) {
-      const txRe = /\/FT[ \t\r\n]{0,16}\/Tx\b/g;
-      let tm;
-      while ((tm = txRe.exec(txt)) !== null) {
-        const dict = extractBalancedDictAround(txt, tm.index, tm[0].length, 1200);
-        if (!dict) continue;
+    for (const txt of objectCorpora) {
+      const formHits = extractBalancedDictsForPattern(txt, /\/FT[ \t\r\n]{0,16}\/Tx\b/g, scanState, 8192);
+      for (const { dict } of formHits) {
         const vals = extractKeyStringValues([dict], "V", 4);
         for (const v of vals) {
           if (!formValues.includes(v)) formValues.push(v);
