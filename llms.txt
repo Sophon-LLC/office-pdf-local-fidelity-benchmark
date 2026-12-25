@@ -4,7 +4,9 @@
 
 ## Live Interactive Tool & Documentation
 - Live Zero-Upload Browser PDF Redaction Checker (Canonical, 15 locales): https://cueoffice.ai/tools/pdf-redaction-checker
-- Browser Checker Mirror (GitHub Pages, Engine v2.0.1): https://sophon-llc.github.io/office-pdf-local-fidelity-benchmark/
+- Browser PDF Checker Mirror (GitHub Pages, Engine v2.0.1): https://sophon-llc.github.io/office-pdf-local-fidelity-benchmark/
+- Live Zero-Upload Browser OOXML (.docx/.xlsx/.pptx) Security & Leak Checker (Canonical, Engine v1.1.0): https://cueoffice.ai/tools/ooxml-security-checker
+- Browser OOXML Checker Mirror (GitHub Pages, Engine v1.1.0): https://sophon-llc.github.io/office-pdf-local-fidelity-benchmark/ooxml-checker.html
 - Hugging Face Static Space: https://sophon-llc-pdf-redaction-leak-checker.static.hf.space/
 - Read the Docs: https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/
 - Source Repository (MIT): https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark
