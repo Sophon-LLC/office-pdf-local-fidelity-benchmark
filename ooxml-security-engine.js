@@ -1,31 +1,33 @@
 /**
- * Cue Office Local OOXML (.docx / .xlsx / .pptx) Security, Progressive Context, L3 Diff & Quality Gate Engine (v1.4.0)
+ * Cue Office Local OOXML (.docx / .xlsx / .pptx) Security, Progressive Context, L3 Diff, Quality Gate & Lineage Engine (v1.5.0)
  * Pure client-side zero-upload static OOXML auditor, L0/L1/L2 Progressive Context extractor,
- * L3 Structural/Semantic Revision Diff engine, and Deterministic OOXML Quality & Excel Formula-Graph
- * Verifier (browser RAM & Node.js 20+).
+ * L3 Structural/Semantic Revision Diff engine, Deterministic OOXML Quality & Excel Formula-Graph
+ * Verifier (14 SARIF 2.1.0 rules), and Deterministic OOXML Lineage & Impact Tracer (browser RAM & Node.js 20+).
  *
- * Parity with Sophon-LLC/sophon-mcp v1.4.0 (src/ooxml-audit.mjs + src/ooxml-context.mjs + src/ooxml-diff.mjs + src/ooxml-verify.mjs + src/unicode-scan.mjs):
+ * Parity with Sophon-LLC/sophon-mcp v1.7.0 (src/ooxml-audit.mjs + src/ooxml-context.mjs + src/ooxml-diff.mjs + src/ooxml-verify.mjs + src/ooxml-trace.mjs + src/unicode-scan.mjs):
  *   - Pure Uint8Array/DataView ZIP & ZIP64 reader + streaming-capped DecompressionStream('deflate-raw')
  *   - UTF-8 and UTF-16LE/BE XML decoding, quote-aware XML 1.0 AttValue parsing in strict linear O(N) time
  *   - Detects VBA/XLM/ActiveX macros, Word split-run/CDATA DDE & external include fields,
  *     Excel DDE & WEBSERVICE/FILTERXML/RTD formulas, external relationship beacons & UNC/file/data URIs
  *     (with credential/query redaction in findings), XML DTD/XXE, Zip-Slip & case-insensitive duplicate ZIP
- *     shadowing (fail-closed in context/diff/verify), unaccepted tracked deletions, vanished text,
+ *     shadowing (fail-closed in context/diff/verify/trace), unaccepted tracked deletions, vanished text,
  *     veryHidden/hidden sheets, hidden slides, speaker notes, comments, embedded objects, residual
  *     metadata/customXml, dangling internal rels, cached Excel formula errors, and embedded invisible
  *     Unicode Tag / Bidi Trojan Source prompt injections.
  *   - Progressive OOXML Context Protocol (L0/L1/L2), L3 Structural & Semantic OOXML Diff (formula-to-hardcoded
- *     overrides, error regressions, security_delta), and Deterministic OOXML Quality & Excel Formula-Graph
- *     Verification (shared-formula expansion, O(N) Unicode formula lexer, 3-color DFS circular cycle
- *     detection, missing <v> caches + fullCalcOnLoad, dangling/3D worksheet refs, R1C1 hardcoded plugs,
- *     DOCX placeholders & fenced bookmark checks, PPTX placeholders/titles/density) — zero uploads.
+ *     overrides, error regressions, security_delta), Deterministic OOXML Quality & Excel Formula-Graph
+ *     Verification (14 rules SOPHON-VERIFY-001..014: shared-formula expansion, O(N) Unicode formula lexer,
+ *     3-color DFS circular cycle detection, missing <v> caches + fullCalcOnLoad, dangling/3D worksheet refs,
+ *     R1C1 hardcoded plugs, broken <definedName>/external workbooks, DOCX placeholders/fenced bookmarks/REF &
+ *     PAGEREF fields/duplicate legal defined terms, PPTX WCAG alt-text/<10pt micro-text/brand font sprawl/broken
+ *     slide links), and Deterministic OOXML Lineage & Impact Tracing — zero uploads.
  *
  * MIT License — Sophon LLC (https://cueoffice.ai/tools/ooxml-security-checker)
  */
 (function (root) {
   "use strict";
 
-  const ENGINE_VERSION = "1.4.0";
+  const ENGINE_VERSION = "1.5.0";
   const MAX_OOXML_BYTES = 10 * 1024 * 1024;
   const MAX_ZIP_ENTRIES = 2000;
   const MAX_ENTRY_UNCOMPRESSED = 4 * 1024 * 1024;
@@ -1892,7 +1894,7 @@
           const mode = String(attrs.TargetMode || "").toLowerCase();
           if (id && mode !== "external") {
             const { resolved, escapesRoot } = resolveInternalRelTarget(relsPath, target);
-            if (resolved && !escapesRoot) map.set(id, { target: resolved, type });
+            if (resolved && !escapesRoot) map.set(id, { target: resolved, rawTarget: target, targetMode: mode, type });
           }
         }
       },
@@ -3441,7 +3443,7 @@
   }
 
   // =========================================================================
-  // L3 Structural & Semantic OOXML Diff Engine (Parity with sophon-mcp v1.4.0)
+  // L3 Structural & Semantic OOXML Diff Engine (Parity with sophon-mcp v1.7.0)
   // =========================================================================
 
   const DIFF_RISK_RANK = { clean: 0, low: 1, medium: 2, high: 3, invalid: 4 };
@@ -4239,7 +4241,7 @@
   }
 
   // =========================================================================
-  // Deterministic OOXML Quality & Excel Formula-Graph Verifier (v1.4.0)
+  // Deterministic OOXML Quality & Excel Formula-Graph Verifier (v1.5.0)
   // =========================================================================
 
   const SARIF_VERIFY_RULES = [
@@ -4303,11 +4305,35 @@
       shortDescription: { text: "Unaccepted tracked changes, comments, hidden slides, or speaker notes present before delivery" },
       defaultConfiguration: { level: "warning" },
     },
+    {
+      id: "SOPHON-VERIFY-011",
+      name: "BrokenDefinedNameOrExternalWorkbookLink",
+      shortDescription: { text: "Excel <definedName> contains #REF!/dangling worksheet target, or workbook links to external workbooks" },
+      defaultConfiguration: { level: "error" },
+    },
+    {
+      id: "SOPHON-VERIFY-012",
+      name: "BrokenFieldCrossReferenceOrDuplicateDefinedTerm",
+      shortDescription: { text: "DOCX REF/PAGEREF field targets a missing bookmark or defines the same quoted term multiple times" },
+      defaultConfiguration: { level: "error" },
+    },
+    {
+      id: "SOPHON-VERIFY-013",
+      name: "PresentationAccessibilityOrMicroTextIssue",
+      shortDescription: { text: "PPTX image missing WCAG alt-text (descr) or slide contains unreadable micro-text (<10pt)" },
+      defaultConfiguration: { level: "warning" },
+    },
+    {
+      id: "SOPHON-VERIFY-014",
+      name: "PresentationBrandFontDriftOrBrokenSlideLink",
+      shortDescription: { text: "PPTX exceeds 3 explicit font families or contains a broken internal slide-jump hyperlink" },
+      defaultConfiguration: { level: "warning" },
+    },
   ];
 
   const VOLATILE_FUNC_RE = /(INDIRECT|OFFSET|NOW|TODAY|RAND|RANDBETWEEN|INFO|CELL)\s*\(/gi;
   const PLACEHOLDER_RE =
-    /(\{\{[^{}\r\n]{1,80}\}\}|\[\s*(?:TBD|TODO|FIXME|INSERT(?:\s+[^\]\r\n]{1,60})?|PLACEHOLDER(?:\s*[:\-]?\s*[^\]\r\n]{0,40})?)\s*\]|<<[^<>\r\n]{1,60}>>|(?<![A-Za-z0-9_])Lorem\s+ipsum(?![A-Za-z0-9_]))/gi;
+    /(\{\{[^{}\r\n]{1,80}\}\}|\[\s*(?:TBD|TODO|FIXME|INSERT(?:\s+[^\s\]\r\n](?:[^\]\r\n]{0,58}[^\s\]\r\n])?)?|PLACEHOLDER(?:\s*[:\-](?:\s*[^\s\]\r\n](?:[^\]\r\n]{0,38}[^\s\]\r\n])?)?|\s+[^\s:\-\]\r\n](?:[^\]\r\n]{0,38}[^\s\]\r\n])?)?)\s*\]|<<[^<>\r\n]{1,60}>>|(?<![A-Za-z0-9_])Lorem\s+ipsum(?![A-Za-z0-9_]))/gi;
   const PPTX_DEFAULT_PLACEHOLDER_RE = /(?<![A-Za-z0-9_])Click\s+to\s+add\s+(?:title|subtitle|text)(?![A-Za-z0-9_])/gi;
   const NUMERIC_LITERAL_RE = /^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/;
   const FORMULA_IDENT_CHAR_RE = /^[\p{L}\p{N}_.]$/u;
@@ -4839,7 +4865,9 @@
         scanXmlLinear(wsXml, {
           onOpen(local, attrs, selfClosing) {
             if (local === "row") {
-              curRowNum = Number(attrs.r) || curRowNum + 1;
+              const rRaw = String(attrs.r || "").trim();
+              const rNum = /^[0-9]+$/.test(rRaw) ? Number(rRaw) : 0;
+              curRowNum = rNum > 0 ? rNum : curRowNum + 1;
               curRowCellIdx = 0;
             } else if (local === "c" && parsedCellTotal < MAX_XLSX_CELLS_VERIFY) {
               curRowCellIdx += 1;
@@ -4980,6 +5008,781 @@
       sheets.push({ ...def, cells });
     }
     return { sheets, fullCalcOnLoad };
+  }
+
+  function safePercentDecode(str) {
+    try {
+      return decodeURIComponent(str);
+    } catch {
+      return String(str).replace(/%([0-9a-fA-F]{2})/g, (m, hex) => {
+        const code = parseInt(hex, 16);
+        return code >= 0x20 && code <= 0x7e ? String.fromCharCode(code) : m;
+      });
+    }
+  }
+
+  function redactExternalWorkbookHint(rawTarget) {
+    let s = String(rawTarget || "").replace(/[\x00-\x1f\x7f]/g, "").trim();
+    if (!s) return "[external-workbook]";
+    s = s.split(/[?#]/, 1)[0].trim();
+    if (!s) return "[external-workbook]";
+
+    if (/^(?:\\\\|\/\/)/.test(s)) {
+      const normUnc = safePercentDecode(s.replace(/\\/g, "/")).replace(/\\/g, "/");
+      const parts = normUnc.split("/").filter(Boolean);
+      if (parts.length >= 3) {
+        return "UNC://.../" + sliceCodepoints(parts[parts.length - 1], 48);
+      }
+      return "UNC://[redacted]";
+    }
+
+    const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$/.exec(s);
+    if (schemeMatch) {
+      const scheme = schemeMatch[1].toLowerCase();
+      const restRaw = schemeMatch[2].replace(/\\/g, "/");
+      if (scheme === "http" || scheme === "https") {
+        if (!restRaw.startsWith("//")) return scheme + "://[redacted]";
+        const afterSlashes = restRaw.slice(2);
+        const slashIdx = afterSlashes.indexOf("/");
+        const rawAuth = slashIdx === -1 ? afterSlashes : afterSlashes.slice(0, slashIdx);
+        const rawPath = slashIdx === -1 ? "" : afterSlashes.slice(slashIdx + 1);
+        const atIdx = rawAuth.lastIndexOf("@");
+        const hostPort = atIdx === -1 ? rawAuth : rawAuth.slice(atIdx + 1);
+        let host = hostPort;
+        if (hostPort.startsWith("[")) {
+          const closeB = hostPort.indexOf("]");
+          host = closeB === -1 ? "" : hostPort.slice(0, closeB + 1).toLowerCase();
+        } else {
+          const colonIdx = hostPort.indexOf(":");
+          host = (colonIdx === -1 ? hostPort : hostPort.slice(0, colonIdx)).toLowerCase();
+        }
+        if (!host) return scheme + "://[redacted]";
+        const segs = safePercentDecode(rawPath).replace(/\\/g, "/").split("/").filter(Boolean);
+        const base = segs.length > 0 ? segs[segs.length - 1] : "";
+        return scheme + "://" + sliceCodepoints(host, 64) + (base ? "/.../" + sliceCodepoints(base, 48) : "");
+      }
+      if (scheme === "file") {
+        const decodedRest = safePercentDecode(restRaw).replace(/\\/g, "/");
+        const leadSlashes = (/^\/+/.exec(decodedRest) || [""])[0].length;
+        let segs = decodedRest.split("/").filter(Boolean);
+        if (leadSlashes === 2 || leadSlashes >= 4) {
+          if (segs.length === 0) return "UNC://[redacted]";
+          if (segs[0].toLowerCase() === "localhost") {
+            segs = segs.slice(1);
+          } else {
+            const tail = segs.length >= 3 ? segs[segs.length - 1] : "";
+            if (tail && !tail.includes("@")) {
+              return "UNC://.../" + sliceCodepoints(tail, 48);
+            }
+            return "UNC://[redacted]";
+          }
+        }
+        const base = segs.length > 0 ? segs[segs.length - 1] : "";
+        if (!base || /^[A-Za-z]:$/.test(base) || base.includes("@")) return "[external-workbook]";
+        return sliceCodepoints(base, 64);
+      }
+      if (scheme.length === 1) {
+        const segs = safePercentDecode(s.replace(/\\/g, "/")).replace(/\\/g, "/").split("/").filter(Boolean);
+        const base = segs.length > 0 ? segs[segs.length - 1] : "";
+        if (!base || /^[A-Za-z]:$/.test(base) || base.includes("@")) return "[external-workbook]";
+        return sliceCodepoints(base, 64);
+      }
+      if (restRaw.startsWith("//")) {
+        const afterSlashes = restRaw.slice(2);
+        const slashIdx = afterSlashes.indexOf("/");
+        if (slashIdx === -1) return scheme + "://[redacted]";
+        const segs = safePercentDecode(afterSlashes.slice(slashIdx + 1)).replace(/\\/g, "/").split("/").filter(Boolean);
+        const base = segs.length > 0 ? segs[segs.length - 1] : "";
+        return base && !base.includes("@") ? scheme + "://.../" + sliceCodepoints(base, 48) : scheme + "://[redacted]";
+      }
+      return scheme + "://[redacted]";
+    }
+
+    const segs = safePercentDecode(s.replace(/\\/g, "/")).replace(/\\/g, "/").split("/").filter(Boolean);
+    const base = segs.length > 0 ? segs[segs.length - 1] : "";
+    return base ? sliceCodepoints(base, 64) : "[external-workbook]";
+  }
+
+  function collectExternalWorkbookLinks(partMap, stripInvisible) {
+    const linkParts = [...partMap.keys()]
+      .filter((p) => /^xl\/externallinks\/externallink\d+\.xml$/i.test(p))
+      .sort(compareCodepoints);
+    const links = [];
+    for (const part of linkParts.slice(0, 50)) {
+      const slash = part.lastIndexOf("/");
+      const relsPath = part.slice(0, slash) + "/_rels/" + part.slice(slash + 1) + ".rels";
+      const relsXml = getCleanXml(partMap, relsPath);
+      let preferredTarget = "";
+      let fallbackTarget = "";
+      if (relsXml) {
+        scanXmlLinear(relsXml, {
+          onOpen(local, attrs) {
+            if (local.toLowerCase() === "relationship") {
+              const rawTarget = String(attrs.Target || attrs.target || "").trim();
+              if (!rawTarget) return;
+              const rtype = String(attrs.Type || attrs.type || "").toLowerCase();
+              if (!preferredTarget && rtype.includes("externallinkpath")) {
+                preferredTarget = rawTarget;
+              } else if (!fallbackTarget) {
+                fallbackTarget = rawTarget;
+              }
+            }
+          },
+        });
+      }
+      const chosen = preferredTarget || fallbackTarget;
+      const hint = chosen
+        ? sanitizeContextText(redactExternalWorkbookHint(chosen), stripInvisible)
+        : "[external-workbook]";
+      links.push({ part, target_hint: hint });
+    }
+    return links;
+  }
+
+  function parseWorkbookDefinedNames(partMap, sheets, stripInvisible, includeHidden) {
+    const wbXml = getCleanXml(partMap, "xl/workbook.xml");
+    if (!wbXml) return { definedNames: [], hiddenSkipped: 0 };
+
+    const allSheetNamesLower = new Map(sheets.map((s) => [s.name.toLowerCase(), s]));
+    const rawNames = [];
+    let cur = null;
+
+    scanXmlLinear(wbXml, {
+      onOpen(local, attrs, selfClosing) {
+        if (local === "definedName") {
+          const name = sliceCodepoints(sanitizeContextText(attrs.name || "", stripInvisible).trim(), 120);
+          const hidden = attrs.hidden !== undefined && isAttrTruthy(attrs.hidden);
+          const localSheetId =
+            attrs.localSheetId !== undefined && /^[0-9]+$/.test(String(attrs.localSheetId).trim())
+              ? Number(attrs.localSheetId)
+              : null;
+          if (name) {
+            cur = { name, hidden, localSheetId, chunks: [] };
+            if (selfClosing) {
+              rawNames.push(cur);
+              cur = null;
+            }
+          }
+        }
+      },
+      onText(raw) {
+        if (cur) cur.chunks.push(decodeXmlEntities(raw));
+      },
+      onClose(local) {
+        if (local === "definedName" && cur) {
+          rawNames.push(cur);
+          cur = null;
+        }
+      },
+    });
+
+    const definedNames = [];
+    let hiddenSkipped = 0;
+
+    for (const dn of rawNames.slice(0, 500)) {
+      const formula = sanitizeContextText(dn.chunks.join("").trim(), stripInvisible).replace(/^=+/, "").trim();
+      const scopeSheet =
+        dn.localSheetId !== null && dn.localSheetId >= 0 && dn.localSheetId < sheets.length
+          ? sheets[dn.localSheetId]
+          : null;
+      const scope = scopeSheet ? scopeSheet.name : "workbook";
+      const scrubbed = stripFormulaStringLiterals(formula);
+      const hasRefErr = /#REF!/i.test(scrubbed);
+      const isExternal = /\[[^\]]+\]/.test(scrubbed);
+      const refs = extractFormulaRefs(formula, scopeSheet ? scopeSheet.name : (sheets[0] ? sheets[0].name : "Sheet1"));
+
+      let referencesHiddenSheet = false;
+      const missingSheets = [];
+      const resolvedRefs = [];
+
+      for (const r of refs) {
+        const targetSheets = [];
+        if (r.endSheet !== undefined && r.endSheet !== null) {
+          const s1 = allSheetNamesLower.get(r.sheet.toLowerCase());
+          const s2 = allSheetNamesLower.get(r.endSheet.toLowerCase());
+          if (!s1) missingSheets.push(r.sheet);
+          if (!s2) missingSheets.push(r.endSheet);
+          if (s1 && s2) {
+            const lo = Math.min(s1.index, s2.index);
+            const hi = Math.max(s1.index, s2.index);
+            for (let si = lo; si <= hi; si += 1) {
+              const tab = sheets[si];
+              if (tab.state !== "visible") referencesHiddenSheet = true;
+              if (includeHidden || tab.state === "visible") targetSheets.push(tab.name);
+            }
+          }
+        } else if (r.explicitSheet) {
+          const tab = allSheetNamesLower.get(r.sheet.toLowerCase());
+          if (!tab) {
+            missingSheets.push(r.sheet);
+          } else {
+            if (tab.state !== "visible") referencesHiddenSheet = true;
+            if (includeHidden || tab.state === "visible") targetSheets.push(tab.name);
+          }
+        } else if (scopeSheet) {
+          if (scopeSheet.state !== "visible") referencesHiddenSheet = true;
+          if (includeHidden || scopeSheet.state === "visible") targetSheets.push(scopeSheet.name);
+        }
+
+        for (const sh of targetSheets) {
+          const c1 = colNumToLetters(r.c1);
+          const c2 = colNumToLetters(r.c2);
+          if (!c1 || !c2) continue;
+          const rangeStr = r.r1 === r.r2 && r.c1 === r.c2 ? sh + "!" + c1 + r.r1 : sh + "!" + c1 + r.r1 + ":" + c2 + r.r2;
+          resolvedRefs.push({ sheet: sh, r1: r.r1, r2: r.r2, c1: r.c1, c2: r.c2, label: rangeStr });
+        }
+      }
+
+      const fenced = dn.hidden || Boolean(scopeSheet && scopeSheet.state !== "visible") || referencesHiddenSheet;
+      if (!includeHidden && fenced) {
+        hiddenSkipped += 1;
+        definedNames.push({
+          name: dn.name,
+          scope,
+          hidden_fenced: true,
+          is_builtin: dn.name.startsWith("_xlnm."),
+        });
+        continue;
+      }
+
+      let status = "ok";
+      if (hasRefErr) status = "broken_ref";
+      else if (missingSheets.length > 0) status = "dangling_sheet";
+      else if (isExternal) status = "external";
+
+      definedNames.push({
+        name: dn.name,
+        scope,
+        hidden_fenced: false,
+        is_builtin: dn.name.startsWith("_xlnm."),
+        formula: formula ? "=" + formula : "",
+        status,
+        missing_sheets: [...new Set(missingSheets)],
+        resolved_refs: resolvedRefs.slice(0, 20),
+      });
+    }
+
+    return { definedNames, hiddenSkipped };
+  }
+
+  function extractFormulaIdentifierTokens(formula) {
+    const s = stripFormulaStringLiterals(String(formula || ""));
+    const len = s.length;
+    const tokens = [];
+    const seen = new Set();
+    const lastCloseBracket = s.lastIndexOf("]");
+    let i = 0;
+
+    while (i < len) {
+      const ch = s[i];
+      if (ch === "[") {
+        if (i < lastCloseBracket) {
+          const closeIdx = s.indexOf("]", i + 1);
+          if (closeIdx !== -1) {
+            i = closeIdx + 1;
+            continue;
+          }
+        }
+        i += 1;
+        continue;
+      }
+      if (ch === "'") {
+        const q = parseQuotedSheetAt(s, i);
+        i = q.endPos;
+        continue;
+      }
+      const prev = charBefore(s, i);
+      if (!isFormulaIdentChar(prev) && prev !== "!" && prev !== ".") {
+        const firstCh = charAtCp(s, i);
+        if (firstCh && /^[\p{L}_]$/u.test(firstCh)) {
+          const span = parseUnquotedSheetSpanAt(s, i);
+          if (span) {
+            const nxt = charAtCp(s, span.endPos);
+            if (nxt !== "(" && nxt !== "!" && nxt !== ":") {
+              const rawTok = span.text;
+              const upper = rawTok.toUpperCase();
+              if (upper !== "TRUE" && upper !== "FALSE" && !parseA1At(rawTok, 0)) {
+                const key = rawTok.toLowerCase();
+                if (!seen.has(key)) {
+                  seen.add(key);
+                  tokens.push(rawTok);
+                }
+              }
+            }
+            i = span.endPos;
+            continue;
+          }
+        }
+      }
+      i += s.codePointAt(i) > 0xffff ? 2 : 1;
+    }
+    return tokens;
+  }
+
+  const DOCX_PAREN_DEF_RE =
+    /\((?:(?:the|a|an|each,?\s+(?:a|an)|collectively,?(?:\s+the)?)\s+)?(?:"|\u201c)([A-Z][A-Za-z0-9 -]{1,48})(?:"|\u201d)\)/g;
+  const DOCX_INLINE_DEF_RE =
+    /(?:"|\u201c)([A-Z][A-Za-z0-9 -]{1,48})(?:"|\u201d)\s+(?:shall\s+mean|means|is\s+defined\s+as|refers\s+to)\b/g;
+
+  function normalizeDefinedTermCandidate(raw) {
+    const t = String(raw || "").trim();
+    if (t.length < 2 || t.length > 48) return "";
+    if (t.includes("  ")) return "";
+    if (/^[0-9\s-]+$/.test(t)) return "";
+    const words = t.split(/\s+/);
+    if (words.length > 6) return "";
+    return t;
+  }
+
+  function tokenizeFieldInstr(instr) {
+    const s = String(instr || "").trim();
+    const toks = [];
+    let i = 0;
+    const len = s.length;
+    while (i < len && toks.length < 12) {
+      while (i < len && /\s/.test(s[i])) i += 1;
+      if (i >= len) break;
+      if (s[i] === '"') {
+        let j = i + 1;
+        while (j < len && s[j] !== '"') j += 1;
+        toks.push(s.slice(i + 1, j));
+        i = j < len ? j + 1 : len;
+      } else {
+        let j = i;
+        while (j < len && !/\s/.test(s[j])) j += 1;
+        toks.push(s.slice(i, j));
+        i = j;
+      }
+    }
+    return toks;
+  }
+
+  function parseRefFieldInstr(instr) {
+    const toks = tokenizeFieldInstr(instr);
+    if (toks.length < 2) return null;
+    const kind = toks[0].toUpperCase();
+    if (kind !== "REF" && kind !== "PAGEREF") return null;
+    for (let i = 1; i < toks.length; i += 1) {
+      const tk = toks[i].trim();
+      if (!tk || tk.startsWith("\\")) continue;
+      return { kind, target: tk };
+    }
+    return null;
+  }
+
+  function extractDocxRefsAndTerms(partMap, doc, opts) {
+    const { stripInvisible, includeHidden } = opts;
+    const bookmarks = new Set();
+    const hyperlinkAnchors = [];
+    const fieldRefs = [];
+
+    const docXml = getCleanXml(partMap, "word/document.xml");
+    if (docXml) {
+      let delDepth = 0;
+      let inRun = false;
+      let inRPr = false;
+      let runHidden = false;
+      let inInstrText = false;
+      const hlStack = [];
+      const simpleFldStack = [];
+      const fldStack = [];
+
+      scanXmlLinear(docXml, {
+        onOpen(local, attrs, selfClosing) {
+          if ((local === "del" || local === "moveFrom") && !selfClosing) {
+            delDepth += 1;
+            if (hlStack.length > 0) hlStack[hlStack.length - 1].hadAnyRunOrDel = true;
+            if (simpleFldStack.length > 0) simpleFldStack[simpleFldStack.length - 1].hadAnyRunOrDel = true;
+          } else if (local === "bookmarkStart") {
+            if (includeHidden || delDepth === 0) {
+              const nm = sanitizeContextText(String(attrs["w:name"] || attrs.name || ""), stripInvisible).trim();
+              if (nm) bookmarks.add(nm);
+            }
+          } else if (local === "hyperlink") {
+            const anc = sanitizeContextText(String(attrs["w:anchor"] || attrs.anchor || ""), stripInvisible).trim();
+            const entry = {
+              anchor: anc,
+              inDeleted: delDepth > 0,
+              hadAnyRunOrDel: false,
+              visibleRunCount: 0,
+            };
+            if (selfClosing) {
+              if (anc && anc.toLowerCase() !== "_top" && (includeHidden || !entry.inDeleted)) {
+                hyperlinkAnchors.push(anc);
+              }
+            } else {
+              hlStack.push(entry);
+            }
+          } else if (local === "fldSimple") {
+            const instr = String(attrs["w:instr"] || attrs.instr || "");
+            const parsedRaw = parseRefFieldInstr(instr);
+            const cleanTarget = parsedRaw ? sanitizeContextText(parsedRaw.target, stripInvisible).trim() : "";
+            const parsed = parsedRaw && cleanTarget && cleanTarget.toLowerCase() !== "_top"
+              ? { kind: parsedRaw.kind, target: cleanTarget }
+              : null;
+            const entry = {
+              parsed,
+              inDeleted: delDepth > 0,
+              hadAnyRunOrDel: false,
+              visibleRunCount: 0,
+            };
+            if (selfClosing) {
+              if (parsed && (includeHidden || !entry.inDeleted)) {
+                fieldRefs.push(parsed);
+              }
+            } else {
+              simpleFldStack.push(entry);
+            }
+          } else if (local === "r") {
+            inRun = !selfClosing;
+            runHidden = false;
+            if (hlStack.length > 0) {
+              const cur = hlStack[hlStack.length - 1];
+              cur.hadAnyRunOrDel = true;
+              if (selfClosing && delDepth === 0) cur.visibleRunCount += 1;
+            }
+            if (simpleFldStack.length > 0) {
+              const cur = simpleFldStack[simpleFldStack.length - 1];
+              cur.hadAnyRunOrDel = true;
+              if (selfClosing && delDepth === 0) cur.visibleRunCount += 1;
+            }
+          } else if (inRun && local === "rPr" && !selfClosing) {
+            inRPr = true;
+          } else if (inRPr && (local === "vanish" || local === "webHidden")) {
+            const val = attrs["w:val"] !== undefined ? attrs["w:val"] : attrs.val;
+            if (isAttrTruthy(val)) runHidden = true;
+          } else if (local === "fldChar") {
+            const ftype = String(attrs["w:fldCharType"] || attrs.fldCharType || "").trim().toLowerCase();
+            if (ftype === "begin" && fldStack.length < 16) {
+              fldStack.push({
+                instrChunks: [],
+                inResult: false,
+                inDeleted: delDepth > 0,
+                hadInstrRun: false,
+                visibleInstrRun: false,
+              });
+            } else if (ftype === "separate" && fldStack.length > 0) {
+              fldStack[fldStack.length - 1].inResult = true;
+            } else if (ftype === "end" && fldStack.length > 0) {
+              const top = fldStack.pop();
+              if (includeHidden || (!top.inDeleted && (!top.hadInstrRun || top.visibleInstrRun))) {
+                const parsed = parseRefFieldInstr(top.instrChunks.join(""));
+                if (parsed) {
+                  const cleanTarget = sanitizeContextText(parsed.target, stripInvisible).trim();
+                  if (cleanTarget && cleanTarget.toLowerCase() !== "_top") {
+                    fieldRefs.push({ kind: parsed.kind, target: cleanTarget });
+                  }
+                }
+              }
+            }
+          } else if (local === "instrText" && !selfClosing && fldStack.length > 0) {
+            const top = fldStack[fldStack.length - 1];
+            if (!top.inResult) {
+              inInstrText = true;
+              top.hadInstrRun = true;
+              if (delDepth === 0 && !runHidden) top.visibleInstrRun = true;
+            }
+          }
+        },
+        onText(raw) {
+          if (inInstrText && fldStack.length > 0) {
+            fldStack[fldStack.length - 1].instrChunks.push(decodeXmlEntities(raw));
+          }
+        },
+        onClose(local) {
+          if (local === "instrText") {
+            inInstrText = false;
+          } else if (local === "rPr") {
+            inRPr = false;
+          } else if (local === "r") {
+            if (inRun && delDepth === 0 && !runHidden) {
+              if (hlStack.length > 0) hlStack[hlStack.length - 1].visibleRunCount += 1;
+              if (simpleFldStack.length > 0) simpleFldStack[simpleFldStack.length - 1].visibleRunCount += 1;
+            }
+            inRun = false;
+            runHidden = false;
+          } else if (local === "del" || local === "moveFrom") {
+            if (delDepth > 0) delDepth -= 1;
+          } else if (local === "hyperlink" && hlStack.length > 0) {
+            const entry = hlStack.pop();
+            if (entry.anchor && entry.anchor.toLowerCase() !== "_top") {
+              if (includeHidden || (!entry.inDeleted && (!entry.hadAnyRunOrDel || entry.visibleRunCount > 0))) {
+                hyperlinkAnchors.push(entry.anchor);
+              }
+            }
+          } else if (local === "fldSimple" && simpleFldStack.length > 0) {
+            const entry = simpleFldStack.pop();
+            if (entry.parsed) {
+              if (includeHidden || (!entry.inDeleted && (!entry.hadAnyRunOrDel || entry.visibleRunCount > 0))) {
+                fieldRefs.push(entry.parsed);
+              }
+            }
+          }
+        },
+      });
+    }
+
+    const termMap = new Map();
+    for (const p of doc.paragraphs || []) {
+      const txt = String(p.text || "");
+      if (!txt) continue;
+      const seenInPara = new Set();
+      const scanRe = (re) => {
+        re.lastIndex = 0;
+        let m;
+        while ((m = re.exec(txt)) !== null) {
+          const term = normalizeDefinedTermCandidate(m[1]);
+          if (!term) continue;
+          const key = term.toLowerCase();
+          if (seenInPara.has(key)) continue;
+          seenInPara.add(key);
+          if (!termMap.has(key) && termMap.size < 200) {
+            termMap.set(key, {
+              term: sliceCodepoints(sanitizeContextText(term, stripInvisible), 60),
+              definitions: [],
+              usages: [],
+              usage_count: 0,
+              duplicate_definition: false,
+            });
+          }
+          const rec = termMap.get(key);
+          if (rec && rec.definitions.length < 20) {
+            rec.definitions.push("para:" + p.para_index);
+          }
+        }
+      };
+      scanRe(DOCX_PAREN_DEF_RE);
+      scanRe(DOCX_INLINE_DEF_RE);
+    }
+
+    const definedTerms = [...termMap.values()].sort((a, b) => compareCodepoints(a.term, b.term));
+    if (definedTerms.length > 0) {
+      const byExactTerm = new Map();
+      const defSets = new Map();
+      for (const rec of definedTerms) {
+        byExactTerm.set(rec.term, rec);
+        defSets.set(rec.term, new Set(rec.definitions));
+        rec.duplicate_definition = rec.definitions.length > 1;
+      }
+      const orderedTerms = definedTerms
+        .map((r) => r.term)
+        .filter(Boolean)
+        .sort((a, b) => b.length - a.length || compareCodepoints(a, b));
+      if (orderedTerms.length > 0) {
+        const combined = orderedTerms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+        const allTermsRe = new RegExp("(?<![A-Za-z0-9_])(?:" + combined + ")(?![A-Za-z0-9_])", "g");
+
+        for (const p of doc.paragraphs || []) {
+          const txt = String(p.text || "");
+          if (!txt) continue;
+          const anchor = "para:" + p.para_index;
+          const hitTerms = new Set();
+          allTermsRe.lastIndex = 0;
+          let m;
+          while ((m = allTermsRe.exec(txt)) !== null) {
+            hitTerms.add(m[0]);
+          }
+          for (const t of hitTerms) {
+            const rec = byExactTerm.get(t);
+            if (!rec || defSets.get(t).has(anchor)) continue;
+            rec.usage_count += 1;
+            if (rec.usages.length < 50) rec.usages.push(anchor);
+          }
+        }
+
+        for (const tbl of doc.tables || []) {
+          const anchor = "tbl:" + tbl.table_index;
+          const hitTerms = new Set();
+          for (const row of tbl.rows || []) {
+            for (const cell of row) {
+              const cTxt = String(cell || "");
+              if (!cTxt) continue;
+              allTermsRe.lastIndex = 0;
+              let m;
+              while ((m = allTermsRe.exec(cTxt)) !== null) {
+                hitTerms.add(m[0]);
+              }
+            }
+          }
+          for (const t of hitTerms) {
+            const rec = byExactTerm.get(t);
+            if (!rec) continue;
+            rec.usage_count += 1;
+            if (rec.usages.length < 50) rec.usages.push(anchor);
+          }
+        }
+      }
+    }
+
+    const countNoteItems = (partPath, tagName) => {
+      const xml = getCleanXml(partMap, partPath);
+      if (!xml) return 0;
+      let cnt = 0;
+      scanXmlLinear(xml, {
+        onOpen(local, attrs) {
+          if (local === tagName) {
+            const tp = String(attrs["w:type"] || attrs.type || "").toLowerCase();
+            if (tp !== "separator" && tp !== "continuationseparator") cnt += 1;
+          }
+        },
+      });
+      return cnt;
+    };
+
+    return {
+      bookmarks,
+      hyperlinkAnchors,
+      fieldRefs,
+      definedTerms,
+      footnotesCount: countNoteItems("word/footnotes.xml", "footnote"),
+      endnotesCount: countNoteItems("word/endnotes.xml", "endnote"),
+    };
+  }
+
+  function extractPptxSlideDiagnostics(partMap, deck, opts) {
+    const { stripInvisible, includeHidden } = opts;
+    const slideByPathLower = new Map();
+    for (const s of deck.slides || []) {
+      if (s.part_path) slideByPathLower.set(normalizeZipPath(s.part_path).toLowerCase(), s);
+    }
+    const eligibleSlides = (deck.slides || []).filter((s) => includeHidden || !s.hidden);
+    const allFontFamilies = new Set();
+    const slideGraph = [];
+    const slideDiagnostics = [];
+
+    for (const s of eligibleSlides) {
+      const slidePath = s.part_path || "";
+      const slideXml = getCleanXml(partMap, slidePath);
+      const slash = slidePath.lastIndexOf("/");
+      const relsPath =
+        slash === -1
+          ? "_rels/" + slidePath + ".rels"
+          : slidePath.slice(0, slash) + "/_rels/" + slidePath.slice(slash + 1) + ".rels";
+      const slideRels = parseRelsMap(partMap, relsPath);
+
+      let imageCount = 0;
+      let missingAltText = 0;
+      let microTextRuns = 0;
+      let minFontPt = null;
+      const slideFonts = new Set();
+
+      let inPic = false;
+      let picHasAlt = false;
+      let picDecorative = false;
+      let inRun = false;
+      let inRPr = false;
+      let runSz = null;
+      let runFont = "";
+      let runTextChunks = [];
+      let inT = false;
+
+      if (slideXml) {
+        scanXmlLinear(slideXml, {
+          onOpen(local, attrs, selfClosing) {
+            if (local === "pic" && !selfClosing) {
+              inPic = true;
+              picHasAlt = false;
+              picDecorative = false;
+              imageCount += 1;
+            } else if (inPic && local === "cNvPr") {
+              const descr = sanitizeContextText(String(attrs.descr || ""), stripInvisible).trim();
+              const title = sanitizeContextText(String(attrs.title || ""), stripInvisible).trim();
+              if (descr || title) picHasAlt = true;
+            } else if (inPic && local === "decorative") {
+              const val = attrs.val;
+              if (val !== undefined && isAttrTruthy(val)) picDecorative = true;
+            } else if (local === "r" && !selfClosing) {
+              inRun = true;
+              inRPr = false;
+              runSz = null;
+              runFont = "";
+              runTextChunks = [];
+            } else if (inRun && local === "rPr") {
+              const szRaw = String(attrs.sz || "").trim();
+              if (/^[0-9]+$/.test(szRaw)) {
+                const szVal = Number(szRaw);
+                if (szVal > 0 && szVal <= 400000) runSz = szVal;
+              }
+              if (!selfClosing) inRPr = true;
+            } else if (inRPr && local === "latin") {
+              const tf = sanitizeContextText(String(attrs.typeface || ""), stripInvisible).trim();
+              if (tf && !tf.startsWith("+")) runFont = sliceCodepoints(tf, 64);
+            } else if (inRun && local === "t" && !selfClosing) {
+              inT = true;
+            }
+          },
+          onText(raw) {
+            if (inRun && inT) runTextChunks.push(decodeXmlEntities(raw));
+          },
+          onClose(local) {
+            if (local === "t") inT = false;
+            else if (local === "rPr") inRPr = false;
+            else if (local === "r" && inRun) {
+              const txt = runTextChunks.join("").trim();
+              if (txt.length > 0) {
+                if (runSz !== null) {
+                  const pt = Math.round((runSz / 100) * 10) / 10;
+                  if (minFontPt === null || pt < minFontPt) minFontPt = pt;
+                  if (runSz < 1000) microTextRuns += 1;
+                }
+                if (runFont) {
+                  slideFonts.add(runFont);
+                  allFontFamilies.add(runFont);
+                }
+              }
+              inRun = false;
+              inRPr = false;
+            } else if (local === "pic" && inPic) {
+              if (!picHasAlt && !picDecorative) missingAltText += 1;
+              inPic = false;
+            }
+          },
+        });
+      }
+
+      const outgoingLinks = [];
+      const seenSlideTargets = new Set();
+      for (const [, rel] of slideRels.entries()) {
+        const isSlideRel = /\/slide$/i.test(rel.type || "");
+        if (!isSlideRel) continue;
+        if (String(rel.targetMode || "").toLowerCase() === "external") continue;
+        const targetNorm = normalizeZipPath(rel.target || "").toLowerCase();
+        if (!targetNorm || seenSlideTargets.has(targetNorm)) continue;
+        seenSlideTargets.add(targetNorm);
+        const targetSlide = slideByPathLower.get(targetNorm);
+        const resolved = Boolean(targetSlide) && partMap.has(targetNorm);
+        const cleanFallback = sliceCodepoints(sanitizeContextText(String(rel.rawTarget || rel.target || ""), stripInvisible), 64);
+        const edge = {
+          from_slide: s.slide_number,
+          from_anchor: s.anchor,
+          to_slide: targetSlide ? targetSlide.slide_number : null,
+          to_anchor: targetSlide ? targetSlide.anchor : cleanFallback,
+          resolved,
+        };
+        outgoingLinks.push(edge);
+        slideGraph.push(edge);
+      }
+
+      slideDiagnostics.push({
+        slide_number: s.slide_number,
+        anchor: s.anchor,
+        title: s.title,
+        image_count: imageCount,
+        missing_alt_text_images: missingAltText,
+        min_font_pt: minFontPt,
+        micro_text_runs: microTextRuns,
+        font_families: [...slideFonts].sort(compareCodepoints),
+        outgoing_links: outgoingLinks,
+      });
+    }
+
+    return {
+      eligibleSlides,
+      hiddenSlidesSkipped: (deck.slides || []).length - eligibleSlides.length,
+      fontFamilies: [...allFontFamilies].sort(compareCodepoints),
+      slideGraph,
+      slideDiagnostics,
+    };
   }
 
   function findCircularCycles(adj) {
@@ -5132,6 +5935,11 @@
                     },
                   });
                 }
+                continue;
+              }
+              const targetIdx = sheetIndexLower.get(targetLower);
+              const targetTab = targetIdx !== undefined ? wb.sheets[targetIdx] : null;
+              if (r.explicitSheet && targetTab && !includeHidden && targetTab.state !== "visible") {
                 continue;
               }
               targetSheets.push(allSheetNamesLower.get(targetLower) || r.sheet);
@@ -5334,6 +6142,46 @@
       });
     }
 
+    const { definedNames } = parseWorkbookDefinedNames(partMap, wb.sheets, stripInvisible, includeHidden);
+    const externalWorkbooks = collectExternalWorkbookLinks(partMap, stripInvisible);
+    let brokenDefinedNamesCount = 0;
+
+    for (const dn of definedNames) {
+      if (dn.hidden_fenced) continue;
+      if (dn.status === "broken_ref" || dn.status === "dangling_sheet") {
+        brokenDefinedNamesCount += 1;
+        pushCheck({
+          rule_id: "SOPHON-VERIFY-011",
+          severity: "error",
+          category: "formula_graph",
+          anchor: "name:" + dn.name,
+          message:
+            dn.status === "broken_ref"
+              ? 'Defined name "' + dn.name + '" (' + dn.scope + ") contains a broken #REF! reference."
+              : 'Defined name "' + dn.name + '" (' + dn.scope + ") references non-existent worksheet(s): " + (dn.missing_sheets || []).join(", ") + ".",
+          evidence: {
+            defined_name: dn.name,
+            scope: dn.scope,
+            status: dn.status,
+            formula: truncateTextByTokens(dn.formula || "", 40).text,
+          },
+        });
+      }
+    }
+    if (externalWorkbooks.length > 0) {
+      pushCheck({
+        rule_id: "SOPHON-VERIFY-011",
+        severity: "warning",
+        category: "formula_integrity",
+        anchor: "all",
+        message: "Workbook links to " + externalWorkbooks.length + " external workbook(s) (fragile offline / broken-link risk).",
+        evidence: {
+          external_workbooks_count: externalWorkbooks.length,
+          targets: externalWorkbooks.slice(0, 8).map((x) => x.target_hint),
+        },
+      });
+    }
+
     return {
       summary: {
         sheets_inspected: eligibleSheets.length,
@@ -5348,6 +6196,8 @@
         hardcoded_plug_overrides: hardcodedOverridesCount,
         formula_pattern_breaks: patternBreaksCount,
         volatile_formulas: volatileFormulasCount,
+        broken_defined_names: brokenDefinedNamesCount,
+        external_workbooks: externalWorkbooks.length,
       },
       checks,
     };
@@ -5467,92 +6317,60 @@
       }
     }
 
-    const docXml = getCleanXml(partMap, "word/document.xml");
-    if (docXml) {
-      const bookmarks = new Set();
-      const anchors = [];
-      let delDepth = 0;
-      let inRun = false;
-      let inRPr = false;
-      let runHidden = false;
-      const hlStack = [];
+    const docRefs = extractDocxRefsAndTerms(partMap, doc, { stripInvisible, includeHidden });
+    const bookmarksLower = new Set([...docRefs.bookmarks].map((b) => b.toLowerCase()));
+    const reportedBroken = new Set();
+    for (const anc of docRefs.hyperlinkAnchors) {
+      const ancLow = anc.toLowerCase();
+      if (!bookmarksLower.has(ancLow) && !reportedBroken.has(ancLow)) {
+        reportedBroken.add(ancLow);
+        brokenBookmarksCount += 1;
+        const cleanAnc = sliceCodepoints(sanitizeContextText(anc, stripInvisible), 64);
+        pushCheck({
+          rule_id: "SOPHON-VERIFY-008",
+          severity: "error",
+          category: "structure",
+          anchor: "all",
+          message: 'Internal hyperlink references missing bookmark "' + cleanAnc + '".',
+          evidence: { missing_bookmark: cleanAnc },
+        });
+      }
+    }
 
-      scanXmlLinear(docXml, {
-        onOpen(local, attrs, selfClosing) {
-          if ((local === "del" || local === "moveFrom") && !selfClosing) {
-            delDepth += 1;
-            if (hlStack.length > 0) hlStack[hlStack.length - 1].hadAnyRunOrDel = true;
-          } else if (local === "bookmarkStart") {
-            if (includeHidden || delDepth === 0) {
-              const nm = String(attrs["w:name"] || attrs.name || "").trim();
-              if (nm) bookmarks.add(nm);
-            }
-          } else if (local === "hyperlink") {
-            const anc = String(attrs["w:anchor"] || attrs.anchor || "").trim();
-            const entry = {
-              anchor: anc,
-              inDeleted: delDepth > 0,
-              hadAnyRunOrDel: false,
-              visibleRunCount: 0,
-            };
-            if (selfClosing) {
-              if (anc && anc.toLowerCase() !== "_top" && (includeHidden || !entry.inDeleted)) {
-                anchors.push(anc);
-              }
-            } else {
-              hlStack.push(entry);
-            }
-          } else if (local === "r") {
-            inRun = !selfClosing;
-            runHidden = false;
-            if (hlStack.length > 0) {
-              const cur = hlStack[hlStack.length - 1];
-              cur.hadAnyRunOrDel = true;
-              if (selfClosing && delDepth === 0) cur.visibleRunCount += 1;
-            }
-          } else if (inRun && local === "rPr" && !selfClosing) {
-            inRPr = true;
-          } else if (inRPr && (local === "vanish" || local === "webHidden")) {
-            const val = attrs["w:val"] !== undefined ? attrs["w:val"] : attrs.val;
-            if (isAttrTruthy(val)) runHidden = true;
-          }
-        },
-        onClose(local) {
-          if (local === "rPr") {
-            inRPr = false;
-          } else if (local === "r") {
-            if (inRun && hlStack.length > 0 && delDepth === 0 && !runHidden) {
-              hlStack[hlStack.length - 1].visibleRunCount += 1;
-            }
-            inRun = false;
-            runHidden = false;
-          } else if (local === "del" || local === "moveFrom") {
-            if (delDepth > 0) delDepth -= 1;
-          } else if (local === "hyperlink" && hlStack.length > 0) {
-            const entry = hlStack.pop();
-            if (entry.anchor && entry.anchor.toLowerCase() !== "_top") {
-              if (includeHidden || (!entry.inDeleted && (!entry.hadAnyRunOrDel || entry.visibleRunCount > 0))) {
-                anchors.push(entry.anchor);
-              }
-            }
-          }
-        },
-      });
-      const reportedBroken = new Set();
-      for (const anc of anchors) {
-        if (!bookmarks.has(anc) && !reportedBroken.has(anc)) {
-          reportedBroken.add(anc);
-          brokenBookmarksCount += 1;
-          const cleanAnc = sliceCodepoints(sanitizeContextText(anc, stripInvisible), 64);
+    let brokenFieldRefsCount = 0;
+    const reportedBrokenFields = new Set();
+    for (const fr of docRefs.fieldRefs) {
+      const targetLow = fr.target.toLowerCase();
+      if (!bookmarksLower.has(targetLow)) {
+        const fKey = fr.kind + ":" + targetLow;
+        if (!reportedBrokenFields.has(fKey)) {
+          reportedBrokenFields.add(fKey);
+          brokenFieldRefsCount += 1;
+          const cleanTarget = sliceCodepoints(sanitizeContextText(fr.target, stripInvisible), 64);
           pushCheck({
-            rule_id: "SOPHON-VERIFY-008",
+            rule_id: "SOPHON-VERIFY-012",
             severity: "error",
             category: "structure",
             anchor: "all",
-            message: 'Internal hyperlink references missing bookmark "' + cleanAnc + '".',
-            evidence: { missing_bookmark: cleanAnc },
+            message: "Word " + fr.kind + ' cross-reference field targets missing bookmark "' + cleanTarget + '".',
+            evidence: { field_type: fr.kind, missing_bookmark: cleanTarget },
           });
         }
+      }
+    }
+
+    let duplicateDefinedTermsCount = 0;
+    for (const rec of docRefs.definedTerms) {
+      if (rec.duplicate_definition) {
+        duplicateDefinedTermsCount += 1;
+        pushCheck({
+          rule_id: "SOPHON-VERIFY-012",
+          severity: "warning",
+          category: "consistency",
+          anchor: rec.definitions[1] || "all",
+          message: 'Duplicate definition for quoted term "' + rec.term + '" (defined at ' + rec.definitions.slice(0, 4).join(", ") + ").",
+          evidence: { term: rec.term, definitions: rec.definitions.slice(0, 6) },
+        });
       }
     }
 
@@ -5590,6 +6408,8 @@
         unresolved_placeholders: placeholderCount,
         heading_skips: headingSkipsCount,
         broken_bookmarks: brokenBookmarksCount,
+        broken_field_refs: brokenFieldRefsCount,
+        duplicate_defined_terms: duplicateDefinedTermsCount,
         ragged_or_empty_tables: raggedTablesCount,
         tracked_deletions: delCnt,
         tracked_insertions: insCnt,
@@ -5705,6 +6525,59 @@
       }
     }
 
+    const pptxDiag = extractPptxSlideDiagnostics(partMap, deck, { stripInvisible, includeHidden });
+    let missingAltTextTotal = 0;
+    let microTextSlidesCount = 0;
+    let brokenSlideLinksCount = 0;
+
+    for (const sd of pptxDiag.slideDiagnostics) {
+      if (sd.missing_alt_text_images > 0) {
+        missingAltTextTotal += sd.missing_alt_text_images;
+        pushCheck({
+          rule_id: "SOPHON-VERIFY-013",
+          severity: "warning",
+          category: "accessibility",
+          anchor: sd.anchor,
+          message: "Slide " + sd.slide_number + " has " + sd.missing_alt_text_images + " image(s) missing WCAG alt-text (descr/title).",
+          evidence: { slide_number: sd.slide_number, missing_alt_text_images: sd.missing_alt_text_images, image_count: sd.image_count },
+        });
+      }
+      if (sd.micro_text_runs > 0) {
+        microTextSlidesCount += 1;
+        pushCheck({
+          rule_id: "SOPHON-VERIFY-013",
+          severity: "warning",
+          category: "accessibility",
+          anchor: sd.anchor,
+          message: "Slide " + sd.slide_number + " contains " + sd.micro_text_runs + " unreadable micro-text run(s) below 10pt (min=" + sd.min_font_pt + "pt).",
+          evidence: { slide_number: sd.slide_number, micro_text_runs: sd.micro_text_runs, min_font_pt: sd.min_font_pt },
+        });
+      }
+      for (const edge of sd.outgoing_links) {
+        if (!edge.resolved) {
+          brokenSlideLinksCount += 1;
+          pushCheck({
+            rule_id: "SOPHON-VERIFY-014",
+            severity: "error",
+            category: "structure",
+            anchor: sd.anchor,
+            message: "Slide " + sd.slide_number + ' has a broken internal slide-jump hyperlink to "' + edge.to_anchor + '".',
+            evidence: { slide_number: sd.slide_number, broken_target: edge.to_anchor },
+          });
+        }
+      }
+    }
+    if (pptxDiag.fontFamilies.length > 3) {
+      pushCheck({
+        rule_id: "SOPHON-VERIFY-014",
+        severity: "warning",
+        category: "brand",
+        anchor: "all",
+        message: "Excessive font proliferation: " + pptxDiag.fontFamilies.length + " distinct explicit font families across visible slides (recommended <= 3).",
+        evidence: { distinct_font_families: pptxDiag.fontFamilies.length, font_families: pptxDiag.fontFamilies.slice(0, 10) },
+      });
+    }
+
     const sig = audit.signals || {};
     const hiddenCnt = Number(sig.hidden_slides_count || 0);
     const notesCnt = Number(sig.speaker_notes_slides_count || 0);
@@ -5727,6 +6600,10 @@
         missing_titles: missingTitleCount,
         empty_slides: emptySlidesCount,
         dense_slides: denseSlidesCount,
+        missing_alt_text_images: missingAltTextTotal,
+        micro_text_slides: microTextSlidesCount,
+        distinct_font_families: pptxDiag.fontFamilies.length,
+        broken_slide_links: brokenSlideLinksCount,
         speaker_notes_slides: notesCnt,
       },
       checks,
@@ -5783,6 +6660,7 @@
 
   function clampVerifyInt(raw, fallback, minVal, maxVal) {
     if (raw === undefined || raw === null || raw === "") return fallback;
+    if (typeof raw !== "number" && typeof raw !== "string") return fallback;
     const n = Number(raw);
     if (!Number.isFinite(n)) return fallback;
     return Math.min(Math.max(Math.floor(n), minVal), maxVal);
@@ -5892,6 +6770,821 @@
     };
   }
 
+  // ===== Deterministic OOXML Lineage & Impact Tracer (v1.5.0) =====
+  const MAX_BFS_RESULTS = 200;
+  const DEFAULT_TRACE_MAX_DEPTH = 3;
+
+  function parseXlsxTargetSpec(rawTarget, defaultSheetName) {
+    let s = String(rawTarget || "").trim();
+    if (!s) return null;
+    if (/^sheet:/i.test(s)) s = s.slice(6).trim();
+    if (/^name:/i.test(s)) {
+      const nm = s.slice(5).trim();
+      return nm ? { kind: "defined_name", name: nm } : null;
+    }
+    const bangIdx = s.lastIndexOf("!");
+    if (bangIdx > 0) {
+      let sheetPart = s.slice(0, bangIdx).trim();
+      if (sheetPart.startsWith("'") && sheetPart.endsWith("'") && sheetPart.length >= 2) {
+        sheetPart = sheetPart.slice(1, -1).replace(/''/g, "'");
+      }
+      const refPart = s.slice(bangIdx + 1).trim().replace(/\$/g, "");
+      const parsedCell = parseCellRefStrict(refPart);
+      if (sheetPart && parsedCell) {
+        return { kind: "cell", sheet: sheetPart, ref: parsedCell.canonical };
+      }
+      return { kind: "invalid", raw: s };
+    }
+    const cleanBare = s.replace(/\$/g, "");
+    const bareCell = parseCellRefStrict(cleanBare);
+    if (bareCell && defaultSheetName) {
+      return { kind: "cell", sheet: defaultSheetName, ref: bareCell.canonical };
+    }
+    return { kind: "defined_name_or_unknown", name: s };
+  }
+
+  function subgraphHasCycle(adjMap, subNodes) {
+    const color = new Map();
+    const ordered = [...subNodes].sort(compareCodepoints);
+    for (const start of ordered) {
+      if ((color.get(start) || 0) !== 0) continue;
+      const stack = [{ node: start, idx: 0 }];
+      color.set(start, 1);
+      while (stack.length > 0) {
+        const top = stack[stack.length - 1];
+        const nbs = adjMap.get(top.node) || [];
+        if (top.idx < nbs.length) {
+          const nb = nbs[top.idx];
+          top.idx += 1;
+          if (!subNodes.has(nb)) continue;
+          const c = color.get(nb) || 0;
+          if (c === 1) return true;
+          if (c === 0) {
+            color.set(nb, 1);
+            stack.push({ node: nb, idx: 0 });
+          }
+        } else {
+          color.set(top.node, 2);
+          stack.pop();
+        }
+      }
+    }
+    return false;
+  }
+
+  function bfsGraph(adjMap, startNodes, maxDepth, limit, extraDepth1Nodes) {
+    const extras = Array.isArray(extraDepth1Nodes) ? extraDepth1Nodes : [];
+    const visited = new Set(startNodes);
+    const queue = [];
+    for (const sn of startNodes) {
+      const neighbors = adjMap.get(sn) || [];
+      for (const nb of neighbors) {
+        if (!visited.has(nb)) {
+          visited.add(nb);
+          queue.push({ node: nb, depth: 1 });
+        }
+      }
+    }
+    for (const ex of extras) {
+      if (!visited.has(ex)) {
+        visited.add(ex);
+        queue.push({ node: ex, depth: 1 });
+      }
+    }
+    const out = [];
+    let head = 0;
+
+    while (head < queue.length && out.length < limit) {
+      const cur = queue[head];
+      head += 1;
+      out.push(cur);
+      if (cur.depth >= maxDepth) continue;
+      const neighbors = adjMap.get(cur.node) || [];
+      for (const nb of neighbors) {
+        if (!visited.has(nb)) {
+          visited.add(nb);
+          queue.push({ node: nb, depth: cur.depth + 1 });
+        }
+      }
+    }
+    const subNodes = new Set(startNodes);
+    for (const item of out) subNodes.add(item.node);
+    const cycleInvolved = subgraphHasCycle(adjMap, subNodes);
+    out.sort((a, b) => a.depth - b.depth || compareCodepoints(a.node, b.node));
+    return { items: out, cycleInvolved, truncated: head < queue.length };
+  }
+
+  function countReachable(adjMap, startNode, maxDepth, cap, maxEdgeSteps) {
+    const nodeCap = cap === undefined ? 250 : cap;
+    const edgeCap = maxEdgeSteps === undefined ? 2500 : maxEdgeSteps;
+    const visited = new Set([startNode]);
+    const queue = [{ node: startNode, depth: 0 }];
+    let head = 0;
+    let edgeSteps = 0;
+    while (head < queue.length && visited.size <= nodeCap && edgeSteps < edgeCap) {
+      const cur = queue[head];
+      head += 1;
+      if (cur.depth >= maxDepth) continue;
+      for (const nb of adjMap.get(cur.node) || []) {
+        edgeSteps += 1;
+        if (!visited.has(nb)) {
+          visited.add(nb);
+          queue.push({ node: nb, depth: cur.depth + 1 });
+          if (visited.size > nodeCap) break;
+        }
+        if (edgeSteps >= edgeCap) break;
+      }
+    }
+    return visited.size - 1;
+  }
+
+  function traceXlsxLineage(partMap, opts) {
+    const { target, direction, maxDepth, stripInvisible, includeHidden } = opts;
+    const wb = parseXlsxForVerify(partMap, stripInvisible, includeHidden);
+    const allSheetsLower = new Map(wb.sheets.map((s) => [s.name.toLowerCase(), s]));
+    const eligibleSheets = wb.sheets.filter((s) => includeHidden || s.state === "visible");
+    const hiddenSheetsSkipped = wb.sheets.length - eligibleSheets.length;
+
+    const { definedNames, hiddenSkipped: hiddenDefinedNamesSkipped } = parseWorkbookDefinedNames(
+      partMap,
+      wb.sheets,
+      stripInvisible,
+      includeHidden
+    );
+    const externalWorkbooks = collectExternalWorkbookLinks(partMap, stripInvisible);
+
+    const dnLocalLookup = new Map();
+    const dnGlobalLookup = new Map();
+    const dnAllByName = new Map();
+    for (const dn of definedNames) {
+      const key = dn.name.toLowerCase();
+      if (!dnAllByName.has(key)) dnAllByName.set(key, []);
+      dnAllByName.get(key).push(dn);
+      if (dn.hidden_fenced) continue;
+      if (dn.scope === "workbook") {
+        if (!dnGlobalLookup.has(key)) dnGlobalLookup.set(key, dn);
+      } else {
+        dnLocalLookup.set(dn.scope.toLowerCase() + "\0" + key, dn);
+      }
+    }
+
+    const expandDefinedNameCells = (dn) => {
+      const out = [];
+      if (!dn || dn.hidden_fenced || !Array.isArray(dn.resolved_refs)) return out;
+      for (const r of dn.resolved_refs) {
+        const area = (r.r2 - r.r1 + 1) * (r.c2 - r.c1 + 1);
+        if (area <= MAX_RANGE_EXPANSION) {
+          for (let rr = r.r1; rr <= r.r2; rr += 1) {
+            for (let cc = r.c1; cc <= r.c2; cc += 1) {
+              const colL = colNumToLetters(cc);
+              if (colL) out.push(r.sheet + "!" + colL + rr);
+            }
+          }
+        } else {
+          const c1L = colNumToLetters(r.c1);
+          const c2L = colNumToLetters(r.c2);
+          if (c1L) out.push(r.sheet + "!" + c1L + r.r1);
+          if (c2L) out.push(r.sheet + "!" + c2L + r.r2);
+        }
+      }
+      return [...new Set(out)].sort(compareCodepoints);
+    };
+
+    const cellMeta = new Map();
+    const adj = new Map();
+    const revAdj = new Map();
+    const nodeDefinedNames = new Map();
+    const crossSheetEdges = new Map();
+    let formulaCellsCount = 0;
+    let graphNodesCount = 0;
+
+    for (const sheet of eligibleSheets) {
+      for (const cell of sheet.cells) {
+        const nodeId = sheet.name + "!" + cell.ref;
+        const isErr = cell.type === "e" || STRICT_FORMULA_ERR_RE.test(cell.value);
+        cellMeta.set(nodeId, {
+          node: nodeId,
+          sheet: sheet.name,
+          ref: cell.ref,
+          formula: cell.formula ? truncateTextByTokens(cell.formula, 40).text : null,
+          value: cell.value !== "" ? sliceCodepoints(cell.value, 64) : null,
+          is_error: isErr,
+          has_formula: cell.hasF,
+        });
+
+        if (!cell.hasF || !cell.formula) continue;
+        formulaCellsCount += 1;
+
+        const edgeSet = new Set();
+        const usedDnNames = [];
+
+        const refs = extractFormulaRefs(cell.formula, sheet.name);
+        for (const r of refs) {
+          const targetSheets = [];
+          if (r.endSheet !== undefined && r.endSheet !== null) {
+            const s1 = allSheetsLower.get(r.sheet.toLowerCase());
+            const s2 = allSheetsLower.get(r.endSheet.toLowerCase());
+            if (!s1 || !s2) continue;
+            const lo = Math.min(s1.index, s2.index);
+            const hi = Math.max(s1.index, s2.index);
+            for (let si = lo; si <= hi; si += 1) {
+              const tab = wb.sheets[si];
+              if (includeHidden || tab.state === "visible") targetSheets.push(tab.name);
+            }
+          } else {
+            const tab = allSheetsLower.get(r.sheet.toLowerCase());
+            if (r.explicitSheet) {
+              if (!tab) continue;
+              if (!includeHidden && tab.state !== "visible") continue;
+              targetSheets.push(tab.name);
+            } else {
+              targetSheets.push(tab ? tab.name : sheet.name);
+            }
+          }
+          const area = (r.r2 - r.r1 + 1) * (r.c2 - r.c1 + 1) * Math.max(1, targetSheets.length);
+          for (const sh of targetSheets) {
+            if (sh !== sheet.name) {
+              const ck = sheet.name + "\0" + sh;
+              crossSheetEdges.set(ck, (crossSheetEdges.get(ck) || 0) + 1);
+            }
+            if (area <= MAX_RANGE_EXPANSION) {
+              for (let rr = r.r1; rr <= r.r2; rr += 1) {
+                for (let cc = r.c1; cc <= r.c2; cc += 1) {
+                  const colL = colNumToLetters(cc);
+                  if (colL) edgeSet.add(sh + "!" + colL + rr);
+                }
+              }
+            } else {
+              const c1L = colNumToLetters(r.c1);
+              const c2L = colNumToLetters(r.c2);
+              if (c1L) edgeSet.add(sh + "!" + c1L + r.r1);
+              if (c2L) edgeSet.add(sh + "!" + c2L + r.r2);
+            }
+          }
+        }
+
+        const idToks = extractFormulaIdentifierTokens(cell.formula);
+        for (const tk of idToks) {
+          const low = tk.toLowerCase();
+          const dn = dnLocalLookup.get(sheet.name.toLowerCase() + "\0" + low) || dnGlobalLookup.get(low);
+          if (!dn || dn.hidden_fenced) continue;
+          usedDnNames.push(dn.name);
+          const dnCells = expandDefinedNameCells(dn);
+          for (const cNode of dnCells) {
+            edgeSet.add(cNode);
+            const targetSh = cNode.slice(0, cNode.lastIndexOf("!"));
+            if (targetSh && targetSh !== sheet.name) {
+              const ck = sheet.name + "\0" + targetSh;
+              crossSheetEdges.set(ck, (crossSheetEdges.get(ck) || 0) + 1);
+            }
+          }
+        }
+
+        if (usedDnNames.length > 0) {
+          nodeDefinedNames.set(nodeId, [...new Set(usedDnNames)].sort(compareCodepoints));
+        }
+
+        const precedents = [...edgeSet].sort(compareCodepoints);
+        if (graphNodesCount < MAX_GRAPH_NODES) {
+          adj.set(nodeId, precedents);
+          graphNodesCount += 1;
+          for (const pNode of precedents) {
+            if (!revAdj.has(pNode)) revAdj.set(pNode, []);
+            revAdj.get(pNode).push(nodeId);
+          }
+        }
+      }
+    }
+    for (const [, list] of revAdj.entries()) {
+      list.sort(compareCodepoints);
+    }
+
+    const formatNodeItem = (nodeId, depth) => {
+      const meta = cellMeta.get(nodeId);
+      const dnRefs = nodeDefinedNames.get(nodeId);
+      const obj = {
+        node: nodeId,
+        formula: meta ? meta.formula : null,
+        value: meta ? meta.value : null,
+        is_error: meta ? meta.is_error : false,
+      };
+      if (depth !== undefined) obj.depth = depth;
+      if (dnRefs && dnRefs.length > 0) obj.defined_name_refs = dnRefs;
+      return obj;
+    };
+
+    if (target) {
+      const defaultSheet = eligibleSheets[0] ? eligibleSheets[0].name : null;
+      const spec = parseXlsxTargetSpec(target, defaultSheet);
+      if (!spec || spec.kind === "invalid") {
+        return { error: 'Invalid XLSX trace target "' + sliceCodepoints(target, 80) + '". Use "Sheet!A1" or a defined name.' };
+      }
+
+      if (spec.kind === "cell") {
+        const sheetObj = allSheetsLower.get(spec.sheet.toLowerCase());
+        if (!sheetObj) {
+          return { error: 'Worksheet "' + sliceCodepoints(spec.sheet, 80) + '" not found in workbook.' };
+        }
+        if (!includeHidden && sheetObj.state !== "visible") {
+          return { error: 'Worksheet "' + sheetObj.name + '" is ' + sheetObj.state + "; pass include_hidden=true to trace hidden worksheets." };
+        }
+        const canonicalNode = sheetObj.name + "!" + spec.ref;
+        const up =
+          direction === "dependents"
+            ? { items: [], cycleInvolved: false, truncated: false }
+            : bfsGraph(adj, [canonicalNode], maxDepth, MAX_BFS_RESULTS);
+        const down =
+          direction === "precedents"
+            ? { items: [], cycleInvolved: false, truncated: false }
+            : bfsGraph(revAdj, [canonicalNode], maxDepth, MAX_BFS_RESULTS);
+
+        const meta = cellMeta.get(canonicalNode) || {
+          node: canonicalNode,
+          sheet: sheetObj.name,
+          ref: spec.ref,
+          formula: null,
+          value: null,
+          is_error: false,
+          has_formula: false,
+        };
+        const dnRefs = nodeDefinedNames.get(canonicalNode) || [];
+        const targetNode = {
+          node: canonicalNode,
+          sheet: meta.sheet,
+          ref: meta.ref,
+          formula: meta.formula,
+          value: meta.value,
+          is_error: meta.is_error,
+        };
+        if (dnRefs.length > 0) targetNode.defined_name_refs = dnRefs;
+
+        return {
+          mode: "target",
+          normalizedTarget: canonicalNode,
+          summary: {
+            target_kind: "cell",
+            max_depth: maxDepth,
+            direction,
+            upstream_count: up.items.length,
+            downstream_count: down.items.length,
+            cycle_involved: Boolean(up.cycleInvolved || down.cycleInvolved),
+          },
+          lineage: {
+            target_node: targetNode,
+            upstream_precedents: up.items.map((x) => formatNodeItem(x.node, x.depth)),
+            downstream_dependents: down.items.map((x) => formatNodeItem(x.node, x.depth)),
+          },
+        };
+      }
+
+      const dnCandidates = dnAllByName.get(spec.name.toLowerCase()) || [];
+      if (dnCandidates.length === 0) {
+        return { error: 'Target "' + sliceCodepoints(target, 80) + '" not found as a cell reference or defined name.' };
+      }
+      const visibleDn = dnCandidates.find((d) => !d.hidden_fenced);
+      if (!visibleDn) {
+        return { error: 'Defined name "' + sliceCodepoints(spec.name, 80) + '" is hidden or references a hidden worksheet; pass include_hidden=true to inspect.' };
+      }
+      const dnCells = expandDefinedNameCells(visibleDn);
+      const directUsers = [];
+      for (const [nId, dnList] of nodeDefinedNames.entries()) {
+        if (dnList.some((n) => n.toLowerCase() === visibleDn.name.toLowerCase())) {
+          directUsers.push(nId);
+        }
+      }
+      directUsers.sort(compareCodepoints);
+      const up =
+        direction === "dependents" || dnCells.length === 0
+          ? { items: [], cycleInvolved: false, truncated: false }
+          : bfsGraph(adj, dnCells, maxDepth, MAX_BFS_RESULTS);
+      const down =
+        direction === "precedents" || (dnCells.length === 0 && directUsers.length === 0)
+          ? { items: [], cycleInvolved: false, truncated: false }
+          : bfsGraph(revAdj, dnCells, maxDepth, MAX_BFS_RESULTS, directUsers);
+
+      const downMerged = down.items
+        .map((item) => formatNodeItem(item.node, item.depth))
+        .slice(0, MAX_BFS_RESULTS);
+
+      return {
+        mode: "target",
+        normalizedTarget: "name:" + visibleDn.name,
+        summary: {
+          target_kind: "defined_name",
+          max_depth: maxDepth,
+          direction,
+          resolved_cells_count: dnCells.length,
+          upstream_count: up.items.length,
+          downstream_count: downMerged.length,
+          cycle_involved: Boolean(up.cycleInvolved || down.cycleInvolved),
+        },
+        lineage: {
+          target_node: {
+            name: visibleDn.name,
+            scope: visibleDn.scope,
+            formula: visibleDn.formula,
+            status: visibleDn.status,
+            resolved_cells: dnCells.slice(0, 32),
+          },
+          upstream_precedents: up.items.map((x) => formatNodeItem(x.node, x.depth)),
+          downstream_dependents: downMerged,
+        },
+      };
+    }
+
+    const visibleDefinedNames = definedNames.filter((d) => !d.hidden_fenced);
+    const brokenDefinedNames = visibleDefinedNames.filter(
+      (d) => d.status === "broken_ref" || d.status === "dangling_sheet"
+    ).length;
+
+    const sheetGraph = [...crossSheetEdges.entries()]
+      .map(([k, cnt]) => {
+        const sep = k.indexOf("\0");
+        return { from_sheet: k.slice(0, sep), to_sheet: k.slice(sep + 1), edge_count: cnt };
+      })
+      .sort((a, b) => b.edge_count - a.edge_count || compareCodepoints(a.from_sheet, b.from_sheet) || compareCodepoints(a.to_sheet, b.to_sheet))
+      .slice(0, 40);
+
+    const driverCandidates = [];
+    for (const [nodeId, deps] of revAdj.entries()) {
+      const meta = cellMeta.get(nodeId);
+      const isInput = !meta || !meta.has_formula;
+      const totalImpact = countReachable(revAdj, nodeId, Math.min(maxDepth, 4), 200);
+      driverCandidates.push({
+        node: nodeId,
+        is_input: isInput,
+        value: meta ? meta.value : null,
+        formula: meta ? meta.formula : null,
+        direct_dependents: deps.length,
+        total_impact_cells: totalImpact,
+      });
+    }
+    driverCandidates.sort(
+      (a, b) =>
+        Number(b.is_input) - Number(a.is_input) ||
+        b.total_impact_cells - a.total_impact_cells ||
+        b.direct_dependents - a.direct_dependents ||
+        compareCodepoints(a.node, b.node)
+    );
+
+    const outputCandidates = [];
+    for (const [nodeId, precs] of adj.entries()) {
+      if (precs.length === 0) continue;
+      const meta = cellMeta.get(nodeId);
+      const isLeaf = !revAdj.has(nodeId) || revAdj.get(nodeId).length === 0;
+      const totalUp = countReachable(adj, nodeId, Math.min(maxDepth, 4), 200);
+      outputCandidates.push({
+        node: nodeId,
+        is_leaf_output: isLeaf,
+        formula: meta ? meta.formula : null,
+        value: meta ? meta.value : null,
+        is_error: meta ? meta.is_error : false,
+        direct_precedents: precs.length,
+        total_upstream_cells: totalUp,
+      });
+    }
+    outputCandidates.sort(
+      (a, b) =>
+        Number(b.is_leaf_output) - Number(a.is_leaf_output) ||
+        b.total_upstream_cells - a.total_upstream_cells ||
+        b.direct_precedents - a.direct_precedents ||
+        compareCodepoints(a.node, b.node)
+    );
+
+    return {
+      mode: "summary",
+      normalizedTarget: null,
+      summary: {
+        sheets_inspected: eligibleSheets.length,
+        hidden_sheets_skipped: hiddenSheetsSkipped,
+        formula_cells: formulaCellsCount,
+        total_graph_nodes: adj.size,
+        defined_names_count: visibleDefinedNames.length,
+        hidden_defined_names_skipped: hiddenDefinedNamesSkipped,
+        broken_defined_names: brokenDefinedNames,
+        external_workbooks: externalWorkbooks.length,
+        cross_sheet_edges: sheetGraph.length,
+      },
+      lineage: {
+        sheet_dependency_graph: sheetGraph,
+        defined_names: visibleDefinedNames.slice(0, 40).map((d) => ({
+          name: d.name,
+          scope: d.scope,
+          formula: truncateTextByTokens(d.formula || "", 32).text,
+          status: d.status,
+          resolved_refs: (d.resolved_refs || []).slice(0, 8).map((r) => r.label),
+        })),
+        external_workbooks: externalWorkbooks.slice(0, 16),
+        top_drivers: driverCandidates.slice(0, 12),
+        top_outputs: outputCandidates.slice(0, 12),
+      },
+    };
+  }
+
+  function traceDocxLineage(partMap, opts) {
+    const { target, stripInvisible, includeHidden } = opts;
+    const doc = parseDocx(partMap, { stripInvisible, includeHidden });
+    const refs = extractDocxRefsAndTerms(partMap, doc, { stripInvisible, includeHidden });
+
+    const bookmarksLower = new Set([...refs.bookmarks].map((b) => b.toLowerCase()));
+    const rawCrossRefs = [];
+    const seenCross = new Set();
+    for (const anc of refs.hyperlinkAnchors) {
+      const key = "hyperlink:" + anc.toLowerCase();
+      if (seenCross.has(key)) continue;
+      seenCross.add(key);
+      rawCrossRefs.push({
+        rawTarget: anc,
+        entry: {
+          kind: "hyperlink",
+          target_bookmark: sliceCodepoints(anc, 64),
+          resolved: bookmarksLower.has(anc.toLowerCase()),
+        },
+      });
+    }
+    for (const fr of refs.fieldRefs) {
+      const key = fr.kind + ":" + fr.target.toLowerCase();
+      if (seenCross.has(key)) continue;
+      seenCross.add(key);
+      rawCrossRefs.push({
+        rawTarget: fr.target,
+        entry: {
+          kind: fr.kind,
+          target_bookmark: sliceCodepoints(fr.target, 64),
+          resolved: bookmarksLower.has(fr.target.toLowerCase()),
+        },
+      });
+    }
+    const crossReferences = rawCrossRefs.map((x) => x.entry);
+    const brokenCount = crossReferences.filter((c) => !c.resolved).length;
+    const dupTermsCount = refs.definedTerms.filter((t) => t.duplicate_definition).length;
+    const sortedBookmarks = [...refs.bookmarks].sort(compareCodepoints);
+
+    if (target) {
+      let raw = String(target).trim();
+      const forceBookmark = /^bookmark:/i.test(raw);
+      const forceTerm = /^term:/i.test(raw);
+      if (forceBookmark) raw = raw.slice(9).trim();
+      else if (forceTerm) raw = raw.slice(5).trim();
+      const cleanRaw = sanitizeContextText(raw, stripInvisible).trim();
+
+      if (!forceBookmark) {
+        const termHit = refs.definedTerms.find((t) => t.term.toLowerCase() === cleanRaw.toLowerCase());
+        if (termHit) {
+          return {
+            mode: "target",
+            normalizedTarget: "term:" + termHit.term,
+            summary: {
+              target_kind: "defined_term",
+              definitions_count: termHit.definitions.length,
+              usage_count: termHit.usage_count,
+              duplicate_definition: termHit.duplicate_definition,
+            },
+            lineage: { defined_term: termHit },
+          };
+        }
+      }
+      if (!forceTerm) {
+        const bmMatch = sortedBookmarks.find((b) => b.toLowerCase() === cleanRaw.toLowerCase());
+        const matchingRefs = rawCrossRefs
+          .filter((x) => x.rawTarget.toLowerCase() === cleanRaw.toLowerCase())
+          .map((x) => x.entry);
+        if (bmMatch || matchingRefs.length > 0) {
+          const cleanBm = bmMatch || sliceCodepoints(cleanRaw, 64);
+          return {
+            mode: "target",
+            normalizedTarget: "bookmark:" + (bmMatch || cleanRaw),
+            summary: {
+              target_kind: "bookmark",
+              bookmark_exists: Boolean(bmMatch),
+              incoming_refs_count: matchingRefs.length,
+            },
+            lineage: {
+              bookmark: cleanBm,
+              exists: Boolean(bmMatch),
+              incoming_references: matchingRefs,
+            },
+          };
+        }
+      }
+      return { error: 'DOCX trace target "' + sliceCodepoints(sanitizeContextText(target, stripInvisible), 80) + '" not found among visible defined terms or bookmarks.' };
+    }
+
+    return {
+      mode: "summary",
+      normalizedTarget: null,
+      summary: {
+        paragraphs: doc.paragraphs.length,
+        tables: doc.tables.length,
+        defined_terms_count: refs.definedTerms.length,
+        duplicate_definitions_count: dupTermsCount,
+        bookmarks_count: sortedBookmarks.length,
+        internal_links_count: crossReferences.length,
+        broken_refs_count: brokenCount,
+        footnotes_count: refs.footnotesCount,
+        endnotes_count: refs.endnotesCount,
+      },
+      lineage: {
+        defined_terms: refs.definedTerms.slice(0, 40),
+        cross_references: crossReferences.slice(0, 60),
+        bookmarks: sortedBookmarks.slice(0, 60),
+      },
+    };
+  }
+
+  function tracePptxLineage(partMap, opts) {
+    const { target, stripInvisible, includeHidden } = opts;
+    const deck = parsePptx(partMap, { stripInvisible });
+    const diag = extractPptxSlideDiagnostics(partMap, deck, { stripInvisible, includeHidden });
+
+    const totalImages = diag.slideDiagnostics.reduce((acc, s) => acc + s.image_count, 0);
+    const missingAlt = diag.slideDiagnostics.reduce((acc, s) => acc + s.missing_alt_text_images, 0);
+    const microSlides = diag.slideDiagnostics.filter((s) => s.micro_text_runs > 0).length;
+    const brokenLinks = diag.slideGraph.filter((e) => !e.resolved).length;
+
+    if (target) {
+      const m = /^(?:slide:)?([0-9]+)$/i.exec(String(target).trim());
+      if (!m) {
+        return { error: 'Invalid PPTX trace target "' + sliceCodepoints(target, 80) + '". Use "slide:<N>" (e.g. "slide:2").' };
+      }
+      const num = Number(m[1]);
+      const rawSlide = (deck.slides || []).find((s) => s.slide_number === num);
+      if (!rawSlide) {
+        return { error: "Slide " + num + " does not exist (deck has " + (deck.slides || []).length + " slide(s))." };
+      }
+      if (!includeHidden && rawSlide.hidden) {
+        return { error: "Slide " + num + " is hidden; pass include_hidden=true to trace hidden slides." };
+      }
+      const sd = diag.slideDiagnostics.find((s) => s.slide_number === num);
+      const incoming = diag.slideGraph.filter((e) => e.to_slide === num);
+      return {
+        mode: "target",
+        normalizedTarget: "slide:" + num,
+        summary: {
+          target_kind: "slide",
+          slide_number: num,
+          outgoing_links_count: sd ? sd.outgoing_links.length : 0,
+          incoming_links_count: incoming.length,
+          missing_alt_text_images: sd ? sd.missing_alt_text_images : 0,
+          micro_text_runs: sd ? sd.micro_text_runs : 0,
+        },
+        lineage: {
+          slide: sd,
+          incoming_links: incoming,
+        },
+      };
+    }
+
+    return {
+      mode: "summary",
+      normalizedTarget: null,
+      summary: {
+        slides_inspected: diag.eligibleSlides.length,
+        hidden_slides_skipped: diag.hiddenSlidesSkipped,
+        internal_slide_links: diag.slideGraph.length,
+        broken_slide_links: brokenLinks,
+        total_images: totalImages,
+        missing_alt_text_images: missingAlt,
+        micro_text_slides: microSlides,
+        distinct_font_families: diag.fontFamilies.length,
+      },
+      lineage: {
+        slide_graph: diag.slideGraph.slice(0, 60),
+        font_families: diag.fontFamilies.slice(0, 30),
+        slides: diag.slideDiagnostics.slice(0, 40),
+      },
+    };
+  }
+
+  function applyLineageBudget(lineage, maxTokens) {
+    const current = JSON.parse(JSON.stringify(lineage));
+    let cost = estimateTokens(current);
+    let truncated = false;
+    if (cost <= maxTokens) {
+      return { lineageOut: current, usedTokens: cost, truncated: false };
+    }
+    truncated = true;
+    for (let guard = 0; guard < 64 && cost > maxTokens; guard += 1) {
+      let bestOwner = null;
+      let bestKey = null;
+      let bestLen = 0;
+      for (const [k, v] of Object.entries(current)) {
+        if (Array.isArray(v) && v.length > bestLen) {
+          bestLen = v.length;
+          bestOwner = current;
+          bestKey = k;
+        } else if (v && typeof v === "object" && !Array.isArray(v)) {
+          for (const [subK, subV] of Object.entries(v)) {
+            if (Array.isArray(subV) && subV.length > bestLen) {
+              bestLen = subV.length;
+              bestOwner = v;
+              bestKey = subK;
+            }
+          }
+        }
+      }
+      if (!bestOwner || !bestKey || bestLen === 0) break;
+      const nextLen = bestLen <= 1 ? 0 : Math.floor(bestLen / 2);
+      bestOwner[bestKey] = bestOwner[bestKey].slice(0, nextLen);
+      cost = estimateTokens(current);
+    }
+    if (cost > maxTokens) {
+      const compact = { truncated_notice: "Lineage payload trimmed to fit max_tokens=" + maxTokens + "." };
+      return { lineageOut: compact, usedTokens: estimateTokens(compact), truncated: true };
+    }
+    return { lineageOut: current, usedTokens: cost, truncated };
+  }
+
+  async function traceOoxmlLineageBytes(inputBytes, opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const maxTokens = clampMaxTokens("L2", options.max_tokens);
+    const maxDepth = clampVerifyInt(options.max_depth, DEFAULT_TRACE_MAX_DEPTH, 1, 6);
+    const rawDir = typeof options.direction === "string" ? options.direction.trim().toLowerCase() : "both";
+    const direction = ["both", "precedents", "dependents"].includes(rawDir) ? rawDir : "both";
+    const rawTarget = typeof options.target === "string" ? options.target.trim() : "";
+    const target = typeof rawTarget.toWellFormed === "function" ? rawTarget.toWellFormed() : rawTarget;
+    const stripInvisible = options.strip_invisible_unicode !== false;
+    const includeHidden = Boolean(options.include_hidden);
+
+    const u8 = toUint8Array(inputBytes);
+    const etag = sha256Hex(u8);
+    const audit = await inspectOoxmlBytes(u8, { fileName: options.fileName || "document.ooxml" });
+    const securitySummary = buildContextSecuritySummary(audit);
+
+    const invalidBase = {
+      engine_version: ENGINE_VERSION,
+      valid_ooxml_package: false,
+      format: audit.format || "unknown",
+      bytes: u8.length,
+      etag_sha256: etag,
+      content_trust: "untrusted_document_data",
+      security_notice: UNTRUSTED_NOTICE,
+      sanitized_invisible_unicode: stripInvisible,
+      include_hidden: includeHidden,
+      mode: target ? "target" : "summary",
+      target: target || null,
+      security_summary: securitySummary,
+    };
+
+    if (!audit.valid_ooxml_package || !["docx", "xlsx", "pptx"].includes(audit.format)) {
+      return {
+        ...invalidBase,
+        error: (audit.findings && audit.findings[0]) || "Unsupported or invalid OOXML package.",
+      };
+    }
+    if (audit.signals && (audit.signals.has_zip_slip || Number(audit.signals.duplicate_zip_entries_count || 0) > 0)) {
+      return {
+        ...invalidBase,
+        format: audit.format,
+        error: "Archive rejected (fail-closed): Zip-Slip path traversal or duplicate ZIP entry shadowing detected.",
+      };
+    }
+
+    const pkg = await parseZipPackage(u8);
+    const partMap = buildPartMap(pkg.xmlTexts);
+
+    let result;
+    if (audit.format === "xlsx") {
+      result = traceXlsxLineage(partMap, { target, direction, maxDepth, stripInvisible, includeHidden });
+    } else if (audit.format === "docx") {
+      result = traceDocxLineage(partMap, { target, stripInvisible, includeHidden });
+    } else {
+      result = tracePptxLineage(partMap, { target, stripInvisible, includeHidden });
+    }
+
+    if (result.error) {
+      return {
+        ...invalidBase,
+        valid_ooxml_package: true,
+        format: audit.format,
+        error: result.error,
+      };
+    }
+
+    const budgeted = applyLineageBudget(result.lineage, maxTokens);
+    return {
+      engine_version: ENGINE_VERSION,
+      valid_ooxml_package: true,
+      format: audit.format,
+      bytes: u8.length,
+      etag_sha256: etag,
+      content_trust: "untrusted_document_data",
+      security_notice: UNTRUSTED_NOTICE,
+      sanitized_invisible_unicode: stripInvisible,
+      include_hidden: includeHidden,
+      mode: result.mode,
+      target: result.normalizedTarget,
+      summary: result.summary,
+      budget: {
+        max_tokens: maxTokens,
+        returned_est_tokens: budgeted.usedTokens,
+        truncated: budgeted.truncated,
+      },
+      security_summary: securitySummary,
+      lineage: budgeted.lineageOut,
+    };
+  }
+
   const api = {
     VERSION: ENGINE_VERSION,
     MAX_OOXML_BYTES,
@@ -5900,9 +7593,11 @@
     extractOoxmlContextBytes,
     diffOoxmlBytes,
     verifyOoxmlQualityBytes,
+    traceOoxmlLineageBytes,
     normalizeFormulaToR1C1,
     shiftSharedFormula,
     extractFormulaRefs,
+    redactExternalWorkbookHint,
     sha256Hex,
     estimateTokens,
     scanXmlLinear,

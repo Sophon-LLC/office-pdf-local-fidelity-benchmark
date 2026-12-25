@@ -41,7 +41,7 @@
       "applicationCategory": "SecurityApplication",
       "operatingSystem": "Web Browser (Client-Side)",
       "isAccessibleForFree": true,
-      "softwareVersion": "1.4.0",
+      "softwareVersion": "1.5.0",
       "description": "Zero-upload browser-local OOXML (.docx, .xlsx, .pptx) static auditor using native DecompressionStream('deflate-raw') with connect-src 'none' CSP. Detects macros, DDE/web formulas, external beacons, XXE, Zip-Slip, duplicate ZIP shadowing, tracked deletions, vanished text, veryHidden sheets, speaker notes, residual metadata, and invisible Unicode prompt injections.",
       "publisher": {
         "@id": "https://sophoninc.com/#org"
@@ -75,7 +75,7 @@
           "name": "Can AI agents or CI pipelines run the same OOXML audit locally?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. This browser engine shares 100% static detection parity with Sophon-LLC/sophon-mcp v1.4.0 (Node MCP tool audit_ooxml_locally, sophon-ooxml-audit SARIF 2.1.0 CLI, zero-dependency Python stdlib CLI, and the ooxml-leak-audit MIT Agent Skill)."
+            "text": "Yes. This browser engine shares 100% static detection parity with Sophon-LLC/sophon-mcp v1.7.0 (Node MCP tool audit_ooxml_locally, sophon-ooxml-audit SARIF 2.1.0 CLI, zero-dependency Python stdlib CLI, and the ooxml-leak-audit MIT Agent Skill)."
           }
         }
       ]
@@ -517,7 +517,7 @@
     <div class="badge-row">
       <span class="badge">100% Browser RAM · Zero Upload</span>
       <span class="badge">CSP connect-src &#39;none&#39;</span>
-      <span class="badge">Engine v1.4.0 · sophon-mcp Parity</span>
+      <span class="badge">Engine v1.5.0 · sophon-mcp Parity</span>
       <span class="badge">No Login Required</span>
     </div>
     <h1>Local OOXML (.docx / .xlsx / .pptx) Security &amp; Outbound Leak Checker</h1>
@@ -579,8 +579,8 @@
       <div id="qualityCard" class="card">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
           <div>
-            <h3 style="margin:0;">Deterministic Quality &amp; Excel Formula-Graph Gate (v1.4.0)</h3>
-            <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Static pre-delivery verification for Excel formula errors, circular cycles, missing cached values, dangling sheet refs, R1C1 hardcoded plugs, unresolved placeholders, broken Word bookmarks, and slide density (100% parity with sophon-mcp v1.4.0 verify_ooxml_quality).</p>
+            <h3 style="margin:0;">Deterministic Quality &amp; Excel Formula-Graph Gate (v1.5.0)</h3>
+            <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Static pre-delivery verification for Excel formula errors, circular cycles, missing cached values, dangling sheet refs, R1C1 hardcoded plugs, unresolved placeholders, broken Word bookmarks, and slide density (100% parity with sophon-mcp v1.7.0 verify_ooxml_quality).</p>
           </div>
           <button id="copyQualityBtn" type="button">Copy Quality JSON</button>
         </div>
@@ -595,11 +595,53 @@
         <pre id="qualityCliPreview" class="snippet" style="max-height:76px;margin-top:8px;"></pre>
       </div>
 
+      <div id="traceCard" class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <div>
+            <h3 style="margin:0;">Deterministic Lineage &amp; Impact Tracer (v1.5.0)</h3>
+            <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Trace Excel formula precedents/dependents, defined-name graphs &amp; top drivers, Word legal defined terms &amp; REF/bookmark cross-references, and PowerPoint slide links, WCAG alt-text &amp; brand fonts offline (100% parity with sophon-mcp v1.7.0 trace_ooxml_lineage).</p>
+          </div>
+          <button id="copyTraceBtn" type="button">Copy Lineage JSON</button>
+        </div>
+        <div id="traceStatsBar" class="ctx-stats-bar"></div>
+        <div class="ctx-controls">
+          <input id="traceTargetInput" type="text" placeholder="Target (e.g. Summary!C4, name:GrossMargin, term:Company, slide:1)" autocomplete="off" spellcheck="false" style="flex:1 1 220px;background:#090e1c;border:1px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--text);font-family:var(--mono);font-size:12.5px;" />
+          <button id="traceRunBtn" type="button" class="ctx-tab primary">Trace Target</button>
+          <button id="traceResetBtn" type="button" class="ctx-tab">Overview</button>
+          <label class="ctx-select-wrap">
+            <span>Direction:</span>
+            <select id="traceDirectionSelect">
+              <option value="both" selected>Both</option>
+              <option value="precedents">Precedents</option>
+              <option value="dependents">Dependents</option>
+            </select>
+          </label>
+          <label class="ctx-select-wrap">
+            <span>Depth:</span>
+            <select id="traceDepthSelect">
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3" selected>3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+              <option value="6">6</option>
+            </select>
+          </label>
+          <label class="ctx-check">
+            <input id="traceIncludeHidden" type="checkbox" />
+            <span>Include hidden</span>
+          </label>
+        </div>
+        <div id="traceNodeChips" class="ctx-anchor-row"></div>
+        <pre id="traceCliPreview" class="snippet" style="max-height:76px;margin-bottom:8px;"></pre>
+        <pre id="traceOutput" class="snippet" style="max-height:360px;"></pre>
+      </div>
+
       <div id="contextCard" class="card">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
           <div>
             <h3 style="margin:0;">Progressive AI Context Inspector (L0 / L1 / L2)</h3>
-            <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Inspect token-budgeted Manifest, Structural Outline / Sheet Schema, and Targeted Anchor Slices locally (100% parity with sophon-mcp v1.4.0 inspect_ooxml_context).</p>
+            <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Inspect token-budgeted Manifest, Structural Outline / Sheet Schema, and Targeted Anchor Slices locally (100% parity with sophon-mcp v1.7.0 inspect_ooxml_context).</p>
           </div>
           <button id="copyCtxBtn" type="button">Copy Context JSON</button>
         </div>
@@ -644,7 +686,7 @@
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
         <div>
           <h3 style="margin:0;">Compare Two Revisions · L3 Structural &amp; Semantic Diff (Zero Upload)</h3>
-          <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Diff two versions of a .docx, .xlsx, or .pptx locally in browser RAM to catch silent Excel formula-to-hardcoded overrides, introduced #REF! errors, redlined clauses, slide edits, and security risk escalations (100% parity with sophon-mcp v1.4.0 diff_ooxml_revisions).</p>
+          <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Diff two versions of a .docx, .xlsx, or .pptx locally in browser RAM to catch silent Excel formula-to-hardcoded overrides, introduced #REF! errors, redlined clauses, slide edits, and security risk escalations (100% parity with sophon-mcp v1.7.0 diff_ooxml_revisions).</p>
         </div>
         <button id="copyDiffBtn" type="button" class="hidden">Copy Diff JSON</button>
       </div>
@@ -688,24 +730,28 @@
 
     <section class="card">
       <h3>Automate the Exact Same Audit in CI, Pre-Commit, or AI Agents (MIT)</h3>
-      <p style="margin:0 0 8px;color:var(--muted);font-size:14px;">This browser engine shares 100% static detection parity with Sophon-LLC/sophon-mcp v1.4.0 (Node.js MCP tool audit_ooxml_locally, OASIS SARIF 2.1.0 CLI, pure Python 3.10+ stdlib CLI, and the ooxml-leak-audit Agent Skill).</p>
+      <p style="margin:0 0 8px;color:var(--muted);font-size:14px;">This browser engine shares 100% static detection parity with Sophon-LLC/sophon-mcp v1.7.0 (Node.js MCP tool audit_ooxml_locally, OASIS SARIF 2.1.0 CLI, pure Python 3.10+ stdlib CLI, and the ooxml-leak-audit Agent Skill).</p>
       <pre class="snippet"><code># Zero-install security audit CLI with OASIS SARIF 2.1.0 output
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.4.0 sophon-ooxml-audit \
+npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.7.0 sophon-ooxml-audit \
   ./board-deck.pptx ./model.xlsx --fail-on high --sarif ooxml-audit.sarif
 
-# Zero-install Quality &amp; Excel Formula-Graph Gate (SARIF 2.1.0)
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.4.0 sophon-ooxml-verify \
+# Zero-install Quality &amp; Excel Formula-Graph Gate (14 SARIF 2.1.0 rules)
+npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.7.0 sophon-ooxml-verify \
   ./model.xlsx --fail-on error --sarif ooxml-verify.sarif
 
+# Zero-install Deterministic Lineage &amp; Impact Tracer (Excel / Word / PowerPoint)
+npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.7.0 sophon-ooxml-trace \
+  ./model.xlsx --target "Summary!C4" --direction both --max-depth 3
+
 # Zero-install Progressive OOXML Context CLI (L0 Manifest -> L1 Schema -> L2 Anchor Slice)
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.4.0 sophon-ooxml-context \
+npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.7.0 sophon-ooxml-context \
   ./model.xlsx --level L1 --max-tokens 1200
 
 # Zero-install L3 Structural &amp; Semantic Revision Diff CLI
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.4.0 sophon-ooxml-diff \
+npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.7.0 sophon-ooxml-diff \
   ./model-v1.xlsx ./model-v2.xlsx --max-tokens 2000
 
-# Install all 9 MIT Agent Skills (Claude Code / Codex / Cursor / Antigravity)
+# Install all 10 MIT Agent Skills (Claude Code / Codex / Cursor / Antigravity)
 claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
     </section>
 
@@ -734,7 +780,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         <a href="https://cueoffice.ai/ar/tools/ooxml-security-checker" hreflang="ar">العربية</a>
       </nav>
       <p>
-        MIT Engine <code>ooxml-security-engine.js</code> v1.4.0 ·
+        MIT Engine <code>ooxml-security-engine.js</code> v1.5.0 ·
         <a href="https://github.com/Sophon-LLC/sophon-mcp" rel="noopener">Sophon-LLC/sophon-mcp</a> ·
         <a href="https://github.com/Sophon-LLC/agent-plugins" rel="noopener">Sophon-LLC/agent-plugins</a> ·
         <a href="https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark" rel="noopener">Sophon-LLC/office-pdf-local-fidelity-benchmark</a>.
@@ -787,7 +833,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
   "clipboardUnavailable": "Clipboard Unavailable",
   "ctx": {
     "heading": "Progressive AI Context Inspector (L0 / L1 / L2)",
-    "lead": "Inspect token-budgeted Manifest, Structural Outline / Sheet Schema, and Targeted Anchor Slices locally (100% parity with sophon-mcp v1.4.0 inspect_ooxml_context).",
+    "lead": "Inspect token-budgeted Manifest, Structural Outline / Sheet Schema, and Targeted Anchor Slices locally (100% parity with sophon-mcp v1.7.0 inspect_ooxml_context).",
     "btnL0": "L0 Manifest",
     "btnL1": "L1 Outline & Schema",
     "btnL2": "L2 Anchor Slice",
@@ -805,8 +851,8 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
     "statEtag": "SHA-256"
   },
   "quality": {
-    "heading": "Deterministic Quality & Excel Formula-Graph Gate (v1.4.0)",
-    "lead": "Static pre-delivery verification for Excel formula errors, circular cycles, missing cached values, dangling sheet refs, R1C1 hardcoded plugs, unresolved placeholders, broken Word bookmarks, and slide density (100% parity with sophon-mcp v1.4.0 verify_ooxml_quality).",
+    "heading": "Deterministic Quality & Excel Formula-Graph Gate (v1.5.0)",
+    "lead": "Static pre-delivery verification for Excel formula errors, circular cycles, missing cached values, dangling sheet refs, R1C1 hardcoded plugs, unresolved placeholders, broken Word bookmarks, and slide density (100% parity with sophon-mcp v1.7.0 verify_ooxml_quality).",
     "includeHidden": "Include hidden sheets / slides / deleted",
     "copyBtn": "Copy Quality JSON",
     "copiedBtn": "Copied Quality JSON!",
@@ -818,9 +864,25 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
     "passTitle": "Quality Gate Passed",
     "passDetail": "0 quality or formula-graph issues detected in visible content."
   },
+  "trace": {
+    "heading": "Deterministic Lineage & Impact Tracer (v1.5.0)",
+    "lead": "Trace Excel formula precedents/dependents, defined-name graphs & top drivers, Word legal defined terms & REF/bookmark cross-references, and PowerPoint slide links, WCAG alt-text & brand fonts offline (100% parity with sophon-mcp v1.7.0 trace_ooxml_lineage).",
+    "targetPlaceholder": "Target (e.g. Summary!C4, name:GrossMargin, term:Company, slide:1)",
+    "runBtn": "Trace Target",
+    "overviewBtn": "Overview",
+    "dirLabel": "Direction:",
+    "dirBoth": "Both",
+    "dirUp": "Precedents",
+    "dirDown": "Dependents",
+    "depthLabel": "Depth:",
+    "includeHidden": "Include hidden",
+    "copyBtn": "Copy Lineage JSON",
+    "copiedBtn": "Copied Lineage JSON!",
+    "chipsLabel": "Quick trace targets:"
+  },
   "diff": {
     "heading": "Compare Two Revisions · L3 Structural & Semantic Diff (Zero Upload)",
-    "lead": "Diff two versions of a .docx, .xlsx, or .pptx locally in browser RAM to catch silent Excel formula-to-hardcoded overrides, introduced #REF! errors, redlined clauses, slide edits, and security risk escalations (100% parity with sophon-mcp v1.4.0 diff_ooxml_revisions).",
+    "lead": "Diff two versions of a .docx, .xlsx, or .pptx locally in browser RAM to catch silent Excel formula-to-hardcoded overrides, introduced #REF! errors, redlined clauses, slide edits, and security risk escalations (100% parity with sophon-mcp v1.7.0 diff_ooxml_revisions).",
     "pickBefore": "Choose Baseline (v1)",
     "pickAfter": "Choose Revised (v2)",
     "noneSelected": "No file selected",
@@ -838,6 +900,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
       const inspectOoxmlBytes = window.CueOoxmlSecurityEngine.inspectOoxmlBytes;
       const extractOoxmlContextBytes = window.CueOoxmlSecurityEngine.extractOoxmlContextBytes;
       const verifyOoxmlQualityBytes = window.CueOoxmlSecurityEngine.verifyOoxmlQualityBytes;
+      const traceOoxmlLineageBytes = window.CueOoxmlSecurityEngine.traceOoxmlLineageBytes;
       const diffOoxmlBytes = window.CueOoxmlSecurityEngine.diffOoxmlBytes;
       const enc = new TextEncoder();
 
@@ -976,7 +1039,8 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
               name: "xl/workbook.xml",
               data:
                 '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-                '<sheets><sheet name="Summary" sheetId="1" r:id="rId1"/><sheet name="ExecutiveComp" sheetId="2" state="veryHidden" r:id="rId2"/></sheets></workbook>',
+                '<sheets><sheet name="Summary" sheetId="1" r:id="rId1"/><sheet name="ExecutiveComp" sheetId="2" state="veryHidden" r:id="rId2"/></sheets>' +
+                '<definedNames><definedName name="GrossMargin">Summary!$C$4</definedName><definedName name="BrokenRef">#REF!</definedName></definedNames></workbook>',
             },
             {
               name: "xl/_rels/workbook.xml.rels",
@@ -1156,6 +1220,9 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
       let lastBytes = null;
       let lastFileName = "document.docx";
       let lastQuality = null;
+      let lastTrace = null;
+      let traceTarget = "";
+      let traceQuickTargets = [];
       let lastContext = null;
       let ctxLevel = "L0";
       let ctxAnchor = "";
@@ -1188,7 +1255,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
           lines.push("  - **[" + String(it.severity).toUpperCase() + " · " + it.category + "]** " + it.title + " — " + it.detail);
         }
         lines.push("");
-        lines.push("_Verified locally in browser RAM (zero upload, CSP `connect-src 'none'`) with [Cue Office OOXML Security Checker](" + UI.canonical + ") (parity with `Sophon-LLC/sophon-mcp` v1.4.0)._");
+        lines.push("_Verified locally in browser RAM (zero upload, CSP `connect-src 'none'`) with [Cue Office OOXML Security Checker](" + UI.canonical + ") (parity with `Sophon-LLC/sophon-mcp` v1.5.0)._");
         return lines.join("\n");
       }
 
@@ -1368,7 +1435,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         }
 
         const safeCliFile = String(lastFileName || "document.docx").replace(/["\\\r\n]/g, "_");
-        let cliCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.4.0 sophon-ooxml-context "' + safeCliFile + '" --level ' + ctxLevel;
+        let cliCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.7.0 sophon-ooxml-context "' + safeCliFile + '" --level ' + ctxLevel;
         if (ctxLevel === "L2" && ctxAnchor) {
           cliCmd += ' --anchor "' + String(ctxAnchor).replace(/["\\\r\n]/g, "") + '"';
         }
@@ -1456,9 +1523,118 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         }
 
         const safeCliFile = String(lastFileName || "document.docx").replace(/["\\\r\n]/g, "_");
-        let vCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.4.0 sophon-ooxml-verify "' + safeCliFile + '" --fail-on error';
+        let vCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.7.0 sophon-ooxml-verify "' + safeCliFile + '" --fail-on error';
         if (includeHidden) vCmd += " --include-hidden";
         document.getElementById("qualityCliPreview").textContent = vCmd;
+      }
+
+      function collectTraceQuickTargets(summaryRes) {
+        const out = [];
+        const seen = new Set();
+        const pushT = function (val) {
+          if (!val || seen.has(val) || out.length >= 10) return;
+          seen.add(val);
+          out.push(val);
+        };
+        if (!summaryRes || !summaryRes.valid_ooxml_package || !summaryRes.lineage) return out;
+        const lin = summaryRes.lineage;
+        if (summaryRes.format === "xlsx") {
+          const drivers = lin.top_drivers || [];
+          const outputs = lin.top_outputs || [];
+          const dns = lin.defined_names || [];
+          for (let i = 0; i < Math.min(3, drivers.length); i += 1) pushT(drivers[i].node);
+          for (let i = 0; i < Math.min(3, outputs.length); i += 1) pushT(outputs[i].node);
+          for (let i = 0; i < Math.min(3, dns.length); i += 1) pushT("name:" + dns[i].name);
+        } else if (summaryRes.format === "docx") {
+          const terms = lin.defined_terms || [];
+          const bms = lin.bookmarks || [];
+          for (let i = 0; i < Math.min(5, terms.length); i += 1) pushT("term:" + terms[i].term);
+          for (let i = 0; i < Math.min(4, bms.length); i += 1) pushT("bookmark:" + bms[i]);
+        } else if (summaryRes.format === "pptx") {
+          const slides = lin.slides || [];
+          for (let i = 0; i < Math.min(6, slides.length); i += 1) pushT(slides[i].anchor);
+        }
+        return out;
+      }
+
+      function renderTraceNodeChips() {
+        const row = document.getElementById("traceNodeChips");
+        row.textContent = "";
+        if (!traceQuickTargets.length) return;
+        const lbl = document.createElement("span");
+        lbl.className = "ctx-anchor-label";
+        lbl.textContent = UI.trace.chipsLabel;
+        row.appendChild(lbl);
+        for (let i = 0; i < traceQuickTargets.length; i += 1) {
+          const tgt = traceQuickTargets[i];
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "ctx-chip" + (traceTarget === tgt ? " active" : "");
+          btn.setAttribute("data-trace-node", tgt);
+          btn.textContent = tgt;
+          btn.addEventListener("click", function () {
+            traceTarget = tgt;
+            const inp = document.getElementById("traceTargetInput");
+            if (inp) inp.value = tgt;
+            refreshTraceView();
+          });
+          row.appendChild(btn);
+        }
+      }
+
+      async function refreshTraceView() {
+        if (!lastBytes) return;
+        const dirEl = document.getElementById("traceDirectionSelect");
+        const depthEl = document.getElementById("traceDepthSelect");
+        const hiddenEl = document.getElementById("traceIncludeHidden");
+        const direction = dirEl ? String(dirEl.value || "both") : "both";
+        const maxDepth = depthEl ? Number(depthEl.value) : 3;
+        const includeHidden = Boolean(hiddenEl && hiddenEl.checked);
+
+        const tr = await traceOoxmlLineageBytes(lastBytes, {
+          fileName: lastFileName,
+          target: traceTarget || undefined,
+          direction: direction,
+          max_depth: maxDepth,
+          include_hidden: includeHidden,
+          max_tokens: 2000,
+        });
+        lastTrace = tr;
+        if (!traceTarget && tr && tr.valid_ooxml_package && !tr.error) {
+          traceQuickTargets = collectTraceQuickTargets(tr);
+        }
+        renderTraceNodeChips();
+
+        const statsBar = document.getElementById("traceStatsBar");
+        statsBar.textContent = "";
+        const addT = function (text, cls) {
+          const el = document.createElement("span");
+          el.className = "ctx-stat-pill" + (cls ? " " + cls : "");
+          el.textContent = text;
+          statsBar.appendChild(el);
+        };
+        addT("Mode: " + String(tr.mode || "summary").toUpperCase(), tr.error ? "danger" : "saved");
+        if (tr.target) addT("Target: " + String(tr.target), "");
+        if (tr.summary) {
+          const keys = Object.keys(tr.summary);
+          for (let i = 0; i < Math.min(6, keys.length); i += 1) {
+            const k = keys[i];
+            const val = tr.summary[k];
+            const isAlert = (k.includes("broken") || k.includes("cycle") || k.includes("duplicate") || k.includes("missing")) && Boolean(val);
+            addT(k + ": " + String(val), isAlert ? "danger" : "");
+          }
+        }
+        if (tr.budget) {
+          addT("Tokens: " + String(tr.budget.returned_est_tokens || 0) + " / " + String(tr.budget.max_tokens || 2000), "");
+        }
+
+        const safeCliFile = String(lastFileName || "document.docx").replace(/["\\\r\n]/g, "_");
+        let tCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.7.0 sophon-ooxml-trace "' + safeCliFile + '"';
+        if (traceTarget) tCmd += ' --target "' + String(traceTarget).replace(/["\\\r\n]/g, "") + '"';
+        tCmd += " --direction " + direction + " --max-depth " + maxDepth;
+        if (includeHidden) tCmd += " --include-hidden";
+        document.getElementById("traceCliPreview").textContent = tCmd;
+        document.getElementById("traceOutput").textContent = JSON.stringify(tr, null, 2);
       }
 
       async function refreshDiffView() {
@@ -1578,7 +1754,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
 
         const safeBefore = String(diffBeforeName || "v1.xlsx").replace(/["\\\r\n]/g, "_");
         const safeAfter = String(diffAfterName || "v2.xlsx").replace(/["\\\r\n]/g, "_");
-        let dCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.4.0 sophon-ooxml-diff "' + safeBefore + '" "' + safeAfter + '" --max-tokens ' + maxTokens;
+        let dCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.7.0 sophon-ooxml-diff "' + safeBefore + '" "' + safeAfter + '" --max-tokens ' + maxTokens;
         if (includeHidden) dCmd += " --include-hidden";
         document.getElementById("diffCliPreview").textContent = dCmd;
         document.getElementById("diffOutput").textContent = JSON.stringify(diff, null, 2);
@@ -1589,9 +1765,14 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         lastFileName = fileName;
         ctxLevel = "L0";
         ctxAnchor = "";
+        traceTarget = "";
+        traceQuickTargets = [];
+        const traceInp = document.getElementById("traceTargetInput");
+        if (traceInp) traceInp.value = "";
         const report = await inspectOoxmlBytes(bytes, { fileName: fileName, canary: canary });
         renderReport(report);
         await refreshQualityView();
+        await refreshTraceView();
 
         const stripEl = document.getElementById("ctxStripUnicode");
         const hiddenEl = document.getElementById("ctxIncludeHidden");
@@ -1646,6 +1827,40 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
       });
       document.getElementById("ctxStripUnicode").addEventListener("change", function () { refreshContextView(); });
       document.getElementById("qualityIncludeHidden").addEventListener("change", function () { refreshQualityView(); });
+      document.getElementById("traceRunBtn").addEventListener("click", function () {
+        const inp = document.getElementById("traceTargetInput");
+        traceTarget = inp ? inp.value.trim() : "";
+        refreshTraceView();
+      });
+      document.getElementById("traceResetBtn").addEventListener("click", function () {
+        traceTarget = "";
+        const inp = document.getElementById("traceTargetInput");
+        if (inp) inp.value = "";
+        refreshTraceView();
+      });
+      document.getElementById("traceTargetInput").addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          traceTarget = ev.target.value.trim();
+          refreshTraceView();
+        }
+      });
+      document.getElementById("traceDirectionSelect").addEventListener("change", function () { refreshTraceView(); });
+      document.getElementById("traceDepthSelect").addEventListener("change", function () { refreshTraceView(); });
+      document.getElementById("traceIncludeHidden").addEventListener("change", function () { refreshTraceView(); });
+      document.getElementById("copyTraceBtn").addEventListener("click", async function () {
+        if (!lastTrace) return;
+        const btn = document.getElementById("copyTraceBtn");
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(JSON.stringify(lastTrace, null, 2));
+          }
+          btn.textContent = UI.trace.copiedBtn;
+          setTimeout(function () { btn.textContent = UI.trace.copyBtn; }, 1800);
+        } catch (_err) {
+          btn.textContent = UI.clipboardUnavailable;
+        }
+      });
       document.getElementById("copyQualityBtn").addEventListener("click", async function () {
         if (!lastQuality) return;
         const btn = document.getElementById("copyQualityBtn");
