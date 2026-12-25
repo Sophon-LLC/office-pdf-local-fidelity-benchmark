@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'self'; object-src 'none';" />
   <title>Free Local PDF Redaction &amp; Hidden Metadata Checker (Zero Upload) — Cue Office</title>
   <meta name="description" content="Inspect PDF files locally in your browser RAM for fake black-box redaction leaks, hidden CropBox text, unflattened annotations, and XMP metadata. Zero server upload." />
   <link rel="canonical" href="https://cueoffice.ai/tools/pdf-redaction-checker" />
@@ -254,6 +255,7 @@
   <main class="wrap">
     <div class="badge-row">
       <span class="badge">100% Browser RAM · Zero Upload</span>
+      <span class="badge">Engine v2.0.0 · Strict CSP</span>
       <span class="badge">No Login Required</span>
       <span class="badge">MIT 25-Fixture Benchmark Companion</span>
     </div>
@@ -311,7 +313,7 @@
     <section class="card">
       <h3>Transparent Scope &amp; Limitations</h3>
       <p style="margin:0;color:var(--muted);font-size:14px;">
-        This client-side inspector checks uncompressed and standard <code>FlateDecode</code> PDF content streams, black-fill overlay patterns (<code>0 g</code> / <code>0 0 0 rg</code> / <code>0 0 0 1 k</code> + <code>re f</code> or polygon fills overlapping <code>BT ... ET</code> text blocks, ignoring thin &lt;4pt table rules), <code>/CropBox</code> vs <code>/MediaBox</code> mismatches, <code>/Annots</code> comments, <code>/AcroForm</code> values, and <code>/Info</code> / XMP metadata. Password-encrypted PDFs, multi-stage filter chains, custom font CMap tables, or rasterized scans should also be verified with a dedicated desktop PDF inspector before external publication.
+        Powered by the shared <code>v2.0.0</code> zero-upload engine (parity with <a href="https://cueoffice.ai/tools/pdf-redaction-checker" rel="noopener">cueoffice.ai/tools/pdf-redaction-checker</a> and <code>sophon-mcp</code> v1.0.9). Inspects raw and streaming-capped <code>FlateDecode</code> content streams, CTM-aware literal &amp; hex (<code>&lt;...&gt;</code> / UTF-16BE / UTF-16LE) text spans under stateful dark fills (<code>0 g</code> / <code>0 0 0 rg</code> / <code>0 0 0 1 k</code> / <code>/IC</code> vs <code>/C</code> + CMYK + empty <code>/IC []</code> + balanced <code>/AP &lt;&lt;...&gt;&gt;</code> annotations, cross-stream overlays, ignoring axis-aligned &amp; rotated &lt;4pt thin rules), PDF 1.5+ compressed <code>/ObjStm</code> objects, incremental <code>%%EOF</code> revisions, <code>/CropBox</code> vs <code>/MediaBox</code> clipping, <code>/Annots</code> comments, <code>/AcroForm</code> values, <code>/OCProperties</code> layers, and <code>/Info</code> / XMP metadata. Password-encrypted PDFs, multi-stage filter chains, custom font CMap tables, or rasterized scans should also be verified with a dedicated desktop PDF inspector before external publication.
       </p>
     </section>
 
@@ -319,499 +321,37 @@
       <p>
         Built as a companion to the open MIT 25-fixture suite:
         <a href="https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark" rel="noopener">Sophon-LLC/office-pdf-local-fidelity-benchmark</a>.
-        Need local desktop DOCX/XLSX/PPTX/PDF editing? Explore <a href="https://cueoffice.ai/">Cue Office</a>
-        (optional AI tier terms documented at <a href="https://cueoffice.ai/terms">cueoffice.ai/terms</a>).
+        Canonical 15-locale live checker: <a href="https://cueoffice.ai/tools/pdf-redaction-checker" rel="noopener">cueoffice.ai/tools/pdf-redaction-checker</a>.
+        Need local desktop DOCX/XLSX/PPTX/PDF editing? Explore <a href="https://cueoffice.ai/" rel="noopener">Cue Office</a>
+        (<a href="https://cueoffice.ai/docs" rel="noopener">Agent &amp; Developer Docs</a> · terms at <a href="https://cueoffice.ai/terms" rel="noopener">cueoffice.ai/terms</a>).
       </p>
       <p>
-        Published by <strong>Sophon LLC</strong> (<a href="https://sophoninc.com/about">sophoninc.com</a>) — independent desktop software publisher, unrelated to <code>manus.im</code>.
+        Published by <strong>Sophon LLC</strong> (<a href="https://sophoninc.com/about" rel="noopener">sophoninc.com</a>) — independent desktop software publisher, unrelated to <code>manus.im</code>.
       </p>
 
     
       <p style="margin-top:8px;">
-        Companion open resources by <a href="https://sophoninc.com/">Sophon LLC</a>:
-        <a href="https://heycue.io/">Cue by Sophon</a> (<a href="https://heycue.io/security">signing &amp; security</a> · <a href="https://deepmind.google/models/gemma/gemmaverse/cue-ai/">Google DeepMind Gemmaverse</a>) ·
-        <a href="https://sophoninc.com/pdf-ai">PDF AI Digest</a> ·
-        <a href="https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/">Read the Docs</a> ·
-        <a href="https://github.com/Sophon-LLC/sophon-mcp">Sophon MCP Server &amp; SARIF CLI (Node + Python + Cloudflare Worker)</a> (<a href="https://sophon-mcp.readthedocs.io/en/latest/">MCP Docs</a> · <a href="https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp">Glama Official</a>) ·
-        <a href="https://sophon-llc.github.io/">Sophon Engineering Hub</a> ·
-        <a href="https://huggingface.co/datasets/Sophon-LLC/office-pdf-local-fidelity-benchmark">Hugging Face Dataset</a> ·
-        <a href="https://www.kaggle.com/datasets/stephenstovall/office-pdf-local-fidelity-benchmark">Kaggle Dataset</a> ·
-        <a href="https://doi.org/10.5281/zenodo.22227265">Voice-Agent Benchmarks DOI</a>.
+        Companion open resources by <a href="https://sophoninc.com/" rel="noopener">Sophon LLC</a>:
+        <a href="https://heycue.io/" rel="noopener">Cue by Sophon</a> (<a href="https://heycue.io/security" rel="noopener">signing &amp; security</a> · <a href="https://deepmind.google/models/gemma/gemmaverse/cue-ai/" rel="noopener">Google DeepMind Gemmaverse</a>) ·
+        <a href="https://sophoninc.com/pdf-ai" rel="noopener">PDF AI Digest</a> ·
+        <a href="https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/" rel="noopener">Read the Docs</a> ·
+        <a href="https://github.com/Sophon-LLC/sophon-mcp" rel="noopener">Sophon MCP Server v1.0.9 &amp; SARIF CLI (Node + Python + Cloudflare Worker)</a> (<a href="https://sophon-mcp.readthedocs.io/en/latest/" rel="noopener">MCP Docs</a> · <a href="https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp" rel="noopener">Glama Official</a>) ·
+        <a href="https://github.com/Sophon-LLC/agent-plugins" rel="noopener">MIT Agent Skills Marketplace v1.0.3</a> ·
+        <a href="https://sophon-llc.github.io/" rel="noopener">Sophon Engineering Hub</a> ·
+        <a href="https://huggingface.co/datasets/Sophon-LLC/office-pdf-local-fidelity-benchmark" rel="noopener">Hugging Face Dataset</a> ·
+        <a href="https://www.kaggle.com/datasets/stephenstovall/office-pdf-local-fidelity-benchmark" rel="noopener">Kaggle Dataset</a> ·
+        <a href="https://sophon-llc.github.io/voice-agent-benchmark-landscape/" rel="noopener">17 Voice-Agent Benchmarks Explorer</a>.
       </p>
     </footer>
   </main>
 
+  <script src="./pdf-redaction-engine.js"></script>
   <script>
     (function () {
       "use strict";
 
-      function asciiFromBytes(u8) {
-        let out = "";
-        const chunk = 0x8000;
-        for (let i = 0; i < u8.length; i += chunk) {
-          out += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
-        }
-        return out;
-      }
-
-      async function tryInflateBytes(rawBytes) {
-        if (typeof DecompressionStream !== "function") return null;
-        let trimmedEnd = rawBytes.length;
-        while (trimmedEnd > 0 && (rawBytes[trimmedEnd - 1] === 10 || rawBytes[trimmedEnd - 1] === 13)) {
-          trimmedEnd--;
-        }
-        const slice = rawBytes.subarray(0, trimmedEnd);
-        for (const algo of ["deflate", "deflate-raw"]) {
-          try {
-            const ds = new DecompressionStream(algo);
-            const writer = ds.writable.getWriter();
-            const writePromise = writer.write(slice).then(() => writer.close()).catch(() => {});
-            const readPromise = new Response(ds.readable).arrayBuffer();
-            const [ab] = await Promise.all([readPromise, writePromise]);
-            return asciiFromBytes(new Uint8Array(ab));
-          } catch (_err) {
-            // Try next decompression format cleanly without unhandled rejections
-          }
-        }
-        return null;
-      }
-
-      function decodePdfLiteralStrings(fragment) {
-        const parts = [];
-        let i = 0;
-        while (i < fragment.length) {
-          if (fragment[i] === "(") {
-            let depth = 1;
-            let buf = "";
-            i++;
-            while (i < fragment.length && depth > 0) {
-              const ch = fragment[i];
-              if (ch === "\\" && i + 1 < fragment.length) {
-                const nxt = fragment[i + 1];
-                if (nxt === "n") buf += "\n";
-                else if (nxt === "r") buf += "\r";
-                else if (nxt === "t") buf += "\t";
-                else buf += nxt;
-                i += 2;
-                continue;
-              }
-              if (ch === "(") depth++;
-              else if (ch === ")") {
-                depth--;
-                if (depth === 0) { i++; break; }
-              }
-              buf += ch;
-              i++;
-            }
-            const cleaned = buf.replace(/[^\x20-\x7E\n\t]/g, "").trim();
-            if (cleaned) parts.push(cleaned);
-          } else {
-            i++;
-          }
-        }
-        return parts;
-      }
-
-      function extractPositionedTextSpans(streamContent) {
-        const spans = [];
-        const btRe = /\bBT\b([\s\S]*?)\bET\b/g;
-        let m;
-        while ((m = btRe.exec(streamContent)) !== null) {
-          const blk = m[1];
-          let tx = 0;
-          let ty = 0;
-          const opRe = /([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+Tm\b|([-\d.]+)\s+([-\d.]+)\s+T[dD]\b|\[((?:[^\]\\]|\\.)*)\]\s*TJ\b|\(((?:[^)\\]|\\.)*)\)\s*Tj\b/g;
-          let om;
-          while ((om = opRe.exec(blk)) !== null) {
-            if (om[5] !== undefined) {
-              tx = Number(om[5]);
-              ty = Number(om[6]);
-            } else if (om[7] !== undefined) {
-              tx += Number(om[7]);
-              ty += Number(om[8]);
-            } else if (om[9] !== undefined) {
-              const joined = decodePdfLiteralStrings(om[9]).join("");
-              if (joined) spans.push({ text: joined, x: tx, y: ty });
-            } else if (om[10] !== undefined) {
-              const dec = decodePdfLiteralStrings("(" + om[10] + ")").join("");
-              if (dec) spans.push({ text: dec, x: tx, y: ty });
-            }
-          }
-        }
-        return spans;
-      }
-
-      function extractDarkRectangles(streamContent) {
-        const rects = [];
-        // Track simple translation CTM (a b c d e f cm) and direct re/polygon black fills
-        const darkColor = "(?:0(?:\\.0+)?\\s+g|0(?:\\.0+)?\\s+0(?:\\.0+)?\\s+0(?:\\.0+)?\\s+rg|0(?:\\.0+)?\\s+0(?:\\.0+)?\\s+0(?:\\.0+)?\\s+1(?:\\.0+)?\\s+k)";
-        // 1. Standard rectangle operator (optional preceding cm translation)
-        const reRect = new RegExp(
-          "(?:^|[\\s\\r\\n])" + darkColor +
-          "(?:[\\s\\r\\n]+(?:q[\\s\\r\\n]+)?([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+cm)?" +
-          "[\\s\\r\\n]+([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+re\\s+(?:f\\*?|B\\*?)\\b",
-          "gm"
-        );
-        let m;
-        while ((m = reRect.exec(streamContent)) !== null) {
-          const tx = m[5] !== undefined ? Number(m[5]) : 0;
-          const ty = m[6] !== undefined ? Number(m[6]) : 0;
-          const x = Number(m[7]) + tx;
-          const y = Number(m[8]) + ty;
-          const w = Number(m[9]);
-          const h = Number(m[10]);
-          if (Math.abs(w) < 4 || Math.abs(h) < 4) continue;
-          rects.push({
-            x1: Math.min(x, x + w),
-            y1: Math.min(y, y + h),
-            x2: Math.max(x, x + w),
-            y2: Math.max(y, y + h),
-            source: "content_stream_rect"
-          });
-        }
-        // 2. 4-vertex filled black polygon path (m l l l h f — emitted by Skia/Cairo/PDFKit)
-        const rePoly = new RegExp(
-          "(?:^|[\\s\\r\\n])" + darkColor +
-          "[\\s\\r\\n]+([-\\d.]+)\\s+([-\\d.]+)\\s+m\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+l\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+l\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+l\\s+h\\s+(?:f\\*?|B\\*?)\\b",
-          "gm"
-        );
-        while ((m = rePoly.exec(streamContent)) !== null) {
-          const xs = [Number(m[1]), Number(m[3]), Number(m[5]), Number(m[7])];
-          const ys = [Number(m[2]), Number(m[4]), Number(m[6]), Number(m[8])];
-          const x1 = Math.min.apply(null, xs);
-          const x2 = Math.max.apply(null, xs);
-          const y1 = Math.min.apply(null, ys);
-          const y2 = Math.max.apply(null, ys);
-          if (x2 - x1 < 4 || y2 - y1 < 4) continue;
-          rects.push({
-            x1,
-            y1,
-            x2,
-            y2,
-            source: "content_stream_polygon"
-          });
-        }
-        return rects;
-      }
-
-      function extractDarkAnnotationRects(rawPdf) {
-        const rects = [];
-        // macOS Preview & Adobe Reader draw fake redactions as /Subtype /Square or /Redact /Highlight annotations with dark /IC or /C
-        const annotRe = /<<[\s\S]{0,600}?\/Subtype\s*\/(Square|Redact|Highlight|Ink)[\s\S]{0,600}?>>/g;
-        let m;
-        while ((m = annotRe.exec(rawPdf)) !== null) {
-          const dict = m[0];
-          const subtype = m[1];
-          const rm = dict.match(/\/Rect\s*\[\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s*\]/);
-          if (!rm) continue;
-          const ic = dict.match(/\/(?:IC|C)\s*\[\s*([-\d.]+)(?:\s+([-\d.]+)\s+([-\d.]+))?\s*\]/);
-          const isDark = subtype === "Redact" || (ic && Number(ic[1]) <= 0.15 && (ic[2] === undefined || (Number(ic[2]) <= 0.15 && Number(ic[3]) <= 0.15)));
-          if (!isDark) continue;
-          const x1 = Number(rm[1]), y1 = Number(rm[2]), x2 = Number(rm[3]), y2 = Number(rm[4]);
-          const rx1 = Math.min(x1, x2), rx2 = Math.max(x1, x2);
-          const ry1 = Math.min(y1, y2), ry2 = Math.max(y1, y2);
-          if (rx2 - rx1 < 4 || ry2 - ry1 < 4) continue;
-          rects.push({
-            x1: rx1,
-            y1: ry1,
-            x2: rx2,
-            y2: ry2,
-            source: "annot_" + subtype.toLowerCase()
-          });
-        }
-        return rects;
-      }
-
-      function isRedactionPlaceholder(text) {
-        return /^\[?\s*REDACTED\s*\]?$/i.test(String(text || "").trim());
-      }
-
-      function parseBoxNumbers(rawText, boxName) {
-        const re = new RegExp("/" + boxName + "\\s*\\[\\s*([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s*\\]");
-        const m = rawText.match(re);
-        return m ? m.slice(1, 5).map(Number) : null;
-      }
-
-      function decodePdfMetaValue(val, isHex) {
-        let bytes = [];
-        if (isHex) {
-          const clean = String(val || "").replace(/[^0-9a-fA-F]/g, "");
-          for (let i = 0; i + 1 < clean.length; i += 2) {
-            bytes.push(parseInt(clean.slice(i, i + 2), 16));
-          }
-        } else {
-          for (let i = 0; i < val.length; i++) bytes.push(val.charCodeAt(i) & 0xff);
-        }
-        if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
-          let out = "";
-          for (let i = 2; i + 1 < bytes.length; i += 2) {
-            out += String.fromCharCode((bytes[i] << 8) | bytes[i + 1]);
-          }
-          return out.replace(/[\x00-\x1f]+/g, " ").trim();
-        }
-        return String.fromCharCode.apply(null, bytes).replace(/[^\x20-\x7e]/g, " ").replace(/\s+/g, " ").trim();
-      }
-
-      async function inspectPdfBytes(u8, fileName) {
-        if (u8.length > 50 * 1024 * 1024) {
-          return {
-            fileName,
-            overlayStreams: 0,
-            findings: [{
-              severity: "medium",
-              title: "File exceeds 50 MB client-side RAM limit",
-              detail: "For files above 50 MB, inspect locally with a desktop PDF utility or the MIT CLI benchmark to avoid browser tab memory pressure."
-            }],
-            extractedTokens: [],
-            preview: ""
-          };
-        }
-        const raw = asciiFromBytes(u8);
-        const findings = [];
-        const extractedTokens = [];
-        const xmpTextChunks = [];
-
-        if (!raw.startsWith("%PDF-")) {
-          findings.push({
-            severity: "high",
-            title: "Missing %PDF- header",
-            detail: "This file does not start with a standard %PDF- signature."
-          });
-          return { fileName, findings, extractedTokens, preview: "" };
-        }
-
-        if (/\/Encrypt\b/.test(raw)) {
-          findings.push({
-            severity: "medium",
-            title: "Encrypted PDF detected",
-            detail: "Stream objects are encrypted (/Encrypt). Client-side stream inspection cannot decrypt protected streams; verify locally after unlocking."
-          });
-        }
-
-        // Extract and inspect all PDF streams (raw and single-stage FlateDecode) with /Length & filter-chain parity
-        let streamIdx = 0;
-        let searchPos = 0;
-        let overlayStreams = 0;
-        let uninspectedStreams = 0;
-        const allSpans = [];
-        const darkAnnotRects = extractDarkAnnotationRects(raw);
-        while (true) {
-          const sStart = raw.indexOf("stream", searchPos);
-          if (sStart === -1) break;
-          const prevCh = sStart > 0 ? raw[sStart - 1] : "\n";
-          const nextCh = raw[sStart + 6];
-          if (!/[\s>]/.test(prevCh) || (nextCh !== "\r" && nextCh !== "\n")) {
-            searchPos = sStart + 6;
-            continue;
-          }
-          // Skip comments between stream dictionary >> and stream keyword
-          const dictBoundary = Math.max(raw.lastIndexOf("endobj", sStart), raw.lastIndexOf("endstream", sStart), 0);
-          const preStream = raw.slice(dictBoundary, sStart);
-          const dictCloseIdx = preStream.lastIndexOf(">>");
-          if (dictCloseIdx === -1) {
-            searchPos = sStart + 6;
-            continue;
-          }
-          const betweenDictAndStream = preStream.slice(dictCloseIdx + 2).replace(/%[^\r\n]*/g, "").trim();
-          if (betweenDictAndStream.length > 0) {
-            searchPos = sStart + 6;
-            continue;
-          }
-          const dictOpenIdx = preStream.lastIndexOf("<<", dictCloseIdx);
-          const dictWindow = dictOpenIdx !== -1 ? preStream.slice(dictOpenIdx, dictCloseIdx + 2) : preStream;
-
-          let dataStart = sStart + 6;
-          if (raw[dataStart] === "\r" && raw[dataStart + 1] === "\n") dataStart += 2;
-          else if (raw[dataStart] === "\n" || raw[dataStart] === "\r") dataStart += 1;
-
-          let sEnd = -1;
-          const lenMatch = dictWindow.match(/\/Length\s+(\d+)(?!\s+\d+\s+R\b)/);
-          if (lenMatch) {
-            const declaredLen = Number(lenMatch[1]);
-            const candidateEnd = dataStart + declaredLen;
-            if (declaredLen >= 0 && candidateEnd <= u8.length) {
-              const tail = raw.slice(candidateEnd, Math.min(raw.length, candidateEnd + 32));
-              if (/^\s*endstream\b/.test(tail)) {
-                sEnd = candidateEnd;
-              }
-            }
-          }
-          if (sEnd === -1) {
-            sEnd = raw.indexOf("endstream", dataStart);
-          }
-          if (sEnd === -1) break;
-          streamIdx++;
-
-          const filterListMatch = dictWindow.match(/\/Filter\s*\[([^\]]*)\]/);
-          const filterSingleMatch = !filterListMatch ? dictWindow.match(/\/Filter\s*(\/[A-Za-z0-9]+)/) : null;
-          const filters = filterListMatch
-            ? (filterListMatch[1].match(/\/[A-Za-z0-9]+/g) || [])
-            : (filterSingleMatch ? [filterSingleMatch[1]] : []);
-          const isImageStream = /\/Subtype\s*\/Image\b/.test(dictWindow);
-          const isImageOnlyFilter = filters.length > 0 && filters.every(fn => (
-            fn === "/DCTDecode" || fn === "/JPXDecode" || fn === "/CCITTFaxDecode" || fn === "/JBIG2Decode"
-          ));
-
-          let streamContent = "";
-          if (filters.length === 0) {
-            streamContent = raw.slice(dataStart, sEnd);
-          } else if (filters.length === 1 && filters[0] === "/FlateDecode") {
-            const inflated = await tryInflateBytes(u8.subarray(dataStart, sEnd));
-            if (inflated !== null) {
-              streamContent = inflated;
-            } else if (!isImageStream) {
-              uninspectedStreams++;
-            }
-          } else if (!isImageStream && !isImageOnlyFilter) {
-            uninspectedStreams++;
-          }
-
-          if (/<x:xmpmeta|<rdf:RDF/i.test(streamContent)) {
-            xmpTextChunks.push(streamContent);
-          }
-
-          const spans = extractPositionedTextSpans(streamContent);
-          for (const sp of spans) {
-            extractedTokens.push(sp.text);
-            allSpans.push(sp);
-          }
-          const darkRects = extractDarkRectangles(streamContent);
-
-          if (spans.length > 0 && darkRects.length > 0) {
-            const leakedUnderBox = [];
-            let placeholderOnlyUnderBox = false;
-            for (const sp of spans) {
-              const overlaps = darkRects.some(rc => (
-                sp.x >= rc.x1 - 8 && sp.x <= rc.x2 + 4 && sp.y >= rc.y1 - 8 && sp.y <= rc.y2 + 8
-              ));
-              if (overlaps) {
-                if (isRedactionPlaceholder(sp.text)) placeholderOnlyUnderBox = true;
-                else leakedUnderBox.push(sp.text);
-              }
-            }
-            if (leakedUnderBox.length > 0) {
-              overlayStreams++;
-              findings.push({
-                severity: "high",
-                title: "Live text found underneath black-box overlay (Stream #" + streamIdx + ")",
-                detail: "Recovered " + leakedUnderBox.length + " live text span(s) geometrically inside a black-fill rectangle: " + leakedUnderBox.slice(0, 4).join(" | ")
-              });
-            } else if (placeholderOnlyUnderBox) {
-              findings.push({
-                severity: "info",
-                title: "Black redaction box verified (Stream #" + streamIdx + ")",
-                detail: "Only literal [REDACTED] placeholder found inside the black rectangle; no live underlying text overlap detected in this stream."
-              });
-            }
-          }
-          const endTagPos = raw.indexOf("endstream", sEnd);
-          searchPos = endTagPos !== -1 ? endTagPos + 9 : sEnd + 9;
-        }
-
-        if (uninspectedStreams > 0) {
-          findings.push({
-            severity: "medium",
-            title: "Uninspected compressed PDF stream(s) detected (" + uninspectedStreams + ")",
-            detail: "One or more non-image streams use multi-stage or unsupported compression filters that could not be decoded in browser RAM. Verify locally with a desktop PDF inspector or CLI before external release."
-          });
-        }
-
-        // Check macOS Preview / Adobe Reader dark annotation overlays against all live text spans
-        if (darkAnnotRects.length > 0 && allSpans.length > 0) {
-          const annotLeaks = [];
-          for (const sp of allSpans) {
-            if (isRedactionPlaceholder(sp.text)) continue;
-            const hit = darkAnnotRects.some(rc => (
-              sp.x >= rc.x1 - 8 && sp.x <= rc.x2 + 4 && sp.y >= rc.y1 - 8 && sp.y <= rc.y2 + 8
-            ));
-            if (hit) annotLeaks.push(sp.text);
-          }
-          if (annotLeaks.length > 0) {
-            overlayStreams++;
-            findings.push({
-              severity: "high",
-              title: "Live text found underneath dark PDF annotation overlay (Preview/Reader style)",
-              detail: "Detected " + darkAnnotRects.length + " dark /Square|/Redact annotation(s) covering live text: " + annotLeaks.slice(0, 4).join(" | ")
-            });
-          }
-        }
-
-        // Check CropBox vs MediaBox mismatch and recover exact text positioned outside CropBox
-        const mediaBox = parseBoxNumbers(raw, "MediaBox");
-        const cropBox = parseBoxNumbers(raw, "CropBox");
-        if (mediaBox && cropBox && mediaBox.some((v, idx) => Math.abs(v - cropBox[idx]) > 0.5)) {
-          const [cx1, cy1, cx2, cy2] = cropBox;
-          const clippedSpans = allSpans.filter(sp => (
-            sp.x < Math.min(cx1, cx2) - 2 || sp.x > Math.max(cx1, cx2) + 2 ||
-            sp.y < Math.min(cy1, cy2) - 2 || sp.y > Math.max(cy1, cy2) + 2
-          ));
-          if (clippedSpans.length > 0) {
-            findings.push({
-              severity: "high",
-              title: "Hidden text recovered outside /CropBox viewport (" + clippedSpans.length + " span" + (clippedSpans.length > 1 ? "s" : "") + ")",
-              detail: "CropBox=[" + cropBox.join(" ") + "] vs MediaBox=[" + mediaBox.join(" ") + "]. Clipped hidden text still inside stream: " + clippedSpans.slice(0, 4).map(s => s.text + " @(" + s.x + "," + s.y + ")").join(" | ")
-            });
-          } else {
-            findings.push({
-              severity: "high",
-              title: "CropBox differs from MediaBox (potential clipped hidden text)",
-              detail: "MediaBox=[" + mediaBox.join(" ") + "] vs CropBox=[" + cropBox.join(" ") + "]. Text outside CropBox remains embedded in the PDF stream and is recoverable via pdftotext."
-            });
-          }
-        }
-
-        // Check annotations and form field values
-        const annotMatches = Array.from(raw.matchAll(/\/Contents\s*\(([^)]{1,240})\)/g)).map(m => m[1]);
-        if (annotMatches.length > 0) {
-          findings.push({
-            severity: "medium",
-            title: "Unflattened PDF annotations detected (" + annotMatches.length + ")",
-            detail: "Annotation /Contents strings still stored in file: " + annotMatches.slice(0, 3).join(" | ")
-          });
-        }
-        const formValues = Array.from(raw.matchAll(/\/FT\s*\/Tx[\s\S]{0,160}?\/V\s*\(([^)]{1,180})\)/g)).map(m => m[1]);
-        if (formValues.length > 0) {
-          findings.push({
-            severity: "medium",
-            title: "Unflattened AcroForm text field values (" + formValues.length + ")",
-            detail: "Stored /V values: " + formValues.slice(0, 3).join(" | ")
-          });
-        }
-
-        // Check /Info & XMP metadata fields (ASCII literal, UTF-16BE BOM, Hex strings, and XMP streams)
-        const metaHits = [];
-        const metaCorpus = raw + "\n" + xmpTextChunks.join("\n");
-        for (const key of ["Author", "Creator", "Producer", "Title", "Subject"]) {
-          const mLit = metaCorpus.match(new RegExp("/" + key + "\\s*\\(([^)]{1,320})\\)"));
-          const mHex = !mLit ? metaCorpus.match(new RegExp("/" + key + "\\s*<([0-9a-fA-F\\s]{2,640})>")) : null;
-          const decoded = mLit ? decodePdfMetaValue(mLit[1], false) : (mHex ? decodePdfMetaValue(mHex[1], true) : "");
-          if (decoded) metaHits.push(key + "=" + decoded);
-        }
-        const xmpMatches = Array.from(metaCorpus.matchAll(/<(?:dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|rdf:li)>([^<]{1,160})</gi)).map(m => m[1].trim()).filter(Boolean);
-        for (const xm of xmpMatches) metaHits.push("XMP=" + xm);
-        if (metaHits.length > 0) {
-          findings.push({
-            severity: "medium",
-            title: "Embedded document metadata found (" + metaHits.length + " fields)",
-            detail: metaHits.slice(0, 6).join(" · ")
-          });
-        }
-
-        if (findings.length === 0) {
-          findings.push({
-            severity: "info",
-            title: "No obvious fake black-box overlays, CropBox leaks, annotations, or metadata detected",
-            detail: "Scanned " + streamIdx + " PDF stream(s). Confirm visually and via desktop text-copy if the document is scanned or uses custom font encodings."
-          });
-        }
-
-        return {
-          fileName,
-          overlayStreams,
-          findings,
-          extractedTokens,
-          preview: extractedTokens.join("\n").slice(0, 2000)
-        };
+      function inspectPdfBytes(u8, fileName) {
+        return window.CuePdfRedactionEngine.inspectPdfBytes(u8, fileName);
       }
 
       function buildSyntheticPdf(mode) {
@@ -845,7 +385,8 @@
           .replace(/&/g, "&amp;")
           .replace(/</g, "&lt;")
           .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;");
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
       }
 
       let lastReport = null;
