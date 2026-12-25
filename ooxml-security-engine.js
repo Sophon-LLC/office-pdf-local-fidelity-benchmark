@@ -1,33 +1,19 @@
 /**
- * Cue Office Local OOXML (.docx / .xlsx / .pptx) Security, Progressive Context, L3 Diff, Quality Gate & Lineage Engine (v1.5.0)
- * Pure client-side zero-upload static OOXML auditor, L0/L1/L2 Progressive Context extractor,
- * L3 Structural/Semantic Revision Diff engine, Deterministic OOXML Quality & Excel Formula-Graph
- * Verifier (14 SARIF 2.1.0 rules), and Deterministic OOXML Lineage & Impact Tracer (browser RAM & Node.js 20+).
+ * Cue Office Local OOXML (.docx / .xlsx / .pptx) & PDF Security, Layer-Aware PII/Secret Scanner, Progressive Context, L3 Diff, Quality Gate, Lineage & Cross-Doc Reconciler Engine (v1.7.0)
+ * Pure client-side zero-upload static OOXML/PDF auditor, Layer-Aware Zero-Echo PII & Secret Scanner
+ * (SOPHON-PII-001..008 across DOCX, XLSX, PPTX & PDF visible + hidden/residual layers), L0/L1/L2
+ * Progressive Context extractor, L3 Structural/Semantic Revision Diff engine, Deterministic OOXML
+ * Quality & Excel Formula-Graph Verifier (14 SARIF 2.1.0 rules), Deterministic OOXML Lineage &
+ * Impact Tracer, and Cross-Document OOXML Numeric & Chart Reconciler (browser RAM & Node.js 20+).
  *
- * Parity with Sophon-LLC/sophon-mcp v1.7.0 (src/ooxml-audit.mjs + src/ooxml-context.mjs + src/ooxml-diff.mjs + src/ooxml-verify.mjs + src/ooxml-trace.mjs + src/unicode-scan.mjs):
- *   - Pure Uint8Array/DataView ZIP & ZIP64 reader + streaming-capped DecompressionStream('deflate-raw')
- *   - UTF-8 and UTF-16LE/BE XML decoding, quote-aware XML 1.0 AttValue parsing in strict linear O(N) time
- *   - Detects VBA/XLM/ActiveX macros, Word split-run/CDATA DDE & external include fields,
- *     Excel DDE & WEBSERVICE/FILTERXML/RTD formulas, external relationship beacons & UNC/file/data URIs
- *     (with credential/query redaction in findings), XML DTD/XXE, Zip-Slip & case-insensitive duplicate ZIP
- *     shadowing (fail-closed in context/diff/verify/trace), unaccepted tracked deletions, vanished text,
- *     veryHidden/hidden sheets, hidden slides, speaker notes, comments, embedded objects, residual
- *     metadata/customXml, dangling internal rels, cached Excel formula errors, and embedded invisible
- *     Unicode Tag / Bidi Trojan Source prompt injections.
- *   - Progressive OOXML Context Protocol (L0/L1/L2), L3 Structural & Semantic OOXML Diff (formula-to-hardcoded
- *     overrides, error regressions, security_delta), Deterministic OOXML Quality & Excel Formula-Graph
- *     Verification (14 rules SOPHON-VERIFY-001..014: shared-formula expansion, O(N) Unicode formula lexer,
- *     3-color DFS circular cycle detection, missing <v> caches + fullCalcOnLoad, dangling/3D worksheet refs,
- *     R1C1 hardcoded plugs, broken <definedName>/external workbooks, DOCX placeholders/fenced bookmarks/REF &
- *     PAGEREF fields/duplicate legal defined terms, PPTX WCAG alt-text/<10pt micro-text/brand font sprawl/broken
- *     slide links), and Deterministic OOXML Lineage & Impact Tracing — zero uploads.
+ * Parity with Sophon-LLC/sophon-mcp v1.9.0 (src/ooxml-audit.mjs + src/ooxml-context.mjs + src/ooxml-diff.mjs + src/ooxml-verify.mjs + src/ooxml-trace.mjs + src/ooxml-reconcile.mjs + src/doc-pii.mjs + src/pdf-audit.mjs + src/unicode-scan.mjs).
  *
  * MIT License — Sophon LLC (https://cueoffice.ai/tools/ooxml-security-checker)
  */
 (function (root) {
   "use strict";
 
-  const ENGINE_VERSION = "1.6.0";
+  const ENGINE_VERSION = "1.7.0";
   const MAX_OOXML_BYTES = 10 * 1024 * 1024;
   const MAX_ZIP_ENTRIES = 2000;
   const MAX_ENTRY_UNCOMPRESSED = 4 * 1024 * 1024;
@@ -9188,17 +9174,1747 @@
     };
   }
 
+  // =========================================================================
+  // v1.7.0 Layer-Aware OOXML & PDF PII, Secret & Credential Scanner (Zero-Echo)
+  // Full 1:1 browser RAM parity with Sophon-LLC/sophon-mcp v1.9.0 src/doc-pii.mjs
+  // =========================================================================
+
+  const SARIF_PII_RULES = [
+    {
+      id: "SOPHON-PII-001",
+      name: "PrivateKeyOrCloudCredential",
+      shortDescription: { text: "Private key block, cloud/AI API token, or credentialed URI detected in document layer" },
+      defaultConfiguration: { level: "error" },
+    },
+    {
+      id: "SOPHON-PII-002",
+      name: "PaymentCardNumber",
+      shortDescription: { text: "Luhn-verified payment card number (PAN) detected in document layer" },
+      defaultConfiguration: { level: "error" },
+    },
+    {
+      id: "SOPHON-PII-003",
+      name: "GovernmentNationalId",
+      shortDescription: { text: "Validated U.S. SSN or GB 11643-1999 China Resident ID detected in document layer" },
+      defaultConfiguration: { level: "error" },
+    },
+    {
+      id: "SOPHON-PII-004",
+      name: "BankAccountIban",
+      shortDescription: { text: "ISO 13616 Mod-97 verified bank IBAN detected in document layer" },
+      defaultConfiguration: { level: "error" },
+    },
+    {
+      id: "SOPHON-PII-005",
+      name: "JwtBearerToken",
+      shortDescription: { text: "Signed JWT / Bearer token detected in document layer" },
+      defaultConfiguration: { level: "warning" },
+    },
+    {
+      id: "SOPHON-PII-006",
+      name: "EmailAddress",
+      shortDescription: { text: "Personal or corporate email address detected in document layer" },
+      defaultConfiguration: { level: "warning" },
+    },
+    {
+      id: "SOPHON-PII-007",
+      name: "PhoneNumber",
+      shortDescription: { text: "Formatted phone number detected in document layer" },
+      defaultConfiguration: { level: "warning" },
+    },
+    {
+      id: "SOPHON-PII-008",
+      name: "InternalIpOrLocalUserPath",
+      shortDescription: { text: "Internal RFC 1918 private IPv4 address or local user filesystem path detected in document layer" },
+      defaultConfiguration: { level: "note" },
+    },
+  ];
+
+  const PII_MAX_SCAN_UNITS = 4000;
+  const PII_MAX_UNIT_CHUNK_CP = 131072;
+  const PII_MAX_CHUNKS_PER_UNIT = 4;
+  const PII_MAX_RAW_FINDINGS = 500;
+  const PII_MAX_PDF_BYTES = 10 * 1024 * 1024;
+  const PII_HIDDEN_CONTEXT_REDACTED = "[hidden layer context redacted; pass include_hidden=true to inspect]";
+  const PII_FATAL_UTF8 = typeof TextDecoder === "function" ? new TextDecoder("utf-8", { fatal: true }) : null;
+  const PII_SEV_PRIO = { high: 0, medium: 1, low: 2 };
+  const PII_PDF_INFO_KEYS = ["Author", "Creator", "Producer", "Title", "Subject", "Keywords"];
+  const PII_XMP_SKIP_ATTRS = new Set(["xmlns", "about", "parsetype", "xmptk", "id", "resource"]);
+
+  const PII_IBAN_LENGTHS = {
+    AD: 24, AE: 23, AL: 28, AT: 20, AZ: 28, BA: 20, BE: 16, BG: 22, BH: 22, BR: 29,
+    CH: 21, CR: 22, CY: 28, CZ: 24, DE: 22, DK: 18, DO: 28, EE: 20, ES: 24, FI: 18,
+    FO: 18, FR: 27, GB: 22, GE: 22, GI: 23, GL: 18, GR: 27, GT: 28, HR: 21, HU: 28,
+    IE: 22, IL: 23, IS: 26, IT: 27, JO: 30, KW: 30, KZ: 20, LB: 28, LI: 21, LT: 20,
+    LU: 20, LV: 21, MC: 27, MD: 24, ME: 22, MK: 19, MR: 27, MT: 31, MU: 30, NL: 18,
+    NO: 15, PK: 24, PL: 28, PS: 29, PT: 25, QA: 29, RO: 24, RS: 22, SA: 24, SE: 24,
+    SI: 19, SK: 24, SM: 27, TN: 24, TR: 26, UA: 29, VG: 24, XK: 20,
+  };
+  const PII_PLACEHOLDER_PASSWORDS = new Set([
+    "password", "passwd", "pass", "secret", "changeme", "example", "your_password",
+    "your-password", "redacted", "placeholder", "admin", "root", "test", "demo",
+    "1234", "12345", "123456", "12345678", "xxxx", "****",
+  ]);
+  const PII_EXAMPLE_EMAIL_DOMAINS = new Set(["example.com", "example.org", "example.net", "example.edu", "localhost"]);
+  const PII_NON_EMAIL_TLDS = new Set([
+    "png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "ico", "xml", "rels", "bin",
+    "pdf", "docx", "xlsx", "pptx", "zip", "json", "txt", "csv", "css", "js", "mjs",
+  ]);
+  const PII_PLACEHOLDER_PATH_USERS = new Set([
+    "public", "default", "all users", "user", "username", "example", "alice", "bob",
+    "yourname", "your-user", "macuser", "runner",
+  ]);
+
+  const PII_RE_PEM_BEGIN = /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g;
+  const PII_RE_PEM_END = /-----END (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/;
+  const PII_RE_PEM_ARMOR_HDR = /^(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset|MessageID):[ \t]*[^\r\n]{0,120}/i;
+  const PII_RE_B64_CHUNK = /^[A-Za-z0-9+/=]{8,}/;
+  const PII_RE_AWS = /(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])/g;
+  const PII_RE_GH = /(?<![A-Za-z0-9_])(?:(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,82})(?![A-Za-z0-9_])/g;
+  const PII_RE_ANTHROPIC = /(?<![A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{20,160}(?![A-Za-z0-9_-])/g;
+  const PII_RE_OPENAI = /(?<![A-Za-z0-9_-])sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{24,256}(?![A-Za-z0-9_-])/g;
+  const PII_RE_STRIPE = /(?<![A-Za-z0-9_])(?:sk|rk)_live_[A-Za-z0-9]{16,140}(?![A-Za-z0-9_])/g;
+  const PII_RE_SLACK = /(?<![A-Za-z0-9_-])(?:xox[baprs]-[0-9]{10,13}-[0-9A-Za-z-]{10,64}|xoxe(?:\.xox[bp])?-[0-9]+-[A-Za-z0-9_-]{16,256})(?![A-Za-z0-9_-])/g;
+  const PII_RE_GOOGLE_KEY = /(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])/g;
+  const PII_RE_URI_SCHEME = /(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]{1,24}):\/\//g;
+  const PII_RE_HOST_PORT_PREFIX =
+    /^(\[[0-9A-Fa-f:.]{2,64}\]|[A-Za-z0-9_-]{1,63}(?:\.[A-Za-z0-9_-]{1,63})*)(:[0-9]{1,5})?(?=$|[^A-Za-z0-9_-])/;
+  const PII_RE_PRIVATE_IP_HOST =
+    /^(10(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|172\.(?:1[6-9]|2[0-9]|3[01])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2}|192\.168(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2})(:[0-9]{1,5})?$/;
+  const PII_RE_PAN =
+    /(?<![0-9A-Za-z])(?:[0-9]{4}[ -][0-9]{4}[ -][0-9]{4}[ -][0-9]{1,7}|[0-9]{4}[ -][0-9]{6}[ -][0-9]{4,5}|[0-9]{13,19})(?![0-9A-Za-z])/g;
+  const PII_RE_SSN_DASH = /(?<![0-9A-Za-z-])([0-9]{3})-([0-9]{2})-([0-9]{4})(?![0-9A-Za-z-])/g;
+  const PII_RE_SSN_SPACE = /(?<![0-9A-Za-z])([0-9]{3}) ([0-9]{2}) ([0-9]{4})(?![0-9A-Za-z])/g;
+  const PII_RE_SSN_CTX = /(?:ssn|social[ \t]+security|tax[ \t]*id|\btin\b|社会安全号)/i;
+  const PII_RE_CN_ID =
+    /(?<![0-9A-Za-z])([1-8][0-9]{5}(?:19|20)[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])[0-9]{3}[0-9Xx])(?![0-9A-Za-z])/g;
+  const PII_RE_IBAN = /(?<![A-Za-z0-9])([A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?)(?![A-Za-z0-9])/g;
+  const PII_RE_JWT =
+    /(?<![A-Za-z0-9_-])(eyJ[A-Za-z0-9_-]{8,512})\.(eyJ[A-Za-z0-9_-]{8,8192})\.([A-Za-z0-9_-]{16,1024})(?![A-Za-z0-9_-])/g;
+  const PII_RE_EMAIL =
+    /(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{1,64})@([A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,6})(?![A-Za-z0-9._%+-])/g;
+  const PII_RE_PHONE_INTL =
+    /(?<![0-9A-Za-z+])\+[1-9][0-9]{0,2}[ .-]\(?[0-9]{2,4}\)?[ .-][0-9]{3,4}[ .-][0-9]{3,4}(?![0-9A-Za-z])/g;
+  const PII_RE_PHONE_US_PAREN = /(?<![0-9A-Za-z])\([2-9][0-9]{2}\)[ .-]?[2-9][0-9]{2}[ .-][0-9]{4}(?![0-9A-Za-z])/g;
+  const PII_RE_PHONE_CTX_BARE = /(?<![0-9A-Za-z-])(?:1[3-9][0-9]{9}|[2-9][0-9]{2}-[2-9][0-9]{2}-[0-9]{4})(?![0-9A-Za-z-])/g;
+  const PII_RE_PHONE_CTX = /(?:tel|phone|mobile|cell|call|fax|contact|电话|手机|联系)/i;
+  const PII_RE_PRIVATE_IP =
+    /(?<![0-9A-Za-z.])(10(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|172\.(?:1[6-9]|2[0-9]|3[01])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2}|192\.168(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2})(?![0-9A-Za-z.])/g;
+  const PII_RE_LOCAL_PATH =
+    /(?<![A-Za-z0-9_])(?:(\/(?:Users|home)\/)([A-Za-z0-9._-]{1,48})(\/)?|([A-Za-z]:\\Users\\)([A-Za-z0-9._-]{1,48})(\\)?)/g;
+
+  function piiWellFormed(str) {
+    const s = String(str === undefined || str === null ? "" : str);
+    return typeof s.toWellFormed === "function" ? s.toWellFormed() : s;
+  }
+
+  function piiBuildCpIndex(str) {
+    if (!/[\uD800-\uDFFF]/.test(str)) return null;
+    const utf16ToCp = new Int32Array(str.length + 1);
+    const cpToUtf16 = [0];
+    let cp = 0;
+    for (let i = 0; i < str.length; ) {
+      const code = str.charCodeAt(i);
+      const step =
+        code >= 0xd800 && code <= 0xdbff && i + 1 < str.length && str.charCodeAt(i + 1) >= 0xdc00 && str.charCodeAt(i + 1) <= 0xdfff
+          ? 2
+          : 1;
+      utf16ToCp[i] = cp;
+      if (step === 2) utf16ToCp[i + 1] = cp;
+      i += step;
+      cp += 1;
+      cpToUtf16.push(i);
+    }
+    utf16ToCp[str.length] = cp;
+    return { utf16ToCp, cpToUtf16, cpLen: cp };
+  }
+
+  function piiSliceCp(str, idx, cpStart, cpEnd) {
+    if (!idx) return str.slice(cpStart, cpEnd);
+    const s = Math.max(0, Math.min(idx.cpLen, cpStart));
+    const e = Math.max(s, Math.min(idx.cpLen, cpEnd));
+    return str.slice(idx.cpToUtf16[s], idx.cpToUtf16[e]);
+  }
+
+  function piiSplitChunks(rawText) {
+    const text = piiWellFormed(rawText);
+    const idx = piiBuildCpIndex(text);
+    const totalCp = idx ? idx.cpLen : text.length;
+    if (totalCp <= PII_MAX_UNIT_CHUNK_CP) {
+      return totalCp > 0 ? [{ text, cpOffset: 0 }] : [];
+    }
+    const chunks = [];
+    let cpStart = 0;
+    while (cpStart < totalCp && chunks.length < PII_MAX_CHUNKS_PER_UNIT) {
+      let cpEnd = Math.min(totalCp, cpStart + PII_MAX_UNIT_CHUNK_CP);
+      if (cpEnd < totalCp) {
+        const searchStart = Math.max(cpStart + 1, cpEnd - 512);
+        const tail = piiSliceCp(text, idx, searchStart, cpEnd);
+        let lastWsCp = -1;
+        let curCp = 0;
+        for (const ch of tail) {
+          if (/\s/.test(ch)) lastWsCp = curCp;
+          curCp += 1;
+        }
+        if (lastWsCp >= 0) cpEnd = searchStart + lastWsCp + 1;
+      }
+      const piece = piiSliceCp(text, idx, cpStart, cpEnd);
+      if (piece) chunks.push({ text: piece, cpOffset: cpStart });
+      if (cpEnd <= cpStart) break;
+      cpStart = cpEnd;
+    }
+    return chunks;
+  }
+
+  function luhnCheck(digits) {
+    if (!/^[0-9]{13,19}$/.test(digits)) return false;
+    if (/^([0-9])\1+$/.test(digits)) return false;
+    let sum = 0;
+    let alt = false;
+    for (let i = digits.length - 1; i >= 0; i -= 1) {
+      let n = digits.charCodeAt(i) - 48;
+      if (alt) {
+        n *= 2;
+        if (n > 9) n -= 9;
+      }
+      sum += n;
+      alt = !alt;
+    }
+    return sum % 10 === 0;
+  }
+
+  function piiCardBrand(digits) {
+    const len = digits.length;
+    if (digits.startsWith("4") && (len === 13 || len === 16 || len === 19)) return "visa";
+    const p2 = Number(digits.slice(0, 2));
+    const p3 = Number(digits.slice(0, 3));
+    const p4 = Number(digits.slice(0, 4));
+    if (((p2 >= 51 && p2 <= 55) || (p4 >= 2221 && p4 <= 2720)) && len === 16) return "mastercard";
+    if ((p2 === 34 || p2 === 37) && len === 15) return "amex";
+    if (((p3 >= 300 && p3 <= 305) || p2 === 36 || p2 === 38 || p2 === 39) && len === 14) return "diners";
+    if ((p4 === 6011 || p2 === 65 || (p3 >= 644 && p3 <= 649)) && (len === 16 || len === 19)) return "discover";
+    if (p4 >= 3528 && p4 <= 3589 && len === 16) return "jcb";
+    if (p2 === 62 && len >= 16 && len <= 19) return "unionpay";
+    return null;
+  }
+
+  function verifyIbanMod97(raw) {
+    const compact = String(raw || "").replace(/ /g, "").toUpperCase();
+    if (!/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/.test(compact)) return null;
+    const expectedLen = PII_IBAN_LENGTHS[compact.slice(0, 2)];
+    if (!expectedLen || compact.length !== expectedLen) return null;
+    const rearranged = compact.slice(4) + compact.slice(0, 4);
+    let rem = 0;
+    for (let i = 0; i < rearranged.length; i += 1) {
+      const code = rearranged.charCodeAt(i);
+      if (code >= 48 && code <= 57) rem = (rem * 10 + (code - 48)) % 97;
+      else if (code >= 65 && code <= 90) {
+        const val = code - 55;
+        rem = (rem * 10 + Math.floor(val / 10)) % 97;
+        rem = (rem * 10 + (val % 10)) % 97;
+      } else return null;
+    }
+    return rem === 1 ? compact : null;
+  }
+
+  function verifyCnResidentId(raw) {
+    const id = String(raw || "").toUpperCase();
+    if (!/^[1-8][0-9]{5}(?:19|20)[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])[0-9]{3}[0-9X]$/.test(id)) {
+      return false;
+    }
+    const year = Number(id.slice(6, 10));
+    const month = Number(id.slice(10, 12));
+    const day = Number(id.slice(12, 14));
+    const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    const days = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (day > days[month - 1]) return false;
+    const weights = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
+    const checkMap = "10X98765432";
+    let sum = 0;
+    for (let i = 0; i < 17; i += 1) sum += (id.charCodeAt(i) - 48) * weights[i];
+    return checkMap[sum % 11] === id[17];
+  }
+
+  function piiIsValidJwtHeader(b64Part) {
+    if (!b64Part || b64Part.length % 4 === 1) return false;
+    try {
+      let s = b64Part.replace(/-/g, "+").replace(/_/g, "/");
+      const pad = (4 - (s.length % 4)) % 4;
+      if (pad) s += "=".repeat(pad);
+      let bytes;
+      if (typeof atob === "function") {
+        const bin = atob(s);
+        bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      } else if (typeof Buffer !== "undefined") {
+        bytes = Uint8Array.from(Buffer.from(s, "base64"));
+      } else {
+        return false;
+      }
+      const jsonStr = PII_FATAL_UTF8 ? PII_FATAL_UTF8.decode(bytes) : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      const obj = JSON.parse(jsonStr);
+      return Boolean(obj && typeof obj === "object" && !Array.isArray(obj) && (typeof obj.alg === "string" || typeof obj.typ === "string"));
+    } catch {
+      return false;
+    }
+  }
+
+  function piiIsUsSsnValid(areaStr, groupStr, serialStr) {
+    const area = Number(areaStr);
+    const group = Number(groupStr);
+    const serial = Number(serialStr);
+    if (area === 0 || area === 666 || area >= 900) return false;
+    if (group === 0 || serial === 0) return false;
+    if (area === 78 && group === 5 && serial === 1120) return false;
+    return true;
+  }
+
+  function piiLooksLikeB64Chunk(tok) {
+    if (tok.length >= 24) return true;
+    if (tok.length < 8) return false;
+    if (/[0-9+/=]/.test(tok)) return true;
+    return /[A-Z]/.test(tok.slice(1)) && /[a-z]/.test(tok);
+  }
+
+  function piiFindPemEnd(src, hdrEnd) {
+    const nextBegin = src.indexOf("-----BEGIN ", hdrEnd);
+    const limit = Math.min(src.length, hdrEnd + 16384, nextBegin !== -1 ? nextBegin : src.length);
+    const tail = src.slice(hdrEnd, limit);
+    const endMatch = PII_RE_PEM_END.exec(tail);
+    if (endMatch) return hdrEnd + endMatch.index + endMatch[0].length;
+    let pos = hdrEnd;
+    while (pos < limit) {
+      let wsEnd = pos;
+      while (wsEnd < limit && /\s/.test(src[wsEnd])) wsEnd += 1;
+      if (wsEnd === pos && pos !== hdrEnd) break;
+      const rem = src.slice(wsEnd, limit);
+      const arm = PII_RE_PEM_ARMOR_HDR.exec(rem);
+      if (arm) { pos = wsEnd + arm[0].length; continue; }
+      const b64 = PII_RE_B64_CHUNK.exec(rem);
+      if (b64 && piiLooksLikeB64Chunk(b64[0])) { pos = wsEnd + b64[0].length; continue; }
+      if (rem.length >= 5 && rem[0] === "=" && /^[A-Za-z0-9+/]{4}(?![A-Za-z0-9+/=])/.test(rem.slice(1, 6))) {
+        pos = wsEnd + 5;
+        continue;
+      }
+      break;
+    }
+    return pos;
+  }
+
+  function piiMaskHostPort(hostPort) {
+    const ipm = PII_RE_PRIVATE_IP_HOST.exec(hostPort);
+    if (!ipm) return hostPort;
+    const p = ipm[1].split(".");
+    return p[0] + ".*.*." + p[3] + (ipm[2] || "");
+  }
+
+  function piiCollectMatches(src, cpIdx) {
+    const spans = [];
+    if (!src) return spans;
+    const pushMatch = (start, end, ruleId, kind, severity, masked) => {
+      spans.push({ start, end, ruleId, kind, severity, masked });
+    };
+    let m;
+
+    PII_RE_PEM_BEGIN.lastIndex = 0;
+    while ((m = PII_RE_PEM_BEGIN.exec(src)) !== null) {
+      const end = piiFindPemEnd(src, m.index + m[0].length);
+      pushMatch(m.index, end, "SOPHON-PII-001", "pem_private_key", "high", "-----BEGIN [REDACTED PRIVATE KEY]-----");
+      PII_RE_PEM_BEGIN.lastIndex = end;
+    }
+    PII_RE_AWS.lastIndex = 0;
+    while ((m = PII_RE_AWS.exec(src)) !== null) {
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-001", "aws_access_key", "high", m[0].slice(0, 4) + "************" + m[0].slice(-4));
+    }
+    PII_RE_GH.lastIndex = 0;
+    while ((m = PII_RE_GH.exec(src)) !== null) {
+      const pref = m[0].startsWith("github_pat_") ? "github_pat" : m[0].slice(0, 3);
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-001", "github_token", "high", pref + "_****" + m[0].slice(-4));
+    }
+    PII_RE_ANTHROPIC.lastIndex = 0;
+    while ((m = PII_RE_ANTHROPIC.exec(src)) !== null) {
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-001", "anthropic_api_key", "high", "sk-ant-****" + m[0].slice(-4));
+    }
+    PII_RE_OPENAI.lastIndex = 0;
+    while ((m = PII_RE_OPENAI.exec(src)) !== null) {
+      if (m[0].startsWith("sk-ant-")) continue;
+      const body = m[0].slice(3);
+      if (!/[A-Za-z]/.test(body) || !/[0-9]/.test(body)) continue;
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-001", "openai_api_key", "high", "sk-****" + m[0].slice(-4));
+    }
+    PII_RE_STRIPE.lastIndex = 0;
+    while ((m = PII_RE_STRIPE.exec(src)) !== null) {
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-001", "stripe_live_key", "high", m[0].slice(0, 7) + "_****" + m[0].slice(-4));
+    }
+    PII_RE_SLACK.lastIndex = 0;
+    while ((m = PII_RE_SLACK.exec(src)) !== null) {
+      const pref = m[0].startsWith("xoxe.") ? m[0].slice(0, 9) : m[0].slice(0, 4);
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-001", "slack_token", "high", pref + "-****" + m[0].slice(-4));
+    }
+    PII_RE_GOOGLE_KEY.lastIndex = 0;
+    while ((m = PII_RE_GOOGLE_KEY.exec(src)) !== null) {
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-001", "google_api_key", "high", "AIza****" + m[0].slice(-4));
+    }
+
+    PII_RE_URI_SCHEME.lastIndex = 0;
+    while ((m = PII_RE_URI_SCHEME.exec(src)) !== null) {
+      const scheme = m[1].toLowerCase();
+      const authStart = m.index + m[0].length;
+      const scanLimit = Math.min(src.length, authStart + 512);
+      let authEnd = authStart;
+      while (authEnd < scanLimit) {
+        const ch = src[authEnd];
+        if (/\s/.test(ch) || ch === "/" || ch === "?" || ch === "#" || ch === '"' || ch === "'" || ch === "<" || ch === ">" || ch === "`" || ch === "\\" || ch === "|") {
+          break;
+        }
+        authEnd += 1;
+      }
+      if (authEnd <= authStart) continue;
+      const authority = src.slice(authStart, authEnd);
+      const atIdx = authority.lastIndexOf("@");
+      if (atIdx <= 0) continue;
+      const hm = PII_RE_HOST_PORT_PREFIX.exec(authority.slice(atIdx + 1));
+      if (!hm) continue;
+      const hostOnly = hm[1];
+      if (hostOnly.length < 2 || hostOnly.length > 128) continue;
+      const hostPort = hm[0];
+      const spanEnd = authStart + atIdx + 1 + hostPort.length;
+      const userinfo = authority.slice(0, atIdx);
+      const colonIdx = userinfo.indexOf(":");
+      if (colonIdx <= 0) continue;
+      const user = userinfo.slice(0, colonIdx);
+      const pass = userinfo.slice(colonIdx + 1);
+      if (user.length < 1 || user.length > 128 || pass.length < 4 || pass.length > 128) continue;
+      const lowPass = pass.toLowerCase();
+      if (PII_PLACEHOLDER_PASSWORDS.has(lowPass) || lowPass.includes("example") || /^[*xX]+$/.test(pass)) continue;
+      pushMatch(m.index, spanEnd, "SOPHON-PII-001", "credentialed_uri", "high", scheme + "://***:****@" + piiMaskHostPort(hostPort));
+      PII_RE_URI_SCHEME.lastIndex = spanEnd;
+    }
+
+    PII_RE_PAN.lastIndex = 0;
+    while ((m = PII_RE_PAN.exec(src)) !== null) {
+      const raw = m[0];
+      if (raw.includes(" ") && raw.includes("-")) continue;
+      const digits = raw.replace(/[ -]/g, "");
+      const brand = piiCardBrand(digits);
+      if (!brand || !luhnCheck(digits)) continue;
+      const masked = digits.length <= 15
+        ? digits.slice(0, 4) + "-******-" + digits.slice(-4)
+        : digits.slice(0, 4) + "-****-****-" + digits.slice(-4);
+      pushMatch(m.index, m.index + raw.length, "SOPHON-PII-002", "payment_card_" + brand, "high", masked);
+    }
+
+    PII_RE_SSN_DASH.lastIndex = 0;
+    while ((m = PII_RE_SSN_DASH.exec(src)) !== null) {
+      if (!piiIsUsSsnValid(m[1], m[2], m[3])) continue;
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-003", "us_ssn", "high", "***-**-" + m[3]);
+    }
+    PII_RE_SSN_SPACE.lastIndex = 0;
+    while ((m = PII_RE_SSN_SPACE.exec(src)) !== null) {
+      const mCp = cpIdx ? cpIdx.utf16ToCp[m.index] : m.index;
+      const prefix = piiSliceCp(src, cpIdx, Math.max(0, mCp - 32), mCp);
+      if (!PII_RE_SSN_CTX.test(prefix) || !piiIsUsSsnValid(m[1], m[2], m[3])) continue;
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-003", "us_ssn", "high", "***-**-" + m[3]);
+    }
+    PII_RE_CN_ID.lastIndex = 0;
+    while ((m = PII_RE_CN_ID.exec(src)) !== null) {
+      const id = m[1].toUpperCase();
+      if (!verifyCnResidentId(id)) continue;
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-003", "cn_resident_id", "high", id.slice(0, 3) + "***********" + id.slice(-4));
+    }
+
+    PII_RE_IBAN.lastIndex = 0;
+    while ((m = PII_RE_IBAN.exec(src)) !== null) {
+      const compact = verifyIbanMod97(m[1]);
+      if (!compact) continue;
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-004", "bank_iban", "high", compact.slice(0, 2) + "** **** **** " + compact.slice(-4));
+    }
+
+    PII_RE_JWT.lastIndex = 0;
+    while ((m = PII_RE_JWT.exec(src)) !== null) {
+      if (!piiIsValidJwtHeader(m[1])) continue;
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-005", "jwt_token", "medium", "eyJ...<redacted-jwt>..." + m[3].slice(-4));
+    }
+
+    PII_RE_EMAIL.lastIndex = 0;
+    while ((m = PII_RE_EMAIL.exec(src)) !== null) {
+      const local = m[1];
+      const domain = m[2].toLowerCase();
+      const tld = domain.slice(domain.lastIndexOf(".") + 1);
+      if (!/^[a-z]{2,16}$/.test(tld) || PII_NON_EMAIL_TLDS.has(tld)) continue;
+      if (
+        PII_EXAMPLE_EMAIL_DOMAINS.has(domain) ||
+        domain.endsWith(".example") ||
+        domain.endsWith(".invalid") ||
+        domain.endsWith(".test") ||
+        domain.endsWith(".localhost")
+      ) continue;
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-006", "email_address", "medium", local[0] + "***@" + domain);
+    }
+
+    PII_RE_PHONE_INTL.lastIndex = 0;
+    while ((m = PII_RE_PHONE_INTL.exec(src)) !== null) {
+      const digits = m[0].replace(/[^0-9]/g, "");
+      if (digits.length < 10 || digits.length > 15) continue;
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-007", "phone_number", "medium", "***-***-" + digits.slice(-4));
+    }
+    PII_RE_PHONE_US_PAREN.lastIndex = 0;
+    while ((m = PII_RE_PHONE_US_PAREN.exec(src)) !== null) {
+      const digits = m[0].replace(/[^0-9]/g, "");
+      if (digits.length !== 10) continue;
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-007", "phone_number", "medium", "***-***-" + digits.slice(-4));
+    }
+    PII_RE_PHONE_CTX_BARE.lastIndex = 0;
+    while ((m = PII_RE_PHONE_CTX_BARE.exec(src)) !== null) {
+      const mCp = cpIdx ? cpIdx.utf16ToCp[m.index] : m.index;
+      const prefix = piiSliceCp(src, cpIdx, Math.max(0, mCp - 24), mCp);
+      if (!PII_RE_PHONE_CTX.test(prefix)) continue;
+      const digits = m[0].replace(/[^0-9]/g, "");
+      if (digits.length < 10 || digits.length > 11) continue;
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-007", "phone_number", "medium", "***-***-" + digits.slice(-4));
+    }
+
+    PII_RE_PRIVATE_IP.lastIndex = 0;
+    while ((m = PII_RE_PRIVATE_IP.exec(src)) !== null) {
+      const p = m[1].split(".");
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-008", "private_ipv4", "low", p[0] + ".*.*." + p[3]);
+    }
+    PII_RE_LOCAL_PATH.lastIndex = 0;
+    while ((m = PII_RE_LOCAL_PATH.exec(src)) !== null) {
+      const isUnix = Boolean(m[1]);
+      const prefix = isUnix ? m[1] : m[4];
+      const user = isUnix ? m[2] : m[5];
+      const trail = isUnix ? (m[3] || "") : (m[6] || "");
+      if (!user || PII_PLACEHOLDER_PATH_USERS.has(user.toLowerCase())) continue;
+      pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-008", "local_user_path", "low", prefix + "***" + trail);
+    }
+
+    spans.sort(
+      (a, b) =>
+        (PII_SEV_PRIO[a.severity] - PII_SEV_PRIO[b.severity]) ||
+        ((b.end - b.start) - (a.end - a.start)) ||
+        (a.start - b.start) ||
+        compareCodepoints(a.ruleId, b.ruleId)
+    );
+    const occupied = new Uint8Array(src.length);
+    const accepted = [];
+    for (const sp of spans) {
+      let overlaps = false;
+      for (let i = sp.start; i < sp.end; i += 1) {
+        if (occupied[i]) { overlaps = true; break; }
+      }
+      if (!overlaps) {
+        for (let i = sp.start; i < sp.end; i += 1) occupied[i] = 1;
+        accepted.push(sp);
+      }
+    }
+    accepted.sort((a, b) => a.start - b.start);
+    return accepted;
+  }
+
+  function piiRedactInline(rawText) {
+    const src = piiWellFormed(rawText);
+    if (!src) return "";
+    const cpIdx = piiBuildCpIndex(src);
+    const accepted = piiCollectMatches(src, cpIdx);
+    if (accepted.length === 0) return src;
+    const out = [];
+    let cursor = 0;
+    for (const sp of accepted) {
+      if (sp.start > cursor) out.push(src.slice(cursor, sp.start));
+      out.push(sp.masked);
+      cursor = sp.end;
+    }
+    if (cursor < src.length) out.push(src.slice(cursor));
+    return out.join("");
+  }
+
+  function piiBuildFindingsForUnit(unit, includeHidden, maxToEmit) {
+    const chunks = piiSplitChunks(unit.text);
+    const out = [];
+    for (const chunk of chunks) {
+      if (out.length >= maxToEmit) break;
+      const src = chunk.text;
+      const cpIdx = piiBuildCpIndex(src);
+      const accepted = piiCollectMatches(src, cpIdx);
+      if (accepted.length === 0) continue;
+      const parts = [];
+      const mappedRanges = [];
+      let cursor = 0;
+      let redUtf16Len = 0;
+      for (const sp of accepted) {
+        if (sp.start > cursor) {
+          const seg = src.slice(cursor, sp.start);
+          parts.push(seg);
+          redUtf16Len += seg.length;
+        }
+        const rStart = redUtf16Len;
+        parts.push(sp.masked);
+        redUtf16Len += sp.masked.length;
+        mappedRanges.push({ rStart, rEnd: redUtf16Len });
+        cursor = sp.end;
+      }
+      if (cursor < src.length) parts.push(src.slice(cursor));
+      const redactedText = parts.join("");
+      const redCpIdx = piiBuildCpIndex(redactedText);
+      const redCpLen = redCpIdx ? redCpIdx.cpLen : redactedText.length;
+
+      for (let i = 0; i < accepted.length && out.length < maxToEmit; i += 1) {
+        const sp = accepted[i];
+        let contextSnippet;
+        if (unit.hiddenLayer && !includeHidden) {
+          contextSnippet = PII_HIDDEN_CONTEXT_REDACTED;
+        } else {
+          const { rStart, rEnd } = mappedRanges[i];
+          const rCpStart = redCpIdx ? redCpIdx.utf16ToCp[rStart] : rStart;
+          const rCpEnd = redCpIdx ? redCpIdx.utf16ToCp[rEnd] : rEnd;
+          const wStart = Math.max(0, rCpStart - 36);
+          const wEnd = Math.min(redCpLen, rCpEnd + 36);
+          const rawWin = piiSliceCp(redactedText, redCpIdx, wStart, wEnd).replace(/\s+/g, " ").trim();
+          contextSnippet = sliceCodepoints(piiWellFormed((wStart > 0 ? "..." : "") + rawWin + (wEnd < redCpLen ? "..." : "")), 140);
+        }
+        const spanCpStart = chunk.cpOffset + (cpIdx ? cpIdx.utf16ToCp[sp.start] : sp.start);
+        out.push({
+          rule_id: sp.ruleId,
+          kind: sp.kind,
+          severity: sp.severity,
+          layer: unit.layer,
+          hidden_layer: Boolean(unit.hiddenLayer),
+          anchor: piiWellFormed(unit.anchor),
+          masked_preview: piiWellFormed(sp.masked),
+          context_snippet: contextSnippet,
+          _spanStart: spanCpStart,
+        });
+      }
+    }
+    return out;
+  }
+
+  function piiExtractCommonOoxmlHidden(partMap, stripInvisible, includeHidden, units) {
+    for (const mp of ["docProps/core.xml", "docProps/app.xml", "docProps/custom.xml"]) {
+      const xml = getCleanXml(partMap, mp);
+      if (!xml) continue;
+      const isCustom = mp === "docProps/custom.xml";
+      const frames = [];
+      let curPropName = "";
+      let propIdx = 0;
+      scanXmlLinear(xml, {
+        onOpen(local, attrs, selfClosing) {
+          if (isCustom && local === "property") {
+            propIdx += 1;
+            curPropName = sanitizeContextText(attrs.name || "", stripInvisible);
+            if (curPropName && units.length < PII_MAX_SCAN_UNITS) {
+              const propAnchor = includeHidden
+                ? "meta:" + mp + "#" + sliceCodepoints(piiRedactInline(curPropName), 40)
+                : "meta:" + mp + "#property[" + propIdx + "]";
+              units.push({ layer: "metadata", hiddenLayer: true, anchor: propAnchor + "/@name", text: curPropName });
+            }
+          }
+          if (!selfClosing) frames.push({ local, chunks: [] });
+        },
+        onText(raw) {
+          if (frames.length > 0) frames[frames.length - 1].chunks.push(decodeXmlEntities(raw));
+        },
+        onClose(local) {
+          if (frames.length > 0) {
+            const frame = frames.pop();
+            const parentLocal = frames.length > 0 ? frames[frames.length - 1].local : "";
+            if (frames.length > 0 && parentLocal !== "coreProperties" && parentLocal !== "Properties" && parentLocal !== "property") {
+              if (frame.chunks.length > 0) frames[frames.length - 1].chunks.push(" ", ...frame.chunks, " ");
+            } else {
+              const txt = sanitizeContextText(frame.chunks.join("").replace(/\s+/g, " ").trim(), stripInvisible);
+              const tag = frame.local || local;
+              if (txt && tag !== "coreProperties" && tag !== "Properties" && tag !== "property" && units.length < PII_MAX_SCAN_UNITS) {
+                const fieldAnchor = isCustom
+                  ? (includeHidden && curPropName ? sliceCodepoints(piiRedactInline(curPropName), 40) : "property[" + propIdx + "]")
+                  : sliceCodepoints(tag, 40);
+                units.push({ layer: "metadata", hiddenLayer: true, anchor: "meta:" + mp + "#" + fieldAnchor, text: txt });
+              }
+            }
+          }
+          if (isCustom && local === "property") curPropName = "";
+        },
+      });
+    }
+
+    const customXmlParts = [...partMap.keys()].filter((p) => /^customXml\/.*\.xml$/i.test(p)).sort(compareCodepoints);
+    for (const cp of customXmlParts) {
+      if (units.length >= PII_MAX_SCAN_UNITS) break;
+      const xml = getCleanXml(partMap, cp);
+      if (!xml) continue;
+      const texts = [];
+      scanXmlLinear(xml, {
+        onOpen(_local, attrs) {
+          for (const k of Object.keys(attrs)) {
+            if (k === "xmlns" || k.startsWith("xmlns:")) continue;
+            const av = sanitizeContextText(attrs[k].replace(/\s+/g, " ").trim(), stripInvisible);
+            if (av) texts.push(av);
+          }
+        },
+        onText(raw) {
+          const t = sanitizeContextText(decodeXmlEntities(raw).replace(/\s+/g, " ").trim(), stripInvisible);
+          if (t) texts.push(t);
+        },
+      });
+      if (texts.length > 0 && units.length < PII_MAX_SCAN_UNITS) {
+        units.push({ layer: "custom_xml", hiddenLayer: true, anchor: "customXml:" + cp, text: texts.join(" ") });
+      }
+    }
+
+    const relParts = [...partMap.keys()].filter((p) => p.endsWith(".rels")).sort(compareCodepoints);
+    for (const rp of relParts) {
+      if (units.length >= PII_MAX_SCAN_UNITS) break;
+      const xml = getCleanXml(partMap, rp);
+      if (!xml) continue;
+      let relSeq = 0;
+      scanXmlLinear(xml, {
+        onOpen(local, attrs) {
+          if (local !== "Relationship") return;
+          const target = sanitizeContextText(attrs.Target || attrs.target || "", stripInvisible).trim();
+          if (!target) return;
+          const mode = String(attrs.TargetMode || attrs.targetMode || "").toLowerCase();
+          if (mode === "external" || /^(?:mailto:|file:|[A-Za-z][A-Za-z0-9+.-]{1,24}:\/\/)/i.test(target)) {
+            relSeq += 1;
+            const rid = sanitizeContextText(attrs.Id || attrs.id || String(relSeq), stripInvisible);
+            const safeRid = /^[A-Za-z0-9_-]{1,24}$/.test(rid) ? rid : "#" + relSeq;
+            if (units.length < PII_MAX_SCAN_UNITS) {
+              units.push({ layer: "external_link", hiddenLayer: true, anchor: "rels:" + rp + "#" + safeRid, text: target });
+            }
+          }
+        },
+      });
+    }
+  }
+
+  function piiExtractDocxUnits(partMap, stripInvisible, includeHidden) {
+    const units = [];
+    const doc = parseDocx(partMap, { stripInvisible, includeHidden: false });
+    for (const p of doc.paragraphs || []) {
+      if (units.length >= PII_MAX_SCAN_UNITS) break;
+      if (p.text) units.push({ layer: "visible", hiddenLayer: false, anchor: "para:" + p.para_index, text: p.text });
+    }
+    for (const tbl of doc.tables || []) {
+      for (let r = 0; r < (tbl.rows || []).length; r += 1) {
+        const row = tbl.rows[r] || [];
+        for (let c = 0; c < row.length; c += 1) {
+          if (units.length >= PII_MAX_SCAN_UNITS) break;
+          const cell = String(row[c] || "").trim();
+          if (cell) units.push({ layer: "visible", hiddenLayer: false, anchor: "tbl:" + tbl.table_index + "[r" + (r + 1) + "c" + (c + 1) + "]", text: cell });
+        }
+      }
+    }
+
+    const wordXmlParts = [...partMap.keys()]
+      .filter((p) => p === "word/document.xml" || p === "word/footnotes.xml" || p === "word/endnotes.xml" || /^word\/(?:header|footer)[0-9]*\.xml$/i.test(p))
+      .sort(compareCodepoints);
+    const seenRevAuthors = new Set();
+
+    for (const wp of wordXmlParts) {
+      const xml = getCleanXml(partMap, wp);
+      if (!xml) continue;
+      const isMainDoc = wp === "word/document.xml";
+      const baseName = wp.slice("word/".length);
+      let paraIdx = -1;
+      const paraStack = [];
+      let delDepth = 0;
+      const runStack = [];
+      let inRPr = false;
+      let inT = false;
+      let inDelT = false;
+      let inInstrT = false;
+      const currentRun = () => (runStack.length > 0 ? runStack[runStack.length - 1] : null);
+      const currentPara = () => (paraStack.length > 0 ? paraStack[paraStack.length - 1] : null);
+
+      const flushFrame = (frame) => {
+        const idx = Math.max(frame.idx, 0);
+        const anchorPrefix = isMainDoc ? (frame.isNested ? "para:" + idx + "#txbx" : "para:" + idx) : baseName + ":para:" + idx;
+        if (!isMainDoc) {
+          const vTxt = sanitizeContextText(frame.vis.join("").replace(/\s+/g, " ").trim(), stripInvisible);
+          if (vTxt && units.length < PII_MAX_SCAN_UNITS) units.push({ layer: "visible", hiddenLayer: false, anchor: anchorPrefix, text: vTxt });
+        } else if (frame.hadNested) {
+          const preVis = sanitizeContextText(frame.vis.join("").replace(/\s+/g, " ").trim(), stripInvisible);
+          if (preVis && units.length < PII_MAX_SCAN_UNITS) units.push({ layer: "visible", hiddenLayer: false, anchor: anchorPrefix + "#before-txbx", text: preVis });
+          const tailVis = sanitizeContextText(frame.visAfterNested.join("").replace(/\s+/g, " ").trim(), stripInvisible);
+          if (tailVis && units.length < PII_MAX_SCAN_UNITS) units.push({ layer: "visible", hiddenLayer: false, anchor: anchorPrefix + "#after-txbx", text: tailVis });
+        }
+        const dTxt = sanitizeContextText(frame.del.join("").replace(/\s+/g, " ").trim(), stripInvisible);
+        if (dTxt && units.length < PII_MAX_SCAN_UNITS) units.push({ layer: "deleted_revision", hiddenLayer: true, anchor: anchorPrefix + "#del", text: dTxt });
+        const nTxt = sanitizeContextText(frame.van.join("").replace(/\s+/g, " ").trim(), stripInvisible);
+        if (nTxt && units.length < PII_MAX_SCAN_UNITS) units.push({ layer: "vanished_text", hiddenLayer: true, anchor: anchorPrefix + "#vanish", text: nTxt });
+        const fTxt = sanitizeContextText(frame.instr.join(" ").replace(/\s+/g, " ").trim(), stripInvisible);
+        if (fTxt && units.length < PII_MAX_SCAN_UNITS) units.push({ layer: "field_instruction", hiddenLayer: true, anchor: anchorPrefix + "#field", text: fTxt });
+      };
+
+      scanXmlLinear(xml, {
+        onOpen(local, attrs, selfClosing) {
+          if (local === "p" && !selfClosing) {
+            paraIdx += 1;
+            const isNested = paraStack.length > 0;
+            if (isNested) {
+              const parent = paraStack[paraStack.length - 1];
+              if (parent.hadNested && parent.visAfterNested.length > 0 && parent.visAfterNested[parent.visAfterNested.length - 1] !== " ") {
+                parent.visAfterNested.push(" ");
+              }
+              if (parent.van.length > 0 && parent.van[parent.van.length - 1] !== " ") {
+                parent.van.push(" ");
+              }
+              parent.hadNested = true;
+            }
+            paraStack.push({ idx: paraIdx, isNested, hadNested: false, vis: [], visAfterNested: [], del: [], van: [], instr: [] });
+          } else if (local === "del" || local === "moveFrom" || local === "ins" || local === "moveTo") {
+            const auth = sanitizeContextText(attrs["w:author"] || attrs.author || "", stripInvisible).trim();
+            if (auth && !seenRevAuthors.has(auth) && units.length < PII_MAX_SCAN_UNITS) {
+              seenRevAuthors.add(auth);
+              units.push({ layer: "metadata", hiddenLayer: true, anchor: "meta:" + baseName + "#revision_author[" + seenRevAuthors.size + "]", text: auth });
+            }
+            if ((local === "del" || local === "moveFrom") && !selfClosing) delDepth += 1;
+          } else if (local === "fldSimple") {
+            const instr = sanitizeContextText(attrs["w:instr"] || attrs.instr || "", stripInvisible).trim();
+            const p = currentPara();
+            if (instr && p) p.instr.push(instr);
+          } else if (local === "r" && !selfClosing) {
+            runStack.push({ vanished: false });
+          } else if (runStack.length > 0 && local === "rPr" && !selfClosing) {
+            inRPr = true;
+          } else if (inRPr && (local === "vanish" || local === "webHidden")) {
+            const val = attrs["w:val"] !== undefined ? attrs["w:val"] : attrs.val;
+            const r = currentRun();
+            if (r && isAttrTruthy(val)) r.vanished = true;
+          } else if (local === "t" && !selfClosing) {
+            inT = true;
+          } else if (local === "delText" && !selfClosing) {
+            inDelT = true;
+          } else if (local === "instrText" && !selfClosing) {
+            inInstrT = true;
+          } else if ((local === "tab" || local === "br" || local === "cr") && runStack.length > 0) {
+            const p = currentPara();
+            const r = currentRun();
+            if (p) {
+              if (delDepth > 0) p.del.push(" ");
+              else if (r && r.vanished) p.van.push(" ");
+              else if (!isMainDoc) p.vis.push(" ");
+              else if (p.hadNested) p.visAfterNested.push(" ");
+              else p.vis.push(" ");
+            }
+          }
+        },
+        onText(raw) {
+          if (!inT && !inDelT && !inInstrT) return;
+          const p = currentPara();
+          if (!p) return;
+          const dec = decodeXmlEntities(raw);
+          const r = currentRun();
+          const isVan = !inInstrT && !inDelT && delDepth === 0 && Boolean(r && r.vanished);
+          if (!isVan && p.van.length > 0 && p.van[p.van.length - 1] !== " ") p.van.push(" ");
+          if (inInstrT) p.instr.push(dec);
+          else if (inDelT || delDepth > 0) p.del.push(dec);
+          else if (isVan) p.van.push(dec);
+          else if (!isMainDoc) p.vis.push(dec);
+          else if (p.hadNested) p.visAfterNested.push(dec);
+          else p.vis.push(dec);
+        },
+        onClose(local) {
+          if (local === "t") inT = false;
+          else if (local === "delText") inDelT = false;
+          else if (local === "instrText") inInstrT = false;
+          else if (local === "rPr") inRPr = false;
+          else if (local === "r" && runStack.length > 0) runStack.pop();
+          else if ((local === "del" || local === "moveFrom") && delDepth > 0) {
+            delDepth -= 1;
+            if (delDepth === 0) {
+              const p = currentPara();
+              if (p && p.del.length > 0 && p.del[p.del.length - 1] !== " ") p.del.push(" ");
+            }
+          } else if (local === "p" && paraStack.length > 0) {
+            flushFrame(paraStack.pop());
+          }
+        },
+      });
+    }
+
+    const commentsXml = getCleanXml(partMap, "word/comments.xml");
+    if (commentsXml) {
+      let curId = "";
+      let curAuthor = "";
+      let seq = 0;
+      let chunks = [];
+      let inTextTag = false;
+      scanXmlLinear(commentsXml, {
+        onOpen(local, attrs, selfClosing) {
+          if (local === "comment" && !selfClosing) {
+            seq += 1;
+            curId = sanitizeContextText(attrs["w:id"] || attrs.id || "", stripInvisible);
+            curAuthor = sanitizeContextText(attrs["w:author"] || attrs.author || "", stripInvisible);
+            chunks = [];
+          } else if ((local === "t" || local === "delText") && !selfClosing) {
+            inTextTag = true;
+          } else if (local === "tab" || local === "br" || local === "cr") {
+            chunks.push(" ");
+          }
+        },
+        onText(raw) {
+          if (inTextTag) chunks.push(decodeXmlEntities(raw));
+        },
+        onClose(local) {
+          if (local === "t" || local === "delText") inTextTag = false;
+          else if (local === "p" || local === "del" || local === "moveFrom") chunks.push(" ");
+          else if (local === "comment") {
+            const body = sanitizeContextText([curAuthor, chunks.join("")].filter(Boolean).join(" ").replace(/\s+/g, " ").trim(), stripInvisible);
+            if (body && units.length < PII_MAX_SCAN_UNITS) {
+              const safeId = /^[0-9]{1,10}$/.test(curId) ? curId : (includeHidden && curId ? sliceCodepoints(piiRedactInline(curId), 24) : "#" + seq);
+              units.push({ layer: "comments", hiddenLayer: true, anchor: "comment:" + safeId, text: body });
+            }
+            chunks = [];
+          }
+        },
+      });
+    }
+
+    piiExtractCommonOoxmlHidden(partMap, stripInvisible, includeHidden, units);
+    return units;
+  }
+
+  function piiExtractXlsxUnits(partMap, stripInvisible, includeHidden) {
+    const units = [];
+    const wb = parseXlsxForVerify(partMap, stripInvisible, true);
+    for (let si = 0; si < wb.sheets.length; si += 1) {
+      const sheet = wb.sheets[si];
+      const layer = sheet.state === "veryHidden" ? "very_hidden_sheet" : sheet.state === "hidden" ? "hidden_sheet" : "visible";
+      const hiddenLayer = layer !== "visible";
+      const anchorSheet = hiddenLayer && !includeHidden
+        ? "[hidden#" + (si + 1) + "]"
+        : sliceCodepoints(piiRedactInline(sheet.name || ("Sheet" + (si + 1))), 48);
+      if (sheet.name && units.length < PII_MAX_SCAN_UNITS) {
+        units.push({ layer, hiddenLayer, anchor: "sheet:" + anchorSheet + "#name", text: sheet.name });
+      }
+      for (const c of sheet.cells) {
+        if (units.length >= PII_MAX_SCAN_UNITS) break;
+        const parts = [];
+        if (c.value) parts.push(c.value);
+        if (c.formula) parts.push(c.formula);
+        const joined = parts.join(" ").trim();
+        if (joined) units.push({ layer, hiddenLayer, anchor: "sheet:" + anchorSheet + "!" + c.ref, text: joined });
+      }
+    }
+
+    const wbXml = getCleanXml(partMap, "xl/workbook.xml");
+    if (wbXml) {
+      let inDn = false;
+      let dnIdx = 0;
+      let dnName = "";
+      let dnChunks = [];
+      scanXmlLinear(wbXml, {
+        onOpen(local, attrs, selfClosing) {
+          if (local === "definedName" && !selfClosing) {
+            inDn = true;
+            dnIdx += 1;
+            dnName = sanitizeContextText(attrs.name || "", stripInvisible);
+            dnChunks = [];
+          }
+        },
+        onText(raw) { if (inDn) dnChunks.push(decodeXmlEntities(raw)); },
+        onClose(local) {
+          if (local === "definedName" && inDn) {
+            inDn = false;
+            const val = sanitizeContextText(dnChunks.join("").replace(/\s+/g, " ").trim(), stripInvisible);
+            const combined = [dnName, val].filter(Boolean).join(" ").trim();
+            if (combined && units.length < PII_MAX_SCAN_UNITS) {
+              const dnLabel = includeHidden && dnName ? sliceCodepoints(piiRedactInline(dnName), 40) : "#" + dnIdx;
+              units.push({ layer: "defined_name", hiddenLayer: true, anchor: "definedName:" + dnLabel, text: combined });
+            }
+            dnChunks = [];
+          }
+        },
+      });
+    }
+
+    const connXml = getCleanXml(partMap, "xl/connections.xml");
+    if (connXml) {
+      let connIdx = 0;
+      const chunks = [];
+      scanXmlLinear(connXml, {
+        onOpen(_local, attrs) {
+          for (const k of ["connection", "command", "sourceFile", "odcFile", "name", "description"]) {
+            if (attrs[k]) {
+              const v = sanitizeContextText(attrs[k], stripInvisible).trim();
+              if (v && units.length < PII_MAX_SCAN_UNITS) {
+                connIdx += 1;
+                units.push({ layer: "external_connection", hiddenLayer: true, anchor: "conn:xl/connections.xml#" + connIdx, text: v });
+              }
+            }
+          }
+        },
+        onText(raw) {
+          const t = sanitizeContextText(decodeXmlEntities(raw).replace(/\s+/g, " ").trim(), stripInvisible);
+          if (t) chunks.push(t);
+        },
+      });
+      if (chunks.length > 0 && units.length < PII_MAX_SCAN_UNITS) {
+        units.push({ layer: "external_connection", hiddenLayer: true, anchor: "conn:xl/connections.xml#text", text: chunks.join(" ") });
+      }
+    }
+
+    const sstXml = getCleanXml(partMap, "xl/sharedStrings.xml");
+    if (sstXml) {
+      const referencedSst = new Set();
+      const wsParts = [...partMap.keys()].filter((p) => /^xl\/worksheets\/[^/]+\.xml$/i.test(p)).sort(compareCodepoints);
+      for (const wsp of wsParts) {
+        const wsXml = getCleanXml(partMap, wsp);
+        if (!wsXml) continue;
+        let isShared = false;
+        let inV = false;
+        let vBuf = "";
+        scanXmlLinear(wsXml, {
+          onOpen(local, attrs, selfClosing) {
+            if (local === "c") isShared = !selfClosing && attrs.t === "s";
+            else if (isShared && local === "v" && !selfClosing) { inV = true; vBuf = ""; }
+          },
+          onText(raw) { if (inV) vBuf += raw; },
+          onClose(local) {
+            if (local === "v" && inV) {
+              inV = false;
+              const n = Number(vBuf.trim());
+              if (Number.isInteger(n) && n >= 0) referencedSst.add(n);
+            } else if (local === "c") isShared = false;
+          },
+        });
+      }
+      let siIdx = -1;
+      let inSi = false;
+      let inT = false;
+      let siChunks = [];
+      scanXmlLinear(sstXml, {
+        onOpen(local, _attrs, selfClosing) {
+          if (local === "si" && !selfClosing) { siIdx += 1; inSi = true; siChunks = []; }
+          else if (inSi && local === "t" && !selfClosing) inT = true;
+        },
+        onText(raw) { if (inT) siChunks.push(decodeXmlEntities(raw)); },
+        onClose(local) {
+          if (local === "t") inT = false;
+          else if (local === "si" && inSi) {
+            inSi = false;
+            if (!referencedSst.has(siIdx) && units.length < PII_MAX_SCAN_UNITS) {
+              const txt = sanitizeContextText(siChunks.join("").replace(/\s+/g, " ").trim(), stripInvisible);
+              if (txt) units.push({ layer: "residual_shared_string", hiddenLayer: true, anchor: "sharedString:" + siIdx, text: txt });
+            }
+            siChunks = [];
+          }
+        },
+      });
+    }
+
+    const commentParts = [...partMap.keys()]
+      .filter((p) => /^xl\/comments[0-9]*\.xml$/i.test(p) || /^xl\/threadedcomments\/.*\.xml$/i.test(p))
+      .sort(compareCodepoints);
+    for (const cp of commentParts) {
+      const xml = getCleanXml(partMap, cp);
+      if (!xml) continue;
+      let idx = 0;
+      let authIdx = 0;
+      let inT = false;
+      let inAuthor = false;
+      let chunks = [];
+      let authorChunks = [];
+      scanXmlLinear(xml, {
+        onOpen(local, _attrs, selfClosing) {
+          if ((local === "comment" || local === "threadedComment") && !selfClosing) chunks = [];
+          else if ((local === "t" || local === "text") && !selfClosing) inT = true;
+          else if (local === "author" && !selfClosing) { inAuthor = true; authorChunks = []; }
+        },
+        onText(raw) {
+          if (inT) chunks.push(decodeXmlEntities(raw));
+          else if (inAuthor) authorChunks.push(decodeXmlEntities(raw));
+        },
+        onClose(local) {
+          if (local === "t" || local === "text") inT = false;
+          else if (local === "author" && inAuthor) {
+            inAuthor = false;
+            const aTxt = sanitizeContextText(authorChunks.join("").replace(/\s+/g, " ").trim(), stripInvisible);
+            if (aTxt && units.length < PII_MAX_SCAN_UNITS) units.push({ layer: "comments", hiddenLayer: true, anchor: "comment:" + cp + "#author" + authIdx, text: aTxt });
+            authIdx += 1;
+            authorChunks = [];
+          } else if (local === "comment" || local === "threadedComment") {
+            const txt = sanitizeContextText(chunks.join(" ").replace(/\s+/g, " ").trim(), stripInvisible);
+            if (txt && units.length < PII_MAX_SCAN_UNITS) units.push({ layer: "comments", hiddenLayer: true, anchor: "comment:" + cp + "#" + idx, text: txt });
+            idx += 1;
+            chunks = [];
+          }
+        },
+      });
+    }
+
+    const personParts = [...partMap.keys()].filter((p) => /^xl\/persons\/.*\.xml$/i.test(p)).sort(compareCodepoints);
+    for (const pp of personParts) {
+      const xml = getCleanXml(partMap, pp);
+      if (!xml) continue;
+      let idx = 0;
+      scanXmlLinear(xml, {
+        onOpen(local, attrs) {
+          if (local !== "person") return;
+          const vals = [attrs.displayName, attrs.userId].map((v) => sanitizeContextText(v || "", stripInvisible).trim()).filter(Boolean);
+          if (vals.length > 0 && units.length < PII_MAX_SCAN_UNITS) {
+            units.push({ layer: "comments", hiddenLayer: true, anchor: "comment:" + pp + "#person" + idx, text: vals.join(" ") });
+            idx += 1;
+          }
+        },
+      });
+    }
+
+    piiExtractCommonOoxmlHidden(partMap, stripInvisible, includeHidden, units);
+    return units;
+  }
+
+  function piiExtractPptxUnits(partMap, stripInvisible, includeHidden) {
+    const units = [];
+    const deck = parsePptx(partMap, { stripInvisible });
+    for (const s of deck.slides || []) {
+      const layer = s.hidden ? "hidden_slide" : "visible";
+      const hiddenLayer = Boolean(s.hidden);
+      for (const para of s.paragraphs || []) {
+        if (units.length >= PII_MAX_SCAN_UNITS) break;
+        if (para) units.push({ layer, hiddenLayer, anchor: s.anchor, text: para });
+      }
+      for (let ti = 0; ti < (s.tables || []).length; ti += 1) {
+        const tbl = s.tables[ti] || [];
+        for (let r = 0; r < tbl.length; r += 1) {
+          const row = tbl[r] || [];
+          for (let c = 0; c < row.length; c += 1) {
+            if (units.length >= PII_MAX_SCAN_UNITS) break;
+            const cell = String(row[c] || "").trim();
+            if (cell) units.push({ layer, hiddenLayer, anchor: s.anchor + "#tbl:" + ti + "[r" + (r + 1) + "c" + (c + 1) + "]", text: cell });
+          }
+        }
+      }
+      if (s.has_notes && s.notes && units.length < PII_MAX_SCAN_UNITS) {
+        units.push({ layer: "speaker_notes", hiddenLayer: true, anchor: s.notes_anchor, text: s.notes });
+      }
+    }
+
+    const commentParts = [...partMap.keys()].filter((p) => /^ppt\/comments\/.*\.xml$/i.test(p)).sort(compareCodepoints);
+    for (const cp of commentParts) {
+      const xml = getCleanXml(partMap, cp);
+      if (!xml) continue;
+      let idx = 0;
+      let inText = false;
+      let chunks = [];
+      scanXmlLinear(xml, {
+        onOpen(local, _attrs, selfClosing) {
+          if (local === "cm" && !selfClosing) chunks = [];
+          else if ((local === "text" || local === "t") && !selfClosing) inText = true;
+        },
+        onText(raw) { if (inText) chunks.push(decodeXmlEntities(raw)); },
+        onClose(local) {
+          if (local === "text" || local === "t") inText = false;
+          else if (local === "cm") {
+            const txt = sanitizeContextText(chunks.join(" ").replace(/\s+/g, " ").trim(), stripInvisible);
+            if (txt && units.length < PII_MAX_SCAN_UNITS) units.push({ layer: "comments", hiddenLayer: true, anchor: "comment:" + cp + "#" + idx, text: txt });
+            idx += 1;
+            chunks = [];
+          }
+        },
+      });
+    }
+
+    const authorParts = [...partMap.keys()].filter((p) => p === "ppt/commentauthors.xml" || p === "ppt/authors.xml").sort(compareCodepoints);
+    for (const ap of authorParts) {
+      const xml = getCleanXml(partMap, ap);
+      if (!xml) continue;
+      let idx = 0;
+      scanXmlLinear(xml, {
+        onOpen(local, attrs) {
+          if (local !== "cmAuthor" && local !== "author") return;
+          const vals = [attrs.name, attrs.initials, attrs.userId].map((v) => sanitizeContextText(v || "", stripInvisible).trim()).filter(Boolean);
+          if (vals.length > 0 && units.length < PII_MAX_SCAN_UNITS) {
+            units.push({ layer: "comments", hiddenLayer: true, anchor: "comment:" + ap + "#author" + idx, text: vals.join(" ") });
+            idx += 1;
+          }
+        },
+      });
+    }
+
+    piiExtractCommonOoxmlHidden(partMap, stripInvisible, includeHidden, units);
+    return units;
+  }
+
+  // Lightweight self-contained browser PDF stream + text-under-dark-box + /Info + XMP + /URI + /Annots + /AcroForm extractor
+  function piiU8ToLatin1(u8) {
+    const CHUNK = 32768;
+    const parts = [];
+    for (let i = 0; i < u8.length; i += CHUNK) {
+      const sub = u8.subarray(i, Math.min(u8.length, i + CHUNK));
+      let s = "";
+      for (let j = 0; j < sub.length; j += 1) s += String.fromCharCode(sub[j]);
+      parts.push(s);
+    }
+    return parts.join("");
+  }
+
+  async function piiInflateZlibBounded(slice, maxBytes) {
+    if (typeof DecompressionStream === "function") {
+      try {
+        const ds = new DecompressionStream("deflate");
+        const writer = ds.writable.getWriter();
+        writer.write(slice);
+        writer.close();
+        const reader = ds.readable.getReader();
+        const chunks = [];
+        let total = 0;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          total += value.byteLength;
+          if (total > maxBytes) {
+            try { reader.cancel(); } catch {}
+            return null;
+          }
+          chunks.push(value);
+        }
+        const out = new Uint8Array(total);
+        let off = 0;
+        for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+        return out;
+      } catch {
+        // fallback to raw deflate after 2-byte zlib header
+      }
+    }
+    if (slice.length > 2) {
+      try {
+        const r = await inflateRawBounded(slice.subarray(2), maxBytes);
+        return r && r.ok ? r.bytes : null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  function piiUnescapePdfLiteral(raw) {
+    let out = "";
+    for (let i = 0; i < raw.length; i += 1) {
+      const ch = raw[i];
+      if (ch === "\\" && i + 1 < raw.length) {
+        const nxt = raw[i + 1];
+        if (nxt === "n") { out += "\n"; i += 1; }
+        else if (nxt === "r") { out += "\r"; i += 1; }
+        else if (nxt === "t") { out += "\t"; i += 1; }
+        else if (nxt === "(" || nxt === ")" || nxt === "\\") { out += nxt; i += 1; }
+        else if (nxt >= "0" && nxt <= "7") {
+          let oct = nxt;
+          if (i + 2 < raw.length && raw[i + 2] >= "0" && raw[i + 2] <= "7") {
+            oct += raw[i + 2];
+            if (i + 3 < raw.length && raw[i + 3] >= "0" && raw[i + 3] <= "7") oct += raw[i + 3];
+          }
+          out += String.fromCharCode(parseInt(oct, 8) & 0xff);
+          i += oct.length;
+        } else {
+          out += nxt;
+          i += 1;
+        }
+      } else {
+        out += ch;
+      }
+    }
+    return out;
+  }
+
+  function piiDecodePdfHex(hexStr) {
+    const clean = hexStr.replace(/[^0-9A-Fa-f]/g, "");
+    if (!clean) return "";
+    const even = clean.length % 2 === 1 ? clean + "0" : clean;
+    const bytes = new Uint8Array(even.length / 2);
+    for (let i = 0; i < even.length; i += 2) bytes[i / 2] = parseInt(even.slice(i, i + 2), 16);
+    if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff && UTF16BE_DECODER) {
+      return UTF16BE_DECODER.decode(bytes.subarray(2));
+    }
+    if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe && UTF16LE_DECODER) {
+      return UTF16LE_DECODER.decode(bytes.subarray(2));
+    }
+    return piiU8ToLatin1(bytes);
+  }
+
+  function piiExtractPdfKeyStrings(corpora, key, maxVals) {
+    const out = [];
+    const seen = new Set();
+    const re = new RegExp("/" + key + "(?![A-Za-z0-9_])\\s*(?:\\(((?:\\\\.|[^\\\\()])*)\\)|<([0-9A-Fa-f\\s]{2,2048})>)", "g");
+    for (const c of corpora) {
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(c)) !== null) {
+        const val = m[1] !== undefined ? piiUnescapePdfLiteral(m[1]) : piiDecodePdfHex(m[2] || "");
+        const trimmed = val.trim();
+        if (trimmed && !seen.has(trimmed)) {
+          seen.add(trimmed);
+          out.push(trimmed);
+          if (out.length >= maxVals) return out;
+        }
+      }
+    }
+    return out;
+  }
+
+  function piiParsePdfSpansAndDarkRects(streamText) {
+    const spans = [];
+    const rects = [];
+    let darkFill = false;
+    let curX = 0;
+    let curY = 0;
+    let inBt = false;
+    let pendingRect = null;
+
+    // Linear scan over lines / graphics + BT..ET operators
+    const tokenRe =
+      /\(((?:\\.|[^\\()])*)\)|\[([^\]]{0,16384})\]|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(re)\b|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(Tm)\b|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(Td|TD)\b|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(k)\b|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(rg)\b|(-?\d+(?:\.\d+)?)\s+(g)\b|\b(BT|ET|Tj|TJ|f\*?|F|B\*?)\b/g;
+    let lastLit = "";
+    let lastArr = "";
+    let m;
+    while ((m = tokenRe.exec(streamText)) !== null && spans.length < 4000 && rects.length < 4000) {
+      if (m[1] !== undefined) { lastLit = piiUnescapePdfLiteral(m[1]); continue; }
+      if (m[2] !== undefined) { lastArr = m[2]; continue; }
+      if (m[7] === "re") {
+        const x = Number(m[3]), y = Number(m[4]), w = Number(m[5]), h = Number(m[6]);
+        const x1 = Math.min(x, x + w), x2 = Math.max(x, x + w);
+        const y1 = Math.min(y, y + h), y2 = Math.max(y, y + h);
+        if (x2 - x1 >= 4 && y2 - y1 >= 4) pendingRect = { x1, y1, x2, y2 };
+        else pendingRect = null;
+        continue;
+      }
+      if (m[14] === "Tm") { curX = Number(m[12]); curY = Number(m[13]); continue; }
+      if (m[17] === "Td" || m[17] === "TD") { curX += Number(m[15]); curY += Number(m[16]); continue; }
+      if (m[22] === "k") {
+        const c = Number(m[18]), mg = Number(m[19]), yk = Number(m[20]), k = Number(m[21]);
+        darkFill = k >= 0.85 || (c >= 0.6 && mg >= 0.6 && yk >= 0.6);
+        continue;
+      }
+      if (m[26] === "rg") {
+        darkFill = Number(m[23]) <= 0.2 && Number(m[24]) <= 0.2 && Number(m[25]) <= 0.2;
+        continue;
+      }
+      if (m[28] === "g") { darkFill = Number(m[27]) <= 0.2; continue; }
+      const op = m[29];
+      if (op === "BT") { inBt = true; curX = 0; curY = 0; }
+      else if (op === "ET") { inBt = false; }
+      else if (op === "Tj" && inBt && lastLit) {
+        spans.push({ text: lastLit, x: curX, y: curY });
+        lastLit = "";
+      } else if (op === "TJ" && inBt && lastArr) {
+        const lits = [];
+        const subRe = /\(((?:\\.|[^\\()])*)\)/g;
+        let sm;
+        while ((sm = subRe.exec(lastArr)) !== null) lits.push(piiUnescapePdfLiteral(sm[1]));
+        const joined = lits.join("");
+        if (joined) spans.push({ text: joined, x: curX, y: curY });
+        lastArr = "";
+      } else if ((op === "f" || op === "f*" || op === "F" || op === "B" || op === "B*") && darkFill && pendingRect) {
+        rects.push(pendingRect);
+        pendingRect = null;
+      }
+    }
+    return { spans, rects };
+  }
+
+  function piiExtractPdfDarkAnnotRects(text) {
+    const rects = [];
+    const subRe = /\/Subtype\s*\/(Redact|Square)\b/g;
+    let m;
+    while ((m = subRe.exec(text)) !== null && rects.length < 1000) {
+      const start = Math.max(0, text.lastIndexOf("<<", m.index));
+      const end = text.indexOf(">>", m.index);
+      if (end === -1 || end - start > 4096) continue;
+      const dict = text.slice(start, end + 2);
+      const rm = /\/Rect\s*\[\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s*\]/.exec(dict);
+      if (!rm) continue;
+      const x1 = Math.min(Number(rm[1]), Number(rm[3]));
+      const x2 = Math.max(Number(rm[1]), Number(rm[3]));
+      const y1 = Math.min(Number(rm[2]), Number(rm[4]));
+      const y2 = Math.max(Number(rm[2]), Number(rm[4]));
+      if (x2 - x1 < 4 || y2 - y1 < 4) continue;
+      const isRedact = m[1] === "Redact";
+      const colorM = /\/(?:IC|C)\s*\[\s*([^\]]{1,64})\]/.exec(dict);
+      let isDark = isRedact;
+      if (colorM) {
+        const nums = colorM[1].trim().split(/\s+/).map(Number).filter((n) => !Number.isNaN(n));
+        if (nums.length === 1) isDark = nums[0] <= 0.2;
+        else if (nums.length === 3) isDark = nums[0] <= 0.2 && nums[1] <= 0.2 && nums[2] <= 0.2;
+        else if (nums.length === 4) isDark = nums[3] >= 0.85;
+      }
+      if (isDark) rects.push({ x1, y1, x2, y2 });
+    }
+    return rects;
+  }
+
+  function piiSpanOverlapsRect(sp, rc) {
+    return sp.x >= rc.x1 - 8 && sp.x <= rc.x2 + 4 && sp.y >= rc.y1 - 8 && sp.y <= rc.y2 + 8;
+  }
+
+  function piiBuildRectGrid(rects) {
+    const grid = new Map();
+    for (const r of rects) {
+      const gx0 = Math.floor((r.x1 - 8) / 64);
+      const gx1 = Math.floor((r.x2 + 4) / 64);
+      const gy0 = Math.floor((r.y1 - 8) / 64);
+      const gy1 = Math.floor((r.y2 + 8) / 64);
+      if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 400) {
+        if (!grid.has("BIG")) grid.set("BIG", []);
+        grid.get("BIG").push(r);
+        continue;
+      }
+      for (let gx = gx0; gx <= gx1; gx += 1) {
+        for (let gy = gy0; gy <= gy1; gy += 1) {
+          const k = gx + "," + gy;
+          if (!grid.has(k)) grid.set(k, []);
+          grid.get(k).push(r);
+        }
+      }
+    }
+    return grid;
+  }
+
+  function piiSpanOverlapsGrid(sp, grid) {
+    if (grid.size === 0) return false;
+    const big = grid.get("BIG");
+    if (big && big.some((r) => piiSpanOverlapsRect(sp, r))) return true;
+    const bucket = grid.get(Math.floor(sp.x / 64) + "," + Math.floor(sp.y / 64));
+    return Boolean(bucket && bucket.some((r) => piiSpanOverlapsRect(sp, r)));
+  }
+
+  async function piiExtractPdfUnits(u8, stripInvisible) {
+    const latin1 = piiU8ToLatin1(u8);
+    const decodedParts = [];
+    const streamRe = /stream\r?\n/g;
+    let sm;
+    let inflatedCount = 0;
+    let totalInflated = 0;
+    while ((sm = streamRe.exec(latin1)) !== null && inflatedCount < 64 && totalInflated < 12 * 1024 * 1024) {
+      const hdrStart = Math.max(0, sm.index - 512);
+      const hdr = latin1.slice(hdrStart, sm.index);
+      const dataStart = sm.index + sm[0].length;
+      const endPos = latin1.indexOf("endstream", dataStart);
+      if (endPos === -1) break;
+      if (/\/FlateDecode\b/.test(hdr)) {
+        let dataEnd = endPos;
+        if (dataEnd > dataStart && u8[dataEnd - 1] === 0x0a) dataEnd -= 1;
+        if (dataEnd > dataStart && u8[dataEnd - 1] === 0x0d) dataEnd -= 1;
+        const inflated = await piiInflateZlibBounded(u8.subarray(dataStart, dataEnd), 2 * 1024 * 1024);
+        if (inflated) {
+          totalInflated += inflated.length;
+          inflatedCount += 1;
+          decodedParts.push(piiU8ToLatin1(inflated));
+        }
+      }
+      streamRe.lastIndex = endPos + 9;
+    }
+
+    const corpora = [latin1, ...decodedParts];
+    const perStream = [];
+    const allDarkRects = [];
+    const allAnnotRects = [];
+    for (let ci = 0; ci < corpora.length; ci += 1) {
+      const { spans, rects } = piiParsePdfSpansAndDarkRects(corpora[ci]);
+      const annotRects = piiExtractPdfDarkAnnotRects(corpora[ci]);
+      for (const rc of rects) allDarkRects.push(rc);
+      for (const rc of annotRects) { allDarkRects.push(rc); allAnnotRects.push(rc); }
+      perStream.push({ idx: ci, spans, streamRects: rects });
+    }
+    const allDarkGrid = piiBuildRectGrid(allDarkRects);
+
+    const units = [];
+    for (const entry of perStream) {
+      const visParts = [];
+      const underParts = [];
+      const grid = entry.streamRects.length > 0 ? piiBuildRectGrid([...entry.streamRects, ...allAnnotRects]) : allDarkGrid;
+      for (const sp of entry.spans) {
+        const txt = sanitizeContextText(sp.text, stripInvisible);
+        if (!txt) continue;
+        if (piiSpanOverlapsGrid(sp, grid)) underParts.push(txt);
+        else visParts.push(txt);
+      }
+      if (underParts.length > 0 && units.length < PII_MAX_SCAN_UNITS) {
+        units.push({ layer: "pdf_under_redaction_overlay", hiddenLayer: true, anchor: "pdf:stream#" + entry.idx + "#overlay", text: underParts.join(" ") });
+      }
+      if (visParts.length > 0 && units.length < PII_MAX_SCAN_UNITS) {
+        units.push({ layer: "pdf_visible_text", hiddenLayer: false, anchor: "pdf:stream#" + entry.idx, text: visParts.join(" ") });
+      }
+    }
+
+    for (const key of PII_PDF_INFO_KEYS) {
+      for (const v of piiExtractPdfKeyStrings(corpora, key, 2)) {
+        const clean = sanitizeContextText(v, stripInvisible);
+        if (clean && units.length < PII_MAX_SCAN_UNITS) {
+          units.push({ layer: "pdf_metadata", hiddenLayer: true, anchor: "pdf:info#" + key, text: clean });
+        }
+      }
+    }
+
+    for (let ci = 0; ci < corpora.length; ci += 1) {
+      let cursor = 0;
+      let pktIdx = 0;
+      while (pktIdx < 16) {
+        const xmpStart = corpora[ci].indexOf("<x:xmpmeta", cursor);
+        if (xmpStart === -1) break;
+        const xmpEnd = corpora[ci].indexOf("</x:xmpmeta>", xmpStart);
+        const nextCursor = xmpEnd !== -1 ? xmpEnd + 12 : Math.min(corpora[ci].length, xmpStart + 16384);
+        const xmpXml = corpora[ci].slice(xmpStart, nextCursor);
+        const xmpTexts = [];
+        scanXmlLinear(xmpXml, {
+          onOpen(_local, attrs) {
+            for (const k of Object.keys(attrs)) {
+              if (k === "xmlns" || k.startsWith("xmlns:")) continue;
+              const localAttr = (k.includes(":") ? k.slice(k.indexOf(":") + 1) : k).toLowerCase();
+              if (PII_XMP_SKIP_ATTRS.has(localAttr)) continue;
+              const av = sanitizeContextText(attrs[k].replace(/\s+/g, " ").trim(), stripInvisible);
+              if (av) xmpTexts.push(av);
+            }
+          },
+          onText(raw) {
+            const t = sanitizeContextText(decodeXmlEntities(raw).replace(/\s+/g, " ").trim(), stripInvisible);
+            if (t) xmpTexts.push(t);
+          },
+        });
+        if (xmpTexts.length > 0 && units.length < PII_MAX_SCAN_UNITS) {
+          units.push({ layer: "pdf_metadata", hiddenLayer: true, anchor: pktIdx === 0 ? "pdf:xmp#" + ci : "pdf:xmp#" + ci + "#" + pktIdx, text: xmpTexts.join(" ") });
+        }
+        pktIdx += 1;
+        if (nextCursor <= cursor) break;
+        cursor = nextCursor;
+      }
+    }
+
+    const uris = piiExtractPdfKeyStrings(corpora, "URI", 200);
+    for (let ui = 0; ui < uris.length; ui += 1) {
+      const clean = sanitizeContextText(uris[ui], stripInvisible);
+      if (clean && units.length < PII_MAX_SCAN_UNITS) units.push({ layer: "pdf_link_uri", hiddenLayer: true, anchor: "pdf:uri#" + ui, text: clean });
+    }
+    const annots = piiExtractPdfKeyStrings(corpora, "Contents", 200);
+    for (let ai = 0; ai < annots.length; ai += 1) {
+      const clean = sanitizeContextText(annots[ai], stripInvisible);
+      if (clean && units.length < PII_MAX_SCAN_UNITS) units.push({ layer: "pdf_annotation", hiddenLayer: true, anchor: "pdf:annot#" + ai, text: clean });
+    }
+    for (const aKey of ["T", "Subj", "RC", "OverlayText"]) {
+      const vals = piiExtractPdfKeyStrings(corpora, aKey, 200);
+      for (let ai = 0; ai < vals.length; ai += 1) {
+        const clean = sanitizeContextText(vals[ai], stripInvisible);
+        if (clean && units.length < PII_MAX_SCAN_UNITS) units.push({ layer: "pdf_annotation", hiddenLayer: true, anchor: "pdf:annot#" + aKey + "#" + ai, text: clean });
+      }
+    }
+    const forms = piiExtractPdfKeyStrings(corpora, "V", 200);
+    for (let fi = 0; fi < forms.length; fi += 1) {
+      const clean = sanitizeContextText(forms[fi], stripInvisible);
+      if (clean && units.length < PII_MAX_SCAN_UNITS) units.push({ layer: "pdf_form_field", hiddenLayer: true, anchor: "pdf:form#" + fi, text: clean });
+    }
+
+    return { units, isEncrypted: /\/Encrypt\b/.test(latin1), hasOverlay: units.some((u) => u.layer === "pdf_under_redaction_overlay") };
+  }
+
+  function piiApplyBudget(findings, maxTokens) {
+    const out = [];
+    let usedTokens = 0;
+    let truncated = false;
+    for (const f of findings) {
+      const tentative = [...out, f];
+      const cost = estimateTokens(tentative);
+      if (cost > maxTokens && out.length > 0) { truncated = true; break; }
+      if (cost > maxTokens) {
+        const compact = {
+          finding_id: f.finding_id,
+          rule_id: f.rule_id,
+          severity: f.severity,
+          layer: f.layer,
+          hidden_layer: f.hidden_layer,
+          anchor: truncateTextByTokens(String(f.anchor || ""), 12).text,
+          masked_preview: truncateTextByTokens(String(f.masked_preview || ""), 12).text,
+        };
+        if (estimateTokens([compact]) <= maxTokens) { out.push(compact); usedTokens = estimateTokens(out); }
+        truncated = true;
+        break;
+      }
+      out.push(f);
+      usedTokens = cost;
+    }
+    return { findingsOut: out, usedTokens, truncated };
+  }
+
+  async function scanDocumentPiiBytes(inputBytes, opts) {
+    const safeOpts = opts && typeof opts === "object" ? opts : {};
+    const maxTokens = clampMaxTokens("L2", safeOpts.max_tokens);
+    const stripInvisible = safeOpts.strip_invisible_unicode !== false;
+    const includeHidden = Boolean(safeOpts.include_hidden);
+    const u8 = toUint8Array(inputBytes);
+    const byteLen = u8 ? u8.length : 0;
+    const etag = byteLen > 0 ? sha256Hex(u8) : "";
+
+    const invalidBase = {
+      engine_version: ENGINE_VERSION,
+      valid_document: false,
+      format: "unknown",
+      bytes: byteLen,
+      etag_sha256: etag,
+      content_trust: "untrusted_document_data",
+      security_notice: UNTRUSTED_NOTICE,
+      zero_echo_masked: true,
+      sanitized_invisible_unicode: stripInvisible,
+      include_hidden: includeHidden,
+      passed: false,
+      status: "invalid",
+      risk_level: "invalid",
+      score: 0,
+    };
+
+    if (!u8 || byteLen === 0) return { ...invalidBase, error: "Empty or invalid input buffer." };
+
+    const headStr = piiU8ToLatin1(u8.subarray(0, Math.min(byteLen, 1024)));
+    const isPdf = /%PDF-\d+\.\d+/.test(headStr);
+
+    let format = "unknown";
+    let units = [];
+    let docSecuritySummary = null;
+
+    if (isPdf) {
+      if (byteLen > PII_MAX_PDF_BYTES) {
+        return { ...invalidBase, format: "pdf", error: "PDF exceeds " + PII_MAX_PDF_BYTES + " byte local audit limit." };
+      }
+      format = "pdf";
+      const pdfInfo = await piiExtractPdfUnits(u8, stripInvisible);
+      units = pdfInfo.units;
+      docSecuritySummary = {
+        risk_level: pdfInfo.hasOverlay ? "high" : pdfInfo.isEncrypted ? "medium" : "clean",
+        is_encrypted: pdfInfo.isEncrypted,
+        possible_overlay_redaction_risk: pdfInfo.hasOverlay,
+      };
+    } else {
+      if (byteLen > MAX_OOXML_BYTES) {
+        return { ...invalidBase, error: "Document exceeds " + MAX_OOXML_BYTES + " byte local audit limit." };
+      }
+      const ooxmlAudit = await inspectOoxmlBytes(u8, { fileName: safeOpts.fileName || "document.ooxml" });
+      docSecuritySummary = buildContextSecuritySummary(ooxmlAudit);
+      if (!ooxmlAudit.valid_ooxml_package || !["docx", "xlsx", "pptx"].includes(ooxmlAudit.format)) {
+        return {
+          ...invalidBase,
+          format: ooxmlAudit.format || "unknown",
+          document_security_summary: docSecuritySummary,
+          error: "Unsupported or invalid document package: " + ((ooxmlAudit.findings && ooxmlAudit.findings[0]) || "not a valid PDF or OOXML (.docx/.xlsx/.pptx) file."),
+        };
+      }
+      if (ooxmlAudit.signals && (ooxmlAudit.signals.has_zip_slip || Number(ooxmlAudit.signals.duplicate_zip_entries_count || 0) > 0)) {
+        return {
+          ...invalidBase,
+          format: ooxmlAudit.format,
+          document_security_summary: docSecuritySummary,
+          error: "Archive rejected (fail-closed): Zip-Slip path traversal or duplicate ZIP entry shadowing detected.",
+        };
+      }
+      format = ooxmlAudit.format;
+      const pkg = await parseZipPackage(u8);
+      const partMap = buildPartMap(pkg.xmlTexts);
+      if (format === "docx") units = piiExtractDocxUnits(partMap, stripInvisible, includeHidden);
+      else if (format === "xlsx") units = piiExtractXlsxUnits(partMap, stripInvisible, includeHidden);
+      else units = piiExtractPptxUnits(partMap, stripInvisible, includeHidden);
+    }
+
+    const rawFindings = [];
+    for (const unit of units) {
+      if (rawFindings.length >= PII_MAX_RAW_FINDINGS) break;
+      const found = piiBuildFindingsForUnit(unit, includeHidden, PII_MAX_RAW_FINDINGS - rawFindings.length);
+      for (const f of found) rawFindings.push(f);
+    }
+
+    rawFindings.sort(
+      (a, b) =>
+        (PII_SEV_PRIO[a.severity] - PII_SEV_PRIO[b.severity]) ||
+        ((a.hidden_layer ? 0 : 1) - (b.hidden_layer ? 0 : 1)) ||
+        compareCodepoints(a.rule_id, b.rule_id) ||
+        compareCodepoints(a.anchor, b.anchor) ||
+        (a._spanStart - b._spanStart)
+    );
+
+    let highCount = 0;
+    let mediumCount = 0;
+    let lowCount = 0;
+    let hiddenLayerFindings = 0;
+    let visibleLayerFindings = 0;
+    let underOverlay = 0;
+    const byLayer = {};
+    const byRule = {};
+
+    const numbered = rawFindings.map((f, idx) => {
+      if (f.severity === "high") highCount += 1;
+      else if (f.severity === "medium") mediumCount += 1;
+      else lowCount += 1;
+      if (f.hidden_layer) hiddenLayerFindings += 1;
+      else visibleLayerFindings += 1;
+      if (f.layer === "pdf_under_redaction_overlay") underOverlay += 1;
+      byLayer[f.layer] = (byLayer[f.layer] || 0) + 1;
+      byRule[f.rule_id] = (byRule[f.rule_id] || 0) + 1;
+      const { _spanStart, ...rest } = f;
+      return { finding_id: "PII-" + String(idx + 1).padStart(3, "0"), ...rest };
+    });
+
+    const sortedByLayer = {};
+    for (const k of Object.keys(byLayer).sort(compareCodepoints)) sortedByLayer[k] = byLayer[k];
+    const sortedByRule = {};
+    for (const k of Object.keys(byRule).sort(compareCodepoints)) sortedByRule[k] = byRule[k];
+
+    const { findingsOut, usedTokens, truncated } = piiApplyBudget(numbered, maxTokens);
+    let riskLevel = "clean";
+    let status = "pass";
+    if (highCount > 0 || underOverlay > 0) { riskLevel = "high"; status = "fail"; }
+    else if (mediumCount > 0 || hiddenLayerFindings > 0) { riskLevel = "medium"; status = "warning"; }
+    else if (lowCount > 0) { riskLevel = "low"; status = "warning"; }
+    const score = Math.max(0, 100 - highCount * 25 - hiddenLayerFindings * 10 - mediumCount * 10 - lowCount * 3);
+
+    return {
+      engine_version: ENGINE_VERSION,
+      valid_document: true,
+      format,
+      bytes: byteLen,
+      etag_sha256: etag,
+      content_trust: "untrusted_document_data",
+      security_notice: UNTRUSTED_NOTICE,
+      zero_echo_masked: true,
+      sanitized_invisible_unicode: stripInvisible,
+      include_hidden: includeHidden,
+      passed: status !== "fail",
+      status,
+      risk_level: riskLevel,
+      score,
+      summary: {
+        units_scanned: units.length,
+        total_findings: numbered.length,
+        high_count: highCount,
+        medium_count: mediumCount,
+        low_count: lowCount,
+        visible_layer_findings: visibleLayerFindings,
+        hidden_layer_findings: hiddenLayerFindings,
+        under_redaction_overlay_findings: underOverlay,
+        by_layer: sortedByLayer,
+        by_rule: sortedByRule,
+      },
+      budget: {
+        max_tokens: maxTokens,
+        returned_est_tokens: usedTokens,
+        truncated: truncated || rawFindings.length >= PII_MAX_RAW_FINDINGS,
+      },
+      document_security_summary: docSecuritySummary,
+      findings: findingsOut,
+    };
+  }
+
   const api = {
     VERSION: ENGINE_VERSION,
     MAX_OOXML_BYTES,
     SARIF_VERIFY_RULES,
     SARIF_RECONCILE_RULES,
+    SARIF_PII_RULES,
     inspectOoxmlBytes,
     extractOoxmlContextBytes,
     diffOoxmlBytes,
     verifyOoxmlQualityBytes,
     traceOoxmlLineageBytes,
     reconcileOoxmlNumbersBytes,
+    scanDocumentPiiBytes,
+    luhnCheck,
+    verifyIbanMod97,
+    verifyCnResidentId,
     normalizeFormulaToR1C1,
     shiftSharedFormula,
     extractFormulaRefs,
