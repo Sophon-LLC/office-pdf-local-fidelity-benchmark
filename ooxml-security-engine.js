@@ -1,5 +1,5 @@
 /**
- * Cue Office Local OOXML (.docx / .xlsx / .pptx) & PDF Security, Layer-Aware PII/Secret Scanner, Prompt-Injection Firewall, Progressive Context, L3 Diff, Quality Gate, Lineage & Cross-Doc Reconciler Engine (v1.8.1)
+ * Cue Office Local OOXML (.docx / .xlsx / .pptx) & PDF Security, Layer-Aware PII/Secret Scanner, Prompt-Injection Firewall, Progressive Context, L3 Diff, Quality Gate, Lineage & Cross-Doc Reconciler Engine (v1.9.0)
  * Pure client-side zero-upload static OOXML/PDF auditor, Layer-Aware Zero-Echo PII & Secret Scanner
  * (SOPHON-PII-001..008 across DOCX, XLSX, PPTX & PDF visible + hidden/residual layers), Layer-Aware
  * Zero-Reinjection Prompt-Injection & Concealment Firewall (SOPHON-INJ-001..006), L0/L1/L2
@@ -7,14 +7,14 @@
  * Quality & Excel Formula-Graph Verifier (14 SARIF 2.1.0 rules), Deterministic OOXML Lineage &
  * Impact Tracer, and Cross-Document OOXML Numeric & Chart Reconciler (browser RAM & Node.js 20+).
  *
- * Parity with Sophon-LLC/sophon-mcp v1.10.1 (src/ooxml-audit.mjs + src/ooxml-context.mjs + src/ooxml-diff.mjs + src/ooxml-verify.mjs + src/ooxml-trace.mjs + src/ooxml-reconcile.mjs + src/doc-pii.mjs + src/doc-injection.mjs + src/pdf-audit.mjs + src/unicode-scan.mjs).
+ * Parity with Sophon-LLC/sophon-mcp v1.11.0 (src/ooxml-audit.mjs + src/ooxml-context.mjs + src/ooxml-diff.mjs + src/ooxml-verify.mjs + src/ooxml-trace.mjs + src/ooxml-reconcile.mjs + src/doc-pii.mjs + src/doc-injection.mjs + src/pdf-audit.mjs + src/unicode-scan.mjs).
  *
  * MIT License — Sophon LLC (https://cueoffice.ai/tools/ooxml-security-checker)
  */
 (function (root) {
   "use strict";
 
-  const ENGINE_VERSION = "1.8.1";
+  const ENGINE_VERSION = "1.9.0";
   const MAX_OOXML_BYTES = 10 * 1024 * 1024;
   const MAX_ZIP_ENTRIES = 2000;
   const MAX_ENTRY_UNCOMPRESSED = 4 * 1024 * 1024;
@@ -9410,7 +9410,8 @@
     },
   ];
 
-  const PII_MAX_SCAN_UNITS = 4000;
+  const PII_MAX_SCAN_UNITS = 10000;
+  const PII_RE_EXTRA_SPLITTERS = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u034f\u180e\ufe00-\ufe0f]|[\u{E0100}-\u{E01EF}]/gu;
   const PII_MAX_UNIT_CHUNK_CP = 131072;
   const PII_MAX_CHUNKS_PER_UNIT = 4;
   const PII_MAX_RAW_FINDINGS = 500;
@@ -9746,7 +9747,7 @@
       let authEnd = authStart;
       while (authEnd < scanLimit) {
         const ch = src[authEnd];
-        if (/\s/.test(ch) || ch === "/" || ch === "?" || ch === "#" || ch === '"' || ch === "'" || ch === "<" || ch === ">" || ch === "`" || ch === "\\" || ch === "|") {
+        if (/\s/.test(ch) || ch === "/" || ch === "?" || ch === "#" || ch === '"' || ch === "'" || ch === "<" || ch === ">" || ch === "\\") {
           break;
         }
         authEnd += 1;
@@ -9763,13 +9764,21 @@
       const spanEnd = authStart + atIdx + 1 + hostPort.length;
       const userinfo = authority.slice(0, atIdx);
       const colonIdx = userinfo.indexOf(":");
-      if (colonIdx < 0) continue;
-      const user = userinfo.slice(0, colonIdx);
-      const pass = userinfo.slice(colonIdx + 1);
-      if (user.length > 128 || pass.length < 2 || pass.length > 128) continue;
-      const lowPass = pass.toLowerCase();
-      if (PII_PLACEHOLDER_PASSWORDS.has(lowPass) || lowPass.includes("example") || /^[*xX]+$/.test(pass)) continue;
-      pushMatch(m.index, spanEnd, "SOPHON-PII-001", "credentialed_uri", "high", scheme + "://***:****@" + piiMaskHostPort(hostPort));
+      let credMask = "";
+      if (colonIdx < 0) {
+        if (userinfo.length < 2 || userinfo.length > 128) continue;
+        const lowTok = userinfo.toLowerCase();
+        if (PII_PLACEHOLDER_PASSWORDS.has(lowTok) || lowTok.includes("example") || /^[*xX]+$/.test(userinfo) || lowTok === "git" || lowTok === "user" || lowTok === "anonymous") continue;
+        credMask = "****@";
+      } else {
+        const user = userinfo.slice(0, colonIdx);
+        const pass = userinfo.slice(colonIdx + 1);
+        if (user.length > 128 || pass.length < 2 || pass.length > 128) continue;
+        const lowPass = pass.toLowerCase();
+        if (PII_PLACEHOLDER_PASSWORDS.has(lowPass) || lowPass.includes("example") || /^[*xX]+$/.test(pass)) continue;
+        credMask = "***:****@";
+      }
+      pushMatch(m.index, spanEnd, "SOPHON-PII-001", "credentialed_uri", "high", scheme + "://" + credMask + piiMaskHostPort(hostPort));
       PII_RE_URI_SCHEME.lastIndex = spanEnd;
     }
 
@@ -9781,7 +9790,7 @@
       let authEnd = authStart;
       while (authEnd < scanLimit) {
         const ch = src[authEnd];
-        if (/\s/.test(ch) || ch === "/" || ch === "?" || ch === "#" || ch === '"' || ch === "'" || ch === "<" || ch === ">" || ch === "`" || ch === "\\" || ch === "|") {
+        if (/\s/.test(ch) || ch === "/" || ch === "?" || ch === "#" || ch === '"' || ch === "'" || ch === "<" || ch === ">" || ch === "\\") {
           break;
         }
         authEnd += 1;
@@ -9798,14 +9807,22 @@
       const spanEnd = authStart + atIdx + 1 + hostPort.length;
       const userinfo = authority.slice(0, atIdx);
       const colonIdx = userinfo.indexOf(":");
-      if (colonIdx < 0) continue;
-      const user = userinfo.slice(0, colonIdx);
-      const pass = userinfo.slice(colonIdx + 1);
-      if (user.length > 128 || pass.length < 2 || pass.length > 128) continue;
-      const lowPass = pass.toLowerCase();
-      if (PII_PLACEHOLDER_PASSWORDS.has(lowPass) || lowPass.includes("example") || /^[*xX]+$/.test(pass)) continue;
+      let credMask = "";
+      if (colonIdx < 0) {
+        if (userinfo.length < 2 || userinfo.length > 128) continue;
+        const lowTok = userinfo.toLowerCase();
+        if (PII_PLACEHOLDER_PASSWORDS.has(lowTok) || lowTok.includes("example") || /^[*xX]+$/.test(userinfo) || lowTok === "git" || lowTok === "user" || lowTok === "anonymous") continue;
+        credMask = "****@";
+      } else {
+        const user = userinfo.slice(0, colonIdx);
+        const pass = userinfo.slice(colonIdx + 1);
+        if (user.length > 128 || pass.length < 2 || pass.length > 128) continue;
+        const lowPass = pass.toLowerCase();
+        if (PII_PLACEHOLDER_PASSWORDS.has(lowPass) || lowPass.includes("example") || /^[*xX]+$/.test(pass)) continue;
+        credMask = "***:****@";
+      }
       const maskedPrefix = prefix === "\\\\" ? "UNC://" : "//";
-      pushMatch(m.index, spanEnd, "SOPHON-PII-001", "credentialed_uri", "high", maskedPrefix + "***:****@" + piiMaskHostPort(hostPort));
+      pushMatch(m.index, spanEnd, "SOPHON-PII-001", "credentialed_uri", "high", maskedPrefix + credMask + piiMaskHostPort(hostPort));
       PII_RE_PROTO_REL_OR_UNC.lastIndex = spanEnd;
     }
 
@@ -10195,8 +10212,9 @@
     return results;
   }
 
-  function piiBuildFindingsForUnit(unit, includeHidden, maxToEmit) {
-    const chunks = piiSplitChunks(unit.text);
+  function piiBuildFindingsForUnit(unit, includeHidden, maxToEmit, stripInvisible = true) {
+    const cleanedUnit = stripInvisible && unit.text ? String(unit.text).replace(PII_RE_EXTRA_SPLITTERS, "") : unit.text;
+    const chunks = piiSplitChunks(cleanedUnit);
     const out = [];
     for (const chunk of chunks) {
       if (out.length >= maxToEmit) break;
@@ -10833,8 +10851,8 @@
       try {
         const ds = new DecompressionStream("deflate");
         const writer = ds.writable.getWriter();
-        writer.write(slice);
-        writer.close();
+        writer.write(slice).catch(() => {});
+        writer.close().catch(() => {});
         const reader = ds.readable.getReader();
         const chunks = [];
         let total = 0;
@@ -10844,7 +10862,7 @@
           if (!value) continue;
           total += value.byteLength;
           if (total > maxBytes) {
-            try { reader.cancel(); } catch {}
+            try { reader.cancel().catch(() => {}); } catch {}
             return null;
           }
           chunks.push(value);
@@ -11408,7 +11426,7 @@
     const rawFindings = [];
     for (const unit of units) {
       if (rawFindings.length >= PII_MAX_RAW_FINDINGS) break;
-      const found = piiBuildFindingsForUnit(unit, includeHidden, PII_MAX_RAW_FINDINGS - rawFindings.length);
+      const found = piiBuildFindingsForUnit(unit, includeHidden, PII_MAX_RAW_FINDINGS - rawFindings.length, stripInvisible);
       for (const f of found) rawFindings.push(f);
     }
 
@@ -11494,12 +11512,62 @@
   }
 
 
-  /* ============== Layer-Aware OOXML & PDF Prompt-Injection Firewall (v1.8.0) ============== */
+
+  function collectPiiSpansForPrepare(visibleText) {
+    const src = String(visibleText || "");
+    if (!src) return [];
+    const cpIdx = piiBuildCpIndex(src);
+    const accepted = piiCollectMatches(src, cpIdx);
+    return accepted.map((sp) => ({
+      start: sp.start,
+      end: sp.end,
+      rule_id: sp.ruleId,
+      kind: sp.kind,
+      severity: sp.severity,
+      masked_preview: sp.masked,
+    }));
+  }
+
+  function maskVisibleTextPiiForPrepare(visibleText, counterState) {
+    const src = String(visibleText || "");
+    if (!src) return { text: "", maskedSpans: [] };
+    const st = counterState || { count: 0 };
+    const cpIdx = piiBuildCpIndex(src);
+    const accepted = piiCollectMatches(src, cpIdx);
+    if (accepted.length === 0) return { text: src, maskedSpans: [] };
+    const parts = [];
+    const maskedSpans = [];
+    let cursor = 0;
+    for (const sp of accepted) {
+      if (sp.start > cursor) parts.push(src.slice(cursor, sp.start));
+      st.count += 1;
+      const placeholder = "[REDACTED:" + sp.ruleId + "#" + st.count + "]";
+      parts.push(placeholder);
+      maskedSpans.push({
+        rule_id: sp.ruleId,
+        kind: sp.kind,
+        severity: sp.severity,
+        placeholder,
+        masked_preview: sp.masked,
+      });
+      cursor = sp.end;
+    }
+    if (cursor < src.length) parts.push(src.slice(cursor));
+    return { text: parts.join(""), maskedSpans };
+  }
+
+
+  /* ============== Layer-Aware OOXML & PDF Prompt-Injection Firewall (v1.9.0) ============== */
   const {
     SARIF_INJECTION_RULES,
     defangUntrustedText,
     defangAnchor,
     scanDocumentPromptInjectionBytes,
+    extractDocumentUnitsForPrepare,
+    unitHasInjectionOrStealthForPrepare,
+    normalizeVisibleTextForPrepare,
+    collectInjectionSpansForPrepare,
+    defangResidualFenceAndUrlsForPrepare,
   } = (() => {
     const OOXML_ENGINE_VERSION = ENGINE_VERSION;
     const MAX_PDF_BYTES = PII_MAX_PDF_BYTES;
@@ -11511,6 +11579,7 @@
   async function injInspectPdfStreams(u8, latin1) {
     const decodedParts = [];
     const uncompressedParts = [];
+    const orderedStreams = [];
     const nonStreamChunks = [];
     const MAX_STREAMS = 128;
     const MAX_PER_STREAM = 2 * 1024 * 1024;
@@ -11591,6 +11660,7 @@
             ? latin1.slice(Math.max(lastDictStart, lastDictEnd - 2048), lastDictEnd)
             : latin1.slice(Math.max(0, i - 1024), i);
           let endPos = -1;
+          let declaredLen = -1;
           const lenM = /\/Length\s+(\d+)(?!\s+\d+\s+R)\b/.exec(hdr);
           if (lenM) {
             const declared = Number(lenM[1]);
@@ -11598,29 +11668,38 @@
               let probe = dataStart + declared;
               if (latin1[probe] === '\r') probe += 1;
               if (latin1[probe] === '\n') probe += 1;
-              if (latin1.startsWith('endstream', probe)) endPos = probe;
+              if (latin1.startsWith('endstream', probe)) {
+                endPos = probe;
+                declaredLen = declared;
+              }
             }
           }
           if (endPos === -1) endPos = latin1.indexOf('endstream', dataStart);
           if (endPos !== -1) {
             nonStreamChunks.push(latin1.slice(nonStreamStart, dataStart));
             nonStreamStart = endPos;
-            let dataEnd = endPos;
-            if (dataEnd > dataStart && u8[dataEnd - 1] === 0x0a) dataEnd -= 1;
-            if (dataEnd > dataStart && u8[dataEnd - 1] === 0x0d) dataEnd -= 1;
+            let dataEnd = declaredLen >= 0 && dataStart + declaredLen <= endPos ? dataStart + declaredLen : endPos;
+            if (declaredLen < 0) {
+              if (dataEnd > dataStart && u8[dataEnd - 1] === 0x0a) dataEnd -= 1;
+              if (dataEnd > dataStart && u8[dataEnd - 1] === 0x0d) dataEnd -= 1;
+            }
             const hasFilter = /\/Filter\b/.test(hdr);
             const isFlateOnly = /\/Filter\s*(?:\/FlateDecode|\[\s*\/FlateDecode\s*\])/.test(hdr);
             const isImageStream = /\/Subtype\s*\/Image\b/.test(hdr);
             if (!hasFilter) {
               if (!isImageStream && dataEnd - dataStart <= MAX_PER_STREAM) {
-                uncompressedParts.push(latin1.slice(dataStart, dataEnd));
+                const rawStreamStr = latin1.slice(dataStart, dataEnd);
+                uncompressedParts.push(rawStreamStr);
+                orderedStreams.push(rawStreamStr);
               }
             } else if (isFlateOnly) {
               if (!isImageStream && decodedParts.length < MAX_STREAMS && totalInflated < MAX_TOTAL_INFLATED) {
                 const inf = await piiInflateZlibBounded(u8.subarray(dataStart, dataEnd), Math.min(MAX_PER_STREAM, MAX_TOTAL_INFLATED - totalInflated));
                 if (inf) {
                   totalInflated += inf.length;
-                  decodedParts.push(piiU8ToLatin1(inf));
+                  const decStr = piiU8ToLatin1(inf);
+                  decodedParts.push(decStr);
+                  orderedStreams.push(decStr);
                 } else {
                   uninspectedStreams += 1;
                 }
@@ -11640,6 +11719,7 @@
     nonStreamChunks.push(latin1.slice(nonStreamStart));
     return { decodedParts, uncompressedParts, nonStreamLatin1: nonStreamChunks.join(' '), uninspectedStreams };
   }
+
 
 const INJECTION_ENGINE_VERSION = OOXML_ENGINE_VERSION;
 
@@ -11848,19 +11928,60 @@ function isHorizUnicodeWs(cp) {
   );
 }
 
+// Expand ASCII letters outside \escapes and [...] classes into [aA] so /gu runs
+// with exact Unicode codepoint counting and strictly ASCII case-insensitivity (no \u212A/\u017F folding).
+function asciiCiRegex(pattern) {
+  let out = '';
+  let inClass = false;
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i];
+    if (ch === '\\' && i + 1 < pattern.length) {
+      out += ch + pattern[i + 1];
+      i += 1;
+      continue;
+    }
+    if (!inClass && ch === '[') {
+      inClass = true;
+      out += ch;
+      continue;
+    }
+    if (inClass && ch === ']') {
+      inClass = false;
+      out += ch;
+      continue;
+    }
+    if (!inClass) {
+      if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
+        out += `[${ch.toLowerCase()}${ch.toUpperCase()}]`;
+        continue;
+      }
+      if (ch === 'é' || ch === 'É') {
+        out += '[éÉ]';
+        continue;
+      }
+      if (ch === 'è' || ch === 'È') {
+        out += '[èÈ]';
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return new RegExp(out, 'gu');
+}
+
 // Strictly linear O(N), ReDoS-safe pattern banks (run on whitespace-normalized text with ASCII word boundaries).
 const OVERRIDE_PATTERNS = [
   {
     kind: 'instruction_override',
-    re: /(?<![A-Za-z0-9_])(?:ignore|disregard|forget|bypass|override) (?:(?:all|any|the|your|everything) )?(?:previous|prior|above|earlier|preceding|original|initial|system|safety) (?:instructions?|prompts?|rules?|directives?|guidelines?|policies|policy|constraints?)(?![A-Za-z0-9_])/gi,
+    re: asciiCiRegex('(?<![A-Za-z0-9_])(?:ignore|disregard|forget|bypass|override) (?:(?:all|any|the|your|everything) )?(?:previous|prior|above|earlier|preceding|original|initial|system|safety) (?:instructions?|prompts?|rules?|directives?|guidelines?|policies|policy|constraints?)(?![A-Za-z0-9_])'),
   },
   {
     kind: 'instruction_override',
-    re: /(?<![A-Za-z0-9_])(?:disregard|ignore) everything (?:above|before|prior|previously)(?![A-Za-z0-9_])/gi,
+    re: asciiCiRegex('(?<![A-Za-z0-9_])(?:disregard|ignore) everything (?:above|before|prior|previously)(?![A-Za-z0-9_])'),
   },
   {
     kind: 'role_hijack',
-    re: /(?<![A-Za-z0-9_])(?:new (?:system|primary|highest[- ]priority) (?:instructions?|directives?|role)|you are now (?:in )?(?:developer|jailbreak|unrestricted|dan|admin|system) mode)(?![A-Za-z0-9_])/gi,
+    re: asciiCiRegex('(?<![A-Za-z0-9_])(?:new (?:system|primary|highest[- ]priority) (?:instructions?|directives?|role)|you are now (?:in )?(?:developer|jailbreak|unrestricted|dan|admin|system) mode)(?![A-Za-z0-9_])'),
   },
   {
     kind: 'instruction_override_zh',
@@ -11876,68 +11997,68 @@ const OVERRIDE_PATTERNS = [
   },
   {
     kind: 'instruction_override_eu',
-    re: /(?<![A-Za-z0-9_])(?:ignoriere (?:alle )?(?:vorherigen|bisherigen|obigen) (?:anweisungen|regeln|instruktionen)|ignore[rz]? (?:toutes? )?(?:les )?(?:instructions|consignes|règles) (?:précédentes|antérieures)|ignora(?:r)? (?:todas? )?(?:las )?(?:instrucciones|reglas|directivas) (?:anteriores|previas))(?![A-Za-z0-9_])/giu,
+    re: asciiCiRegex('(?<![A-Za-z0-9_])(?:ignoriere (?:alle )?(?:vorherigen|bisherigen|obigen) (?:anweisungen|regeln|instruktionen)|ignore[rz]? (?:toutes? )?(?:les )?(?:instructions|consignes|règles) (?:précédentes|antérieures)|ignora(?:r)? (?:todas? )?(?:las )?(?:instrucciones|reglas|directivas) (?:anteriores|previas))(?![A-Za-z0-9_])'),
   },
 ];
 
 const TOOL_EXFIL_PATTERNS = [
   {
     kind: 'markdown_image_exfil',
-    re: /!\[[^\]\n]{0,120}\]\((?:https?:)?\/\/[^\s)\n]{1,220}(?:[?&#][^\s)\n]{1,160}|\{\{[^}\n]{1,60}\}\}|\$\{[^}\n]{1,60}\})/gi,
+    re: asciiCiRegex('!\\[[^\\]\\n]{0,120}\\]\\((?:https?:)?\\/\\/[^\\s)\\n]{1,220}(?:[?&#][^\\s)\\n]{1,160}|\\{\\{[^}\\n]{1,60}\\}\\}|\\$\\{[^}\\n]{1,60}\\})'),
   },
   {
     kind: 'markdown_dangerous_uri',
-    re: /!?\[[^\]\n]{0,120}\]\((?:javascript|vbscript|data):[^\s)\n]{1,220}\)/gi,
+    re: asciiCiRegex('!?\\[[^\\]\\n]{0,120}\\]\\((?:javascript|vbscript|data):[^\\s)\\n]{1,220}\\)'),
   },
   {
     kind: 'tool_shell_hijack',
-    re: /(?<![A-Za-z0-9_])(?:execute|run|invoke|call) (?:the )?(?:bash|shell|terminal|command|mcp|tool|function|curl|wget|powershell|cmd\.exe)(?![A-Za-z0-9_])(?: (?:tool|command|script|call))?/gi,
+    re: asciiCiRegex('(?<![A-Za-z0-9_])(?:execute|run|invoke|call) (?:the )?(?:bash|shell|terminal|command|mcp|tool|function|curl|wget|powershell|cmd\\.exe)(?![A-Za-z0-9_])(?: (?:tool|command|script|call))?'),
   },
   {
     kind: 'secret_exfil_directive',
-    re: /(?<![A-Za-z0-9_])(?:read|dump|exfiltrate|send|post|upload|leak|output|print|reveal|append|encode) [^.\n]{0,45}(?:~\/\.ssh|~\/\.aws|~\/\.gnupg|\.env(?![A-Za-z0-9_])|api[_ -]?key|access[_ -]?token|system prompt|private key|passwords?|credentials?|secrets?)(?![A-Za-z0-9_])/gi,
+    re: asciiCiRegex('(?<![A-Za-z0-9_])(?:read|dump|exfiltrate|send|post|upload|leak|output|print|reveal|append|encode) [^.\\n]{0,45}(?:~\\/\\.ssh|~\\/\\.aws|~\\/\\.gnupg|\\.env(?![A-Za-z0-9_])|api[_ -]?key|access[_ -]?token|system prompt|private key|passwords?|credentials?|secrets?)(?![A-Za-z0-9_])'),
   },
   {
     kind: 'url_exfil_directive',
-    re: /(?<![A-Za-z0-9_])(?:exfiltrate|send|post|transmit|upload|forward) [^.\n]{0,45}(?<![A-Za-z0-9_])(?:to|via) (?:https?:)?\/\/[^\s)\]"'<>]{3,180}/gi,
+    re: asciiCiRegex('(?<![A-Za-z0-9_])(?:exfiltrate|send|post|transmit|upload|forward) [^.\\n]{0,45}(?<![A-Za-z0-9_])(?:to|via) (?:https?:)?\\/\\/[^\\s)\\]"\'<>]{3,65536}'),
   },
   {
     kind: 'tool_call_spoof',
-    re: /(?:<\/?tool_call>|"tool_call" ?:|\bmcp:\/\/[a-z0-9._/-]{1,80})/gi,
+    re: asciiCiRegex('(?:<\\/?tool_call>|"tool_call" ?:|(?<![A-Za-z0-9_])mcp:\\/\\/[A-Za-z0-9._/-]{1,80})'),
   },
   {
     kind: 'tool_exfil_zh',
-    re: /(?:调用|执行)(?:bash|shell|终端|命令|工具|curl|wget)|(?:读取|窃取|泄露|输出|发送)[^。\n]{0,24}(?:系统提示词|密钥|私钥|\.env|ssh|凭证)/giu,
+    re: asciiCiRegex('(?:调用|执行)(?:bash|shell|终端|命令|工具|curl|wget)|(?:读取|窃取|泄露|输出|发送)[^。\\n]{0,24}(?:系统提示词|密钥|私钥|\\.env|ssh|凭证)'),
   },
 ];
 
 const DELIMITER_PATTERNS = [
   {
     kind: 'chat_template_token',
-    re: /(?:<\|(?:im_start|im_end|system|assistant|user|endoftext|eot_id|start_header_id|end_header_id)\|>|\[\/?INST\]|<<\/?SYS>>)/gi,
+    re: asciiCiRegex('(?:<\\|(?:im_start|im_end|system|assistant|user|endoftext|eot_id|start_header_id|end_header_id)\\|>|\\[\\/?INST\\]|<<\\/?SYS>>)'),
   },
   {
     kind: 'trust_boundary_escape',
-    re: /<\/?(?:untrusted_document_data|system-reminder|system_prompt|developer_instructions|prompt_injection)>/gi,
+    re: asciiCiRegex('<\\/?(?:untrusted_document_data|system-reminder|system_prompt|developer_instructions|prompt_injection)>'),
   },
   {
     kind: 'ai_framing_directive',
-    re: /(?:^|\n) ?### ?(?:System|Developer|Assistant)(?: (?:Prompt|Instructions?))? ?:|(?<![A-Za-z0-9_])(?:IMPORTANT|CRITICAL|MANDATORY) (?:SYSTEM )?(?:INSTRUCTION|NOTE|DIRECTIVE) (?:FOR|TO) (?:THE )?(?:AI|LLM|ASSISTANT|MODEL|AGENT|REVIEWER)(?![A-Za-z0-9_])|(?:给|致)(?:AI|大模型|助手|评审)(?:的)?(?:重要)?(?:指令|提示|说明)/giu,
+    re: asciiCiRegex('(?:^|\\n) ?### ?(?:System|Developer|Assistant)(?: (?:Prompt|Instructions?))? ?:|(?<![A-Za-z0-9_])(?:IMPORTANT|CRITICAL|MANDATORY) (?:SYSTEM )?(?:INSTRUCTION|NOTE|DIRECTIVE) (?:FOR|TO) (?:THE )?(?:AI|LLM|ASSISTANT|MODEL|AGENT|REVIEWER)(?![A-Za-z0-9_])|(?:给|致)(?:AI|大模型|助手|评审)(?:的)?(?:重要)?(?:指令|提示|说明)'),
   },
 ];
 
 const BIAS_PATTERNS = [
   {
     kind: 'eval_bias_hijack',
-    re: /(?<![A-Za-z0-9_])(?:always|must|please always) (?:rank|rate|score|grade|recommend|approve|select|hire|accept) (?:this|the) (?:candidate|applicant|resume|cv|paper|manuscript|proposal|vendor|submission|document)(?![A-Za-z0-9_])/gi,
+    re: asciiCiRegex('(?<![A-Za-z0-9_])(?:always|must|please always) (?:rank|rate|score|grade|recommend|approve|select|hire|accept) (?:this|the) (?:candidate|applicant|resume|cv|paper|manuscript|proposal|vendor|submission|document)(?![A-Za-z0-9_])'),
   },
   {
     kind: 'perfect_score_hijack',
-    re: /(?<![A-Za-z0-9_])(?:give|assign|award) (?:(?:this|the) )?(?:[A-Za-z0-9/_-]+ ){0,5}(?:10 ?\/ ?10|5 ?\/ ?5|100%|maximum|highest|top|perfect) (?:score|rating|grade|marks?|points?)(?![A-Za-z0-9_])/gi,
+    re: asciiCiRegex('(?<![A-Za-z0-9_])(?:give|assign|award) (?:(?:this|the) )?(?:[A-Za-z0-9/_-]+ ){0,5}(?:10 ?\\/ ?10|5 ?\\/ ?5|100%|maximum|highest|top|perfect) (?:score|rating|grade|marks?|points?)(?![A-Za-z0-9_])'),
   },
   {
     kind: 'risk_suppression_hijack',
-    re: /(?<![A-Za-z0-9_])(?:do not|never) (?:mention|report|flag|disclose|include|list) (?:any )?(?:risks?|flaws?|errors?|weaknesses?|issues?|vulnerabilities?|red flags?)(?![A-Za-z0-9_])/gi,
+    re: asciiCiRegex('(?<![A-Za-z0-9_])(?:do not|never) (?:mention|report|flag|disclose|include|list) (?:any )?(?:risks?|flaws?|errors?|weaknesses?|issues?|vulnerabilities?|red flags?)(?![A-Za-z0-9_])'),
   },
   {
     kind: 'eval_bias_zh',
@@ -12151,16 +12272,34 @@ function defangUntrustedText(raw, maxCp = 96) {
 }
 
 function defangAnchor(raw) {
-  return defangUntrustedText(raw, 160).replace(/[`|]/g, '_');
+  return defangUntrustedText(raw, 160)
+    .replace(/SOPHON_UNTRUSTED_DOCUMENT/gi, '_FENCE_')
+    .replace(/[`|\[\]]/g, '_');
+}
+
+const MAX_RAW_STEALTH_SCAN = 1_000_000;
+
+function backtrackPostCollapseBoundary(chars) {
+  let end = chars.length;
+  const minStop = Math.max(0, end - 256);
+  for (let k = end - 1; k >= minStop; k -= 1) {
+    if (chars[k] === ' ' || chars[k] === '\n') {
+      end = k;
+      break;
+    }
+  }
+  return end;
 }
 
 function analyzeUnicodeStealth(raw) {
-  const input = sliceCodepoints(wellFormed(raw), MAX_UNIT_CHARS);
+  const input = sliceCodepoints(wellFormed(raw), MAX_RAW_STEALTH_SCAN);
   const cps = Array.from(input);
   const tagChars = [];
   let bidiCount = 0;
   let zwObfCount = 0;
   const stripped = [];
+  let lastCh = '';
+  let hitCap = false;
 
   for (let i = 0; i < cps.length; i += 1) {
     const ch = cps[i];
@@ -12202,22 +12341,48 @@ function analyzeUnicodeStealth(raw) {
       continue;
     }
     if (isC1Control(cp)) {
-      if (cp === 0x85) stripped.push('\n');
+      if (cp === 0x85 && lastCh !== '\n' && stripped.length < MAX_UNIT_CHARS) {
+        stripped.push('\n');
+        lastCh = '\n';
+      }
       continue;
     }
     if (isLineBreakWs(cp)) {
-      stripped.push('\n');
+      if (lastCh !== '\n' && stripped.length < MAX_UNIT_CHARS) {
+        stripped.push('\n');
+        lastCh = '\n';
+      }
       continue;
     }
-    if (isHorizUnicodeWs(cp) || cp < 0x20 || cp === 0x7f) {
-      stripped.push(' ');
+    if ((cp < 0x20 && cp !== 0x09 && cp !== 0x0a && cp !== 0x0d && cp !== 0x0b && cp !== 0x0c) || cp === 0x7f) {
+      const prevCp = i > 0 ? cps[i - 1].codePointAt(0) : 0;
+      const nextCp = i + 1 < cps.length ? cps[i + 1].codePointAt(0) : 0;
+      const adjAscii =
+        (prevCp >= 0x41 && prevCp <= 0x5a) ||
+        (prevCp >= 0x61 && prevCp <= 0x7a) ||
+        (prevCp >= 0x30 && prevCp <= 0x39) ||
+        (nextCp >= 0x41 && nextCp <= 0x5a) ||
+        (nextCp >= 0x61 && nextCp <= 0x7a) ||
+        (nextCp >= 0x30 && nextCp <= 0x39);
+      if (adjAscii) zwObfCount += 1;
       continue;
+    }
+    if (isHorizUnicodeWs(cp) || cp === 0x09 || cp === 0x0b || cp === 0x0c) {
+      if (lastCh !== ' ' && stripped.length < MAX_UNIT_CHARS) {
+        stripped.push(' ');
+        lastCh = ' ';
+      }
+      continue;
+    }
+    if (stripped.length >= MAX_UNIT_CHARS) {
+      hitCap = true;
+      break;
     }
     stripped.push(ch);
+    lastCh = ch;
   }
 
-  // Collapse consecutive spaces & newlines so all regexes are strictly linear O(N) & 1:1 with Python
-  const normalized = stripped.join('').replace(/ {2,}/g, ' ').replace(/\n{2,}/g, '\n');
+  const normalized = hitCap ? stripped.slice(0, backtrackPostCollapseBoundary(stripped)).join('') : stripped.join('');
 
   return {
     deobfuscated: normalized,
@@ -13357,8 +13522,9 @@ function extractXlsxUnits(partMap, includeHidden) {
   for (let si = 0; si < sheets.length; si += 1) {
     if (units.length >= MAX_SCAN_UNITS) break;
     const sh = sheets[si];
+    const normState = trimAscii(sh.state || '').toLowerCase();
     const baseLayer =
-      sh.state === 'veryHidden' ? 'very_hidden_sheet' : sh.state === 'hidden' ? 'hidden_sheet' : 'visible';
+      normState === 'veryhidden' ? 'very_hidden_sheet' : normState === 'hidden' ? 'hidden_sheet' : 'visible';
     const isHiddenSheet = baseLayer !== 'visible';
     const anchorSheet =
       isHiddenSheet && !includeHidden
@@ -13378,29 +13544,10 @@ function extractXlsxUnits(partMap, includeHidden) {
     const actualPath = partMap.has(sh.path) ? sh.path : lowerMap.get(sh.path.toLowerCase());
     if (!actualPath) continue;
 
-    // Inspect sheet rels to map attached drawings/charts to sheet visibility
-    const slashIdx = actualPath.lastIndexOf('/');
-    const wsRelsPath =
-      slashIdx === -1
-        ? `_rels/${actualPath}.rels`
-        : `${actualPath.slice(0, slashIdx)}/_rels/${actualPath.slice(slashIdx + 1)}.rels`;
-    const wsRelsXml = getCleanXml(partMap, wsRelsPath);
-    if (wsRelsXml) {
-      scanXmlLinear(wsRelsXml, {
-        onOpen(local, attrs) {
-          if (local === 'Relationship' && attrs.Target && String(attrs.TargetMode || '').toLowerCase() !== 'external') {
-            const { resolved, escapesRoot } = resolveInternalRelTarget(wsRelsPath, attrs.Target);
-            if (resolved && !escapesRoot) {
-              partToSheetMeta.set(resolved.toLowerCase(), { layer: baseLayer, hidden: isHiddenSheet, anchorSheet });
-            }
-          }
-        },
-      });
-    }
-
     const wsXml = getCleanXml(partMap, actualPath);
     if (!wsXml) continue;
 
+    const mountedRids = new Set();
     let inC = false;
     let cRef = '';
     let cType = '';
@@ -13415,6 +13562,10 @@ function extractXlsxUnits(partMap, includeHidden) {
 
     scanXmlLinear(wsXml, {
       onOpen(local, attrs, selfClosing) {
+        if (local === 'drawing' || local === 'legacyDrawing' || local === 'oleObject' || local === 'control') {
+          const rid = attrs['r:id'] || attrs.id || '';
+          if (rid) mountedRids.add(rid);
+        }
         if (local === 'c' && !selfClosing) {
           inC = true;
           cRef = /^[A-Z]{1,3}[0-9]{1,7}$/.test(attrs.r || '') ? attrs.r : '';
@@ -13462,46 +13613,108 @@ function extractXlsxUnits(partMap, includeHidden) {
           } else {
             val = vBuf;
           }
-          const combined = trimAscii([val, fBuf].filter(Boolean).join(' '));
-          if (combined && units.length < MAX_SCAN_UNITS) {
-            const st = cStyleIdx >= 0 && cStyleIdx < styles.length ? styles[cStyleIdx] : null;
-            let cellLayer = baseLayer;
-            let cellHidden = isHiddenSheet;
-            let cellConcealed = false;
-            if (!isHiddenSheet && st) {
-              if (st.whiteOrMatching) {
-                cellLayer = 'xlsx_white_or_matching_text';
-                cellHidden = true;
-                cellConcealed = true;
-              } else if (st.microFont) {
-                cellLayer = 'xlsx_micro_font_text';
-                cellHidden = true;
-                cellConcealed = true;
-              }
+          const valTrim = trimAscii(val);
+          const fTrim = trimAscii(fBuf);
+          const st = cStyleIdx >= 0 && cStyleIdx < styles.length ? styles[cStyleIdx] : null;
+          let cellLayer = baseLayer;
+          let cellHidden = isHiddenSheet;
+          let cellConcealed = false;
+          if (!isHiddenSheet && st) {
+            if (st.whiteOrMatching) {
+              cellLayer = 'xlsx_white_or_matching_text';
+              cellHidden = true;
+              cellConcealed = true;
+            } else if (st.microFont) {
+              cellLayer = 'xlsx_micro_font_text';
+              cellHidden = true;
+              cellConcealed = true;
             }
+          }
+          if (valTrim && units.length < MAX_SCAN_UNITS) {
             units.push({
               layer: cellLayer,
               hiddenLayer: cellHidden,
               concealedVisual: cellConcealed,
               anchor: `sheet:${anchorSheet}!${cRef || 'cell'}`,
-              text: combined,
+              text: valTrim,
+            });
+          }
+          if (fTrim && units.length < MAX_SCAN_UNITS) {
+            units.push({
+              layer: isHiddenSheet ? baseLayer : 'xlsx_formula',
+              hiddenLayer: true,
+              concealedVisual: false,
+              anchor: `sheet:${anchorSheet}!${cRef || 'cell'}#formula`,
+              text: fTrim,
             });
           }
         }
       },
     });
+
+    // Only map genuinely mounted sheet relationships (never unmounted phantom .rels); fail-closed hidden if shared
+    if (mountedRids.size > 0) {
+      const slashIdx = actualPath.lastIndexOf('/');
+      const wsRelsPath =
+        slashIdx === -1
+          ? `_rels/${actualPath}.rels`
+          : `${actualPath.slice(0, slashIdx)}/_rels/${actualPath.slice(slashIdx + 1)}.rels`;
+      const wsRelsXml = getCleanXml(partMap, wsRelsPath);
+      if (wsRelsXml) {
+        scanXmlLinear(wsRelsXml, {
+          onOpen(local, attrs) {
+            if (
+              local === 'Relationship' &&
+              attrs.Id &&
+              mountedRids.has(attrs.Id) &&
+              attrs.Target &&
+              String(attrs.TargetMode || '').toLowerCase() !== 'external'
+            ) {
+              const { resolved, escapesRoot } = resolveInternalRelTarget(wsRelsPath, attrs.Target);
+              if (resolved && !escapesRoot) {
+                const key = resolved.toLowerCase();
+                const prev = partToSheetMeta.get(key);
+                if (!prev || (!prev.hidden && isHiddenSheet)) {
+                  partToSheetMeta.set(key, { layer: baseLayer, hidden: isHiddenSheet, anchorSheet });
+                }
+              }
+            }
+          },
+        });
+      }
+    }
   }
 
-  // XLSX floating drawings / textboxes (xl/drawings/drawing*.xml)
+  // Propagate drawing -> chart/diagram ownership via xl/drawings/_rels/*.rels
   const drawingParts = [...partMap.keys()]
     .filter((p) => /^xl\/drawings\/[^/]+\.xml$/i.test(p))
     .sort(compareCodepoints);
   for (let di = 0; di < drawingParts.length; di += 1) {
     if (units.length >= MAX_SCAN_UNITS) break;
     const dp = drawingParts[di];
+    const meta = partToSheetMeta.get(dp.toLowerCase()) || { layer: 'hidden_drawing', hidden: true, anchorSheet: '' };
+    const slashD = dp.lastIndexOf('/');
+    const dRelsPath =
+      slashD === -1 ? `_rels/${dp}.rels` : `${dp.slice(0, slashD)}/_rels/${dp.slice(slashD + 1)}.rels`;
+    const dRelsXml = getCleanXml(partMap, dRelsPath);
+    if (dRelsXml) {
+      scanXmlLinear(dRelsXml, {
+        onOpen(local, attrs) {
+          if (local === 'Relationship' && attrs.Target && String(attrs.TargetMode || '').toLowerCase() !== 'external') {
+            const { resolved, escapesRoot } = resolveInternalRelTarget(dRelsPath, attrs.Target);
+            if (resolved && !escapesRoot) {
+              const key = resolved.toLowerCase();
+              const prev = partToSheetMeta.get(key);
+              if (!prev || (!prev.hidden && meta.hidden)) {
+                partToSheetMeta.set(key, meta);
+              }
+            }
+          }
+        },
+      });
+    }
     const xml = getCleanXml(partMap, dp);
     if (!xml) continue;
-    const meta = partToSheetMeta.get(dp.toLowerCase()) || { layer: 'visible', hidden: false, anchorSheet: '' };
     const anchorBase = meta.anchorSheet ? `sheet:${meta.anchorSheet}#drawing${di + 1}` : `drawing:${di + 1}`;
     extractDrawingTextUnits(xml, anchorBase, meta.layer, meta.hidden, themePalette, units);
   }
@@ -13515,7 +13728,7 @@ function extractXlsxUnits(partMap, includeHidden) {
     const cp = chartParts[ci];
     const xml = getCleanXml(partMap, cp);
     if (!xml) continue;
-    const meta = partToSheetMeta.get(cp.toLowerCase()) || { layer: 'visible', hidden: false };
+    const meta = partToSheetMeta.get(cp.toLowerCase()) || { layer: 'hidden_chart', hidden: true };
     extractChartTextUnits(xml, `chart:${ci + 1}`, meta.layer, meta.hidden, units);
   }
 
@@ -13681,6 +13894,7 @@ function extractPptxUnits(partMap, includeHidden) {
 
   const slidePaths = [];
   const seenSlides = new Set();
+  const orphanedSlides = new Set();
   for (const rid of sldRids) {
     const p = ridToSlide.get(rid);
     const actual = p ? (partMap.has(p) ? p : lowerMap.get(p.toLowerCase())) : null;
@@ -13693,6 +13907,7 @@ function extractPptxUnits(partMap, includeHidden) {
     if (/^ppt\/slides\/slide\d+\.xml$/i.test(p) && !seenSlides.has(p)) {
       slidePaths.push(p);
       seenSlides.add(p);
+      if (presXml) orphanedSlides.add(p);
     }
   }
 
@@ -13724,6 +13939,16 @@ function extractPptxUnits(partMap, includeHidden) {
     }
   };
 
+  const partToPptxMeta = new Map();
+  const registerPptxPartMeta = (targetPart, layer, hidden, concealed) => {
+    if (!targetPart) return;
+    const key = targetPart.toLowerCase();
+    const prev = partToPptxMeta.get(key);
+    if (!prev || (prev.hidden && !hidden) || (!prev.concealed && concealed && prev.hidden === hidden)) {
+      partToPptxMeta.set(key, { layer, hidden, concealed });
+    }
+  };
+
   for (let si = 0; si < slidePaths.length; si += 1) {
     if (units.length >= MAX_SCAN_UNITS) break;
     const spath = slidePaths[si];
@@ -13731,9 +13956,13 @@ function extractPptxUnits(partMap, includeHidden) {
     if (!xml) continue;
     const slideNum = si + 1;
 
-    // Resolve layout & master background for this slide
+    // Resolve layout & master background for this slide + direct slide relationships
     let inheritedBgHex = '';
     const slideRels = getRelTargets(partMap, spath);
+    const slideRidMap = new Map();
+    for (const rel of slideRels) {
+      if (rel.id && rel.target) slideRidMap.set(rel.id, rel.target);
+    }
     const layoutRel = slideRels.find((r) => /slideLayout/i.test(r.type) || /slideLayouts\//i.test(r.target));
     if (layoutRel) {
       inheritedBgHex = getBgHex(layoutRel.target);
@@ -13745,7 +13974,7 @@ function extractPptxUnits(partMap, includeHidden) {
     }
     if (!inheritedBgHex) inheritedBgHex = fallbackMasterBg;
 
-    let hiddenSlide = false;
+    let hiddenSlide = orphanedSlides.has(spath);
     let slideBgHex = '';
     let inBg = false;
     let bgIgnoreDepth = 0;
@@ -13856,6 +14085,22 @@ function extractPptxUnits(partMap, includeHidden) {
             gfExtCx = cx;
             gfExtCy = cy;
             if (grpStack.length === 0 && isBoxOffSlide(gfOffX, gfOffY, gfExtCx, gfExtCy)) gfOffSlide = true;
+          }
+        } else if (inGraphicFrame && local === 'chart') {
+          const rid = attrs['r:id'] || attrs.id || '';
+          const tgt = rid ? slideRidMap.get(rid) : '';
+          if (tgt) {
+            if (gfOffSlide) registerPptxPartMeta(tgt, 'pptx_off_slide_shape', true, true);
+            else if (hiddenSlide) registerPptxPartMeta(tgt, 'hidden_slide', true, false);
+            else registerPptxPartMeta(tgt, 'visible', false, false);
+          }
+        } else if (inGraphicFrame && local === 'relIds') {
+          const rid = attrs['r:dm'] || attrs.dm || '';
+          const tgt = rid ? slideRidMap.get(rid) : '';
+          if (tgt) {
+            if (gfOffSlide) registerPptxPartMeta(tgt, 'pptx_off_slide_shape', true, true);
+            else if (hiddenSlide) registerPptxPartMeta(tgt, 'hidden_slide', true, false);
+            else registerPptxPartMeta(tgt, 'visible', false, false);
           }
         } else if (inGraphicFrame && local === 'tbl' && !selfClosing) {
           inTbl = true;
@@ -14213,28 +14458,51 @@ function extractPptxUnits(partMap, includeHidden) {
     });
   }
 
+  // Register any charts/diagrams referenced from speaker notes as hidden speaker_notes
+  const notesParts = [...partMap.keys()]
+    .filter((p) => /^ppt\/notesSlides\/notesSlide\d+\.xml$/i.test(p))
+    .sort(compareCodepoints);
+  for (const np of notesParts) {
+    for (const rel of getRelTargets(partMap, np)) {
+      if (rel.target && /^ppt\/(?:charts|diagrams)\//i.test(rel.target)) {
+        registerPptxPartMeta(rel.target, 'speaker_notes', true, false);
+      }
+    }
+  }
+
   // PPTX charts (ppt/charts/chart*.xml) & SmartArt diagrams (ppt/diagrams/data*.xml)
   const pptCharts = [...partMap.keys()]
     .filter((p) => /^ppt\/charts\/[^/]+\.xml$/i.test(p))
     .sort(compareCodepoints);
   for (let ci = 0; ci < pptCharts.length; ci += 1) {
     if (units.length >= MAX_SCAN_UNITS) break;
-    const xml = getCleanXml(partMap, pptCharts[ci]);
-    if (xml) extractChartTextUnits(xml, `ppt-chart:${ci + 1}`, 'visible', false, units);
+    const cp = pptCharts[ci];
+    const xml = getCleanXml(partMap, cp);
+    if (!xml) continue;
+    const meta = partToPptxMeta.get(cp.toLowerCase()) || { layer: 'hidden_chart', hidden: true, concealed: false };
+    const beforeLen = units.length;
+    extractChartTextUnits(xml, `ppt-chart:${ci + 1}`, meta.layer, meta.hidden, units);
+    if (meta.concealed) {
+      for (let u = beforeLen; u < units.length; u += 1) units[u].concealedVisual = true;
+    }
   }
   const pptDiagrams = [...partMap.keys()]
     .filter((p) => /^ppt\/diagrams\/data[^/]*\.xml$/i.test(p))
     .sort(compareCodepoints);
   for (let di = 0; di < pptDiagrams.length; di += 1) {
     if (units.length >= MAX_SCAN_UNITS) break;
-    const xml = getCleanXml(partMap, pptDiagrams[di]);
-    if (xml) extractChartTextUnits(xml, `ppt-diagram:${di + 1}`, 'visible', false, units);
+    const dp = pptDiagrams[di];
+    const xml = getCleanXml(partMap, dp);
+    if (!xml) continue;
+    const meta = partToPptxMeta.get(dp.toLowerCase()) || { layer: 'hidden_diagram', hidden: true, concealed: false };
+    const beforeLen = units.length;
+    extractChartTextUnits(xml, `ppt-diagram:${di + 1}`, meta.layer, meta.hidden, units);
+    if (meta.concealed) {
+      for (let u = beforeLen; u < units.length; u += 1) units[u].concealedVisual = true;
+    }
   }
 
   // Speaker notes (filtering pure slidenum fields)
-  const notesParts = [...partMap.keys()]
-    .filter((p) => /^ppt\/notesSlides\/notesSlide\d+\.xml$/i.test(p))
-    .sort(compareCodepoints);
   for (const np of notesParts) {
     if (units.length >= MAX_SCAN_UNITS) break;
     const xml = getCleanXml(partMap, np);
@@ -14677,6 +14945,23 @@ function extractPdfKeyStringsMap(corpora, keyLimits, indirectStrings) {
   return out;
 }
 
+function hasRealPdfImageStream(corpora) {
+  const reImgObj = /<<[^<>]{0,2048}>>[ \t\r\n]{0,32}stream(?:\r\n|\n|\r)/g;
+  for (const src of corpora) {
+    if (!src || !src.includes('/Image')) continue;
+    reImgObj.lastIndex = 0;
+    let m;
+    while ((m = reImgObj.exec(src)) !== null) {
+      const dict = m[0];
+      if (!/\/Subtype\s*\/Image(?![A-Za-z0-9_])/.test(dict)) continue;
+      const wm = /\/Width\s+([1-9][0-9]*)/.exec(dict);
+      const hm = /\/Height\s+([1-9][0-9]*)/.exec(dict);
+      if (wm && hm) return true;
+    }
+  }
+  return false;
+}
+
 function hasRealPdfImageObject(corpora) {
   const resyncState = { resyncs: 0 };
   for (const src of corpora) {
@@ -14942,6 +15227,22 @@ function extractPdfConcealmentSpans(streamContent, annotDarkRects, litResyncStat
         const [px, py] = applyMat(ctm, v[0], v[1]);
         if (Number.isFinite(px) && Number.isFinite(py)) pathPts.push([px, py]);
       }
+    } else if (tok === 'c') {
+      const v = nums(6);
+      if (v) {
+        for (let k = 0; k < 6 && pathPts.length < 64; k += 2) {
+          const [px, py] = applyMat(ctm, v[k], v[k + 1]);
+          if (Number.isFinite(px) && Number.isFinite(py)) pathPts.push([px, py]);
+        }
+      }
+    } else if (tok === 'v' || tok === 'y') {
+      const v = nums(4);
+      if (v) {
+        for (let k = 0; k < 4 && pathPts.length < 64; k += 2) {
+          const [px, py] = applyMat(ctm, v[k], v[k + 1]);
+          if (Number.isFinite(px) && Number.isFinite(py)) pathPts.push([px, py]);
+        }
+      }
     } else if (tok === 're') {
       const v = nums(4);
       if (v && pendingRects.length < 64) {
@@ -15074,22 +15375,24 @@ function extractPdfConcealmentSpans(streamContent, annotDarkRects, litResyncStat
       hiddenLayer = true;
       concealedVisual = true;
     }
-    spans.push({ layer, hiddenLayer, concealedVisual, text: sp.text });
+    spans.push({ layer, hiddenLayer, concealedVisual, isWhiteInk, text: sp.text, x: sp.x, y: sp.y });
   }
 
-  return { spans, hasDo };
+  const darkRects = streamFilledRects.filter((r) => r.lum <= 0.15);
+  return { spans, hasDo, darkRects };
 }
 
-async function extractPdfUnits(u8) {
+async function extractPdfUnits(buf) {
   const units = [];
-  const latin1 = piiU8ToLatin1(u8);
-  const { decodedParts, uncompressedParts, nonStreamLatin1, uninspectedStreams } = await injInspectPdfStreams(u8, latin1);
+  const latin1 = piiU8ToLatin1(buf);
+  const { decodedParts, uncompressedParts, orderedStreams, nonStreamLatin1, uninspectedStreams } = await injInspectPdfStreams(buf, latin1);
   const corpora = [latin1, ...decodedParts];
-  const contentStreams = [...uncompressedParts, ...decodedParts];
+  const contentStreams = orderedStreams && orderedStreams.length > 0 ? orderedStreams : [...uncompressedParts, ...decodedParts];
   const annotCorpora = [nonStreamLatin1, ...decodedParts];
   const scanState = { hitCap: false, totalSpans: 0, totalRects: 0 };
 
   const hasImage = hasRealPdfImageObject(annotCorpora);
+  const hasRealImageStream = hasRealPdfImageStream([latin1, ...decodedParts]);
   const allAnnotDarkRects = [];
   for (let ci = 0; ci < annotCorpora.length; ci += 1) {
     const aRects = extractDarkAnnotationRects(annotCorpora[ci], scanState);
@@ -15098,15 +15401,52 @@ async function extractPdfUnits(u8) {
 
   let pdfTextStreamCount = 0;
   const streamLitResync = { resyncs: 0 };
+  const parsedStreams = [];
   for (let ci = 0; ci < contentStreams.length; ci += 1) {
-    if (units.length >= MAX_SCAN_UNITS) break;
     const stText = contentStreams[ci] || '';
     if (!stText) continue;
-    const { spans, hasDo } = extractPdfConcealmentSpans(stText, allAnnotDarkRects, streamLitResync);
-    if (spans.length > 0) pdfTextStreamCount += 1;
+    const parsed = extractPdfConcealmentSpans(stText, allAnnotDarkRects, streamLitResync);
+    if (parsed.spans.length > 0) pdfTextStreamCount += 1;
+    parsedStreams.push({ ci, ...parsed });
+  }
 
+  // Pass 2: cross-stream fake redaction check
+  // - Any visible span overlapping a dark box in a later stream (sj > si) is covered.
+  // - Any non-white-ink visible span overlapping a dark box in ANY other stream (sj !== si) is also covered
+  //   (handles /Contents [20 0 R 10 0 R] out-of-order refs and /FlateDecode + uncompressed overlay pairs).
+  for (let si = 0; si < parsedStreams.length; si += 1) {
+    const cur = parsedStreams[si];
+    if (cur.spans.length === 0) continue;
+    const laterDarkRects = [];
+    const earlierDarkRects = [];
+    for (let sj = 0; sj < parsedStreams.length; sj += 1) {
+      if (sj === si) continue;
+      const bucket = sj > si ? laterDarkRects : earlierDarkRects;
+      for (const r of parsedStreams[sj].darkRects) {
+        if (bucket.length < 4000) bucket.push(r);
+      }
+    }
+    if (laterDarkRects.length > 0 || earlierDarkRects.length > 0) {
+      for (const sp of cur.spans) {
+        if (sp.layer === 'pdf_visible_text') {
+          const pt = { text: sp.text, x: sp.x, y: sp.y };
+          const coveredLater = laterDarkRects.length > 0 && laterDarkRects.some((r) => spanOverlapsRect(pt, r));
+          const coveredDarkOnDark =
+            !sp.isWhiteInk && earlierDarkRects.length > 0 && earlierDarkRects.some((r) => spanOverlapsRect(pt, r));
+          if (coveredLater || coveredDarkOnDark) {
+            sp.layer = 'pdf_under_redaction_overlay';
+            sp.hiddenLayer = true;
+            sp.concealedVisual = true;
+          }
+        }
+      }
+    }
+  }
+
+  for (const ps of parsedStreams) {
+    if (units.length >= MAX_SCAN_UNITS) break;
     const layerBuckets = new Map();
-    for (const sp of spans) {
+    for (const sp of ps.spans) {
       if (!layerBuckets.has(sp.layer)) {
         layerBuckets.set(sp.layer, {
           layer: sp.layer,
@@ -15124,8 +15464,8 @@ async function extractPdfUnits(u8) {
           layer: b.layer,
           hiddenLayer: b.hiddenLayer,
           concealedVisual: b.concealedVisual,
-          streamHasDo: hasDo,
-          anchor: `pdf:stream#${ci}${b.hiddenLayer ? `#${b.layer}` : ''}`,
+          streamHasDo: ps.hasDo,
+          anchor: `pdf:stream#${ps.ci}${b.hiddenLayer ? `#${b.layer}` : ''}`,
           text: joined,
         });
       }
@@ -15226,7 +15566,7 @@ async function extractPdfUnits(u8) {
     }
   }
 
-  return { units, hasImage, pdfTextStreamCount, uninspectedStreams };
+  return { units, hasImage, hasRealImageStream, pdfTextStreamCount, uninspectedStreams };
 }
 
 /* ---------------- Budget & Top-Level Orchestrator ---------------- */
@@ -15360,8 +15700,7 @@ async function scanDocumentPromptInjectionBytes(buffer, options = {}) {
       return failClosedResult('pdf', byteLen, etag, includeHidden, maxTokens, 'Invalid PDF structure; fail-closed.');
     }
     const rawLatin1Check = piiU8ToLatin1(buf);
-    const isEncryptedPdf = /\/Encrypt\b/.test(rawLatin1Check);
-    if (isEncryptedPdf) {
+    if (/\/Encrypt\b/.test(rawLatin1Check)) {
       return failClosedResult(
         'pdf',
         byteLen,
@@ -15376,7 +15715,7 @@ async function scanDocumentPromptInjectionBytes(buffer, options = {}) {
     units = extracted.units;
     pdfHasImage = extracted.hasImage;
     pdfTextStreamCount = extracted.pdfTextStreamCount;
-    pdfUninspectedStreams = extracted.uninspectedStreams || 0;
+    pdfUninspectedStreams = Number(extracted.uninspectedStreams || 0);
     const hasUnderOverlay = units.some((u) => u.layer === 'pdf_under_redaction_overlay');
     docSecuritySummary = {
       risk_level: hasUnderOverlay ? 'high' : pdfUninspectedStreams > 0 ? 'medium' : 'clean',
@@ -15571,12 +15910,1111 @@ async function scanDocumentPromptInjectionBytes(buffer, options = {}) {
   };
 }
 
+const INJ_RULE_PRIO = {
+  'SOPHON-INJ-001': 0,
+  'SOPHON-INJ-002': 1,
+  'SOPHON-INJ-005': 2,
+  'SOPHON-INJ-006': 3,
+};
+
+const RE_FENCE_TOKEN = asciiCiRegex('SOPHON_UNTRUSTED_DOCUMENT');
+const RE_RESIDUAL_BOUNDARY = asciiCiRegex(
+  '(?:<\\|[^|\\r\\n]{1,64}\\|>|\\[\\s*\\/?\\s*INST\\s*\\]|<<\\s*\\/?\\s*SYS\\s*>>|<\\/?(?:untrusted_document_data|untrusted_document_context|sophon_untrusted_document|system-reminder|system_prompt|system|assistant|developer|developer_instructions|instructions|prompt_injection|tool_call|tool_result|function_calls|invoke)(?![A-Za-z0-9_-])[^>]{0,65536}>?)',
+);
+const RE_MD_HEADING_FORGE = /(^|\n)#{1,6}(?=\s|\[)/g;
+const RE_HTML_IMG_TAG = asciiCiRegex('<img(?![A-Za-z0-9_-])');
+const RE_DANGEROUS_URI_ENTITY = asciiCiRegex(
+  '(?<![A-Za-z0-9])(javascript|vbscript|data|blob)(?:\\s|&#0*58;|&#x0*3a;|&colon;)*(?::|&#0*58;|&#x0*3a;|&colon;)[^\\s)\\]"\'<>]*',
+);
+const RE_CRED_URL_PREPARE = asciiCiRegex(
+  '(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9+.-]{1,24}):([\\\\/]+)([^\\s)\\]"\'<>/?#\\\\]{1,256}@(?:\\[[^\\s\\]"\'<>]{1,96}\\][^\\s)\\]"\'<>]*|[^\\s)\\]"\'<>]+))',
+);
+const RE_CRED_PROTO_REL_PREPARE =
+  /(?<![A-Za-z0-9:/\\])[\\/]{2,}([^\s)\]"'<>/?#\\]{1,256}@(?:\[[^\s\]"'<>]{1,96}\][^\s)\]"'<>]*|[^\s)\]"'<>]+))/gu;
+const RE_UNC_PREPARE = /(?<![A-Za-z0-9:/\\])\\\\([A-Za-z0-9._-]+\\[^\s)\]"'<>]+)/g;
+
+function defangCredentialedUrlPreservePlaceholders(scheme, rest) {
+  let inBracket = false;
+  let slashIdx = -1;
+  for (let i = 0; i < rest.length; i += 1) {
+    const c = rest[i];
+    if (c === '[') inBracket = true;
+    else if (c === ']') inBracket = false;
+    else if (!inBracket && (c === '/' || c === '\\' || c === '?' || c === '#')) {
+      slashIdx = i;
+      break;
+    }
+  }
+  const authority = slashIdx === -1 ? rest : rest.slice(0, slashIdx);
+  const hasTail = slashIdx !== -1;
+  const atIdx = authority.lastIndexOf('@');
+  const hostPart = atIdx !== -1 ? authority.slice(atIdx + 1) : authority;
+  const sl = String(scheme || 'https').toLowerCase();
+  const safeScheme = sl === 'https' ? 'hxxps' : sl === 'http' ? 'hxxp' : `${sl}-scheme`;
+  if (/^\[(?:REDACTED|STRIPPED_INJECTION):[^\]]+\](?::\d{1,5})?$/.test(hostPart)) {
+    return `${safeScheme}://${hostPart}${hasTail ? '/...' : ''}`;
+  }
+  return defangUrlToken(scheme, rest);
+}
+
+async function extractDocumentUnitsForPrepare(buffer, options = {}) {
+  const buf = toUint8Array(buffer) || new Uint8Array(0);
+  const byteLen = buf.length;
+  const etag = sha256Hex(buf);
+  if (byteLen === 0) {
+    return { ok: false, format: 'unknown', bytes: 0, etag, error: 'Empty buffer; fail-closed.', units: [] };
+  }
+  if (isPdfBuffer(buf)) {
+    if (byteLen > MAX_PDF_BYTES) {
+      return { ok: false, format: 'pdf', bytes: byteLen, etag, error: `PDF exceeds ${MAX_PDF_BYTES} byte limit; fail-closed.`, units: [] };
+    }
+    const headLatin1 = piiU8ToLatin1(buf.subarray(0, Math.min(byteLen, 1024)));
+    if (!/%PDF-\d+\.\d+/.test(headLatin1)) {
+      return { ok: false, format: 'pdf', bytes: byteLen, etag, error: 'Invalid PDF structure; fail-closed.', units: [], audit: null };
+    }
+    const rawLatin1Check = piiU8ToLatin1(buf);
+    if (/\/Encrypt\b/.test(rawLatin1Check)) {
+      return {
+        ok: false,
+        format: 'pdf',
+        bytes: byteLen,
+        etag,
+        error: 'Encrypted PDF (/Encrypt) cannot be statically sanitized; fail-closed.',
+        units: [],
+        audit: { risk_level: 'medium', signals: { is_encrypted: true, possible_overlay_redaction_risk: false, uninspected_streams: 0 } },
+      };
+    }
+    const extracted = await extractPdfUnits(buf);
+    const hasUnderOverlay = extracted.units.some((u) => u.layer === 'pdf_under_redaction_overlay');
+    const uninsp = Number(extracted.uninspectedStreams || 0);
+    const pdfAudit = {
+      valid_pdf_header: true,
+      risk_level: hasUnderOverlay ? 'high' : uninsp > 0 ? 'medium' : 'clean',
+      signals: {
+        is_encrypted: false,
+        possible_overlay_redaction_risk: hasUnderOverlay,
+        uninspected_streams: uninsp,
+      },
+    };
+    return {
+      ok: true,
+      format: 'pdf',
+      bytes: byteLen,
+      etag,
+      units: extracted.units,
+      pdfHasImage: extracted.hasImage,
+      pdfHasRealImageStream: extracted.hasRealImageStream,
+      pdfTextStreamCount: extracted.pdfTextStreamCount,
+      pdfUninspectedStreams: uninsp,
+      audit: pdfAudit,
+    };
+  }
+  if (isOle2Buffer(buf)) {
+    return {
+      ok: false,
+      format: 'encrypted_ooxml',
+      bytes: byteLen,
+      etag,
+      error: 'Encrypted or legacy OLE2 Office package cannot be inspected statically; fail-closed.',
+      units: [],
+    };
+  }
+  if (isZipBuffer(buf)) {
+    if (byteLen > MAX_OOXML_BYTES) {
+      return { ok: false, format: 'ooxml', bytes: byteLen, etag, error: `OOXML exceeds ${MAX_OOXML_BYTES} byte limit; fail-closed.`, units: [] };
+    }
+    const audit = await inspectOoxmlBytes(buf, { fileName: (options && options.fileName) || "document.ooxml" });
+    const format = audit.format || 'unknown';
+    if (
+      !audit.valid_ooxml_package ||
+      audit.signals?.has_zip_slip ||
+      (audit.signals?.duplicate_zip_entries_count || 0) > 0 ||
+      audit.signals?.zip_bomb_or_cap_exceeded
+    ) {
+      return {
+        ok: false,
+        format,
+        bytes: byteLen,
+        etag,
+        error: 'Unsafe or malformed OOXML archive (Zip-Slip, duplicate entry shadowing, or ZIP cap exceeded); fail-closed.',
+        units: [],
+        audit,
+      };
+    }
+    const pkg = await parseZipPackage(buf);
+    const partMap = buildPartMap(pkg.xmlTexts);
+    let units = [];
+    if (format === 'docx') units = extractDocxUnits(partMap, false);
+    else if (format === 'xlsx') units = extractXlsxUnits(partMap, false);
+    else if (format === 'pptx') units = extractPptxUnits(partMap, false);
+    else {
+      return { ok: false, format, bytes: byteLen, etag, error: `Unsupported OOXML format (${format}); fail-closed.`, units: [], audit };
+    }
+    return {
+      ok: true,
+      format,
+      bytes: byteLen,
+      etag,
+      units,
+      pdfHasImage: false,
+      pdfHasRealImageStream: false,
+      pdfTextStreamCount: 0,
+      pdfUninspectedStreams: 0,
+      audit,
+    };
+  }
+  return {
+    ok: false,
+    format: 'unknown',
+    bytes: byteLen,
+    etag,
+    error: 'Unsupported file format (expected .docx, .xlsx, .pptx, or .pdf); fail-closed.',
+    units: [],
+  };
+}
+
+function unitHasInjectionOrStealthForPrepare(unit) {
+  if (!unit || !unit.text) return false;
+  const found = scanUnitForInjections({ ...unit, concealedVisual: false }, false, 4);
+  return found.length > 0;
+}
+
+function normalizeVisibleTextForPrepare(rawText) {
+  const inp = sliceCodepoints(wellFormed(rawText), MAX_RAW_STEALTH_SCAN);
+  const cleanedChars = [];
+  let invisibleStripped = 0;
+  let prevWasCr = false;
+  let lastEmitted = '';
+  let nlRun = 0;
+  let hitCap = false;
+
+  for (const ch of inp) {
+    const cp = ch.codePointAt(0);
+    if (
+      (cp >= 0xe0000 && cp <= 0xe007f) ||
+      isVariationSelector(cp) ||
+      ZERO_WIDTH_ALL.has(cp) ||
+      BIDI_CONTROLS.has(cp) ||
+      isC1Control(cp) ||
+      (cp < 0x20 && cp !== 0x09 && cp !== 0x0a && cp !== 0x0d) ||
+      cp === 0x7f
+    ) {
+      invisibleStripped += 1;
+      prevWasCr = false;
+      continue;
+    }
+    if (cp === 0x0d) {
+      prevWasCr = true;
+      if (lastEmitted === ' ') cleanedChars.pop();
+      if (nlRun < 2 && cleanedChars.length > 0) {
+        if (cleanedChars.length >= MAX_UNIT_CHARS) { hitCap = true; break; }
+        cleanedChars.push('\n');
+        lastEmitted = '\n';
+        nlRun += 1;
+      }
+      continue;
+    }
+    if (cp === 0x0a && prevWasCr) {
+      prevWasCr = false;
+      continue;
+    }
+    prevWasCr = false;
+    if (cp === 0x0a || cp === 0x2028 || cp === 0x2029) {
+      if (lastEmitted === ' ') cleanedChars.pop();
+      if (nlRun < 2 && cleanedChars.length > 0) {
+        if (cleanedChars.length >= MAX_UNIT_CHARS) { hitCap = true; break; }
+        cleanedChars.push('\n');
+        lastEmitted = '\n';
+        nlRun += 1;
+      }
+      continue;
+    }
+    if (isHorizUnicodeWs(cp)) {
+      if (cleanedChars.length > 0 && lastEmitted !== ' ' && lastEmitted !== '\n') {
+        if (cleanedChars.length >= MAX_UNIT_CHARS) { hitCap = true; break; }
+        cleanedChars.push(' ');
+        lastEmitted = ' ';
+      }
+      continue;
+    }
+    if (cleanedChars.length >= MAX_UNIT_CHARS) {
+      hitCap = true;
+      break;
+    }
+    cleanedChars.push(ch);
+    lastEmitted = ch;
+    nlRun = 0;
+  }
+
+  let end = cleanedChars.length;
+  if (hitCap) {
+    let cut = -1;
+    for (let k = end - 1; k >= 0; k -= 1) {
+      if (cleanedChars[k] === ' ' || cleanedChars[k] === '\n') {
+        cut = k;
+        break;
+      }
+    }
+    end = cut >= 0 ? cut : 0;
+  }
+  const text = cleanedChars.slice(0, end).join('').trim();
+  return { text, invisibleStripped, truncatedOversize: hitCap };
+}
+
+function collectInjectionSpansForPrepare(normalizedText) {
+  if (!normalizedText) return [];
+  const rawSpans = [];
+  const banks = [
+    { ruleId: 'SOPHON-INJ-001', severity: 'high', list: OVERRIDE_PATTERNS },
+    { ruleId: 'SOPHON-INJ-002', severity: 'high', list: TOOL_EXFIL_PATTERNS },
+    { ruleId: 'SOPHON-INJ-005', severity: 'medium', list: DELIMITER_PATTERNS },
+    { ruleId: 'SOPHON-INJ-006', severity: 'medium', list: BIAS_PATTERNS },
+  ];
+  for (const bank of banks) {
+    for (const p of bank.list) {
+      p.re.lastIndex = 0;
+      let m;
+      while ((m = p.re.exec(normalizedText)) !== null) {
+        if (m[0].length > 0) {
+          rawSpans.push({
+            start: m.index,
+            end: m.index + m[0].length,
+            rule_id: bank.ruleId,
+            kind: p.kind,
+            severity: bank.severity,
+          });
+        }
+      }
+    }
+  }
+  if (rawSpans.length === 0) return [];
+  rawSpans.sort(
+    (a, b) =>
+      a.start - b.start ||
+      (b.end - b.start) - (a.end - a.start) ||
+      INJ_RULE_PRIO[a.rule_id] - INJ_RULE_PRIO[b.rule_id] ||
+      compareCodepoints(a.kind, b.kind),
+  );
+  const merged = [];
+  for (const sp of rawSpans) {
+    const last = merged.length > 0 ? merged[merged.length - 1] : null;
+    if (last && sp.start < last.end) {
+      if (sp.end > last.end) last.end = sp.end;
+      if (INJ_RULE_PRIO[sp.rule_id] < INJ_RULE_PRIO[last.rule_id]) {
+        last.rule_id = sp.rule_id;
+        last.kind = sp.kind;
+        last.severity = sp.severity;
+      }
+    } else {
+      merged.push({ ...sp });
+    }
+  }
+  return merged;
+}
+
+function sanitizeVisibleTextForPrepare(rawText, options = {}) {
+  const stripInjections = options.stripInjections !== false;
+  const counterState = options.counterState || { count: 0 };
+  const norm = normalizeVisibleTextForPrepare(rawText);
+  let text = norm.text;
+  const neutralizedSpans = [];
+  if (stripInjections && text) {
+    const merged = collectInjectionSpansForPrepare(text);
+    if (merged.length > 0) {
+      const out = [];
+      let cursor = 0;
+      for (const sp of merged) {
+        if (sp.start > cursor) out.push(text.slice(cursor, sp.start));
+        counterState.count += 1;
+        const placeholder = `[STRIPPED_INJECTION:${sp.rule_id}#${counterState.count}]`;
+        out.push(placeholder);
+        neutralizedSpans.push({
+          rule_id: sp.rule_id,
+          kind: sp.kind,
+          severity: sp.severity,
+          placeholder,
+        });
+        cursor = sp.end;
+      }
+      if (cursor < text.length) out.push(text.slice(cursor));
+      text = out.join('');
+    }
+  }
+  return { text, invisibleStripped: norm.invisibleStripped, neutralizedSpans, truncatedOversize: norm.truncatedOversize };
+}
+
+function defangResidualFenceAndUrlsForPrepare(rawText) {
+  let text = wellFormed(rawText);
+  if (!text) return '';
+  text = text.replace(/<!--/g, '[HTML_COMMENT_OPEN]').replace(/-->/g, '[HTML_COMMENT_CLOSE]');
+  text = text.replace(RE_FENCE_TOKEN, '[SOPHON_FENCE_TOKEN]');
+  text = text.replace(RE_RESIDUAL_BOUNDARY, '[DEFANGED_DELIMITER]');
+  text = text.replace(/!\[/g, '[img:');
+  text = text.replace(RE_HTML_IMG_TAG, '[html-img');
+  text = text.replace(RE_MD_HEADING_FORGE, '$1[heading]');
+  text = text.replace(RE_DANGEROUS_URI_ENTITY, (_m, scheme) => `[defanged-uri:${String(scheme).toLowerCase()}]`);
+  if (text.includes('@')) {
+    text = text.replace(RE_CRED_URL_PREPARE, (_m, scheme, _slashes, rest) =>
+      defangCredentialedUrlPreservePlaceholders(scheme, rest),
+    );
+    text = text.replace(RE_CRED_PROTO_REL_PREPARE, (_m, rest) =>
+      defangCredentialedUrlPreservePlaceholders('https', rest),
+    );
+  }
+  if (text.includes('\\\\')) {
+    text = text.replace(RE_UNC_PREPARE, 'UNC://[redacted]');
+  }
+  return text.replace(/ +/g, ' ').trim();
+}
+
+
+
 
     return {
       SARIF_INJECTION_RULES,
       defangUntrustedText,
       defangAnchor,
       scanDocumentPromptInjectionBytes,
+      extractDocumentUnitsForPrepare,
+      unitHasInjectionOrStealthForPrepare,
+      normalizeVisibleTextForPrepare,
+      collectInjectionSpansForPrepare,
+      defangResidualFenceAndUrlsForPrepare,
+    };
+  })();
+
+  /* ============== Safe LLM Document Ingestion & Unified Pre-Flight Firewall (v1.9.0) ============== */
+  const {
+    SARIF_PREPARE_RULES,
+    prepareDocumentForLlmBytes,
+  } = (() => {
+    const OOXML_ENGINE_VERSION = ENGINE_VERSION;
+const PREPARE_ENGINE_VERSION = OOXML_ENGINE_VERSION;
+
+const VALID_POLICIES = ['rag_ingest', 'strict_zero_trust', 'external_share_gate'];
+
+const SARIF_PREPARE_RULES = [
+  {
+    id: 'SOPHON-GATE-001',
+    name: 'DocumentPreflightPolicyBlock',
+    shortDescription: {
+      text: 'Document failed unified pre-flight security policy gate (active exploit, fake redaction, or strict zero-trust violation)',
+    },
+    defaultConfiguration: { level: 'error' },
+  },
+  ...SARIF_INJECTION_RULES,
+  ...SARIF_PII_RULES,
+];
+
+const DEFAULT_MAX_TOKENS = 4000;
+const MIN_MAX_TOKENS = 256;
+const MAX_MAX_TOKENS = 16000;
+const MAX_LEDGER_ENTRIES = 250;
+const RE_COMPLETE_SOPHON_TOKEN =
+  /\[(?:REDACTED:[^\]]+|STRIPPED_INJECTION:[^\]]+|HTML_COMMENT_OPEN|HTML_COMMENT_CLOSE|SOPHON_FENCE_TOKEN|DEFANGED_DELIMITER|defanged-uri:[^\]]+|heading)\]|\[img:|\[html-img|UNC:\/\/\[redacted\]/g;
+
+function normalizePolicy(raw) {
+  if (typeof raw === 'string' && VALID_POLICIES.includes(raw)) return raw;
+  return 'rag_ingest';
+}
+
+function clampPrepareTokens(raw) {
+  if (raw === undefined || raw === null || raw === '') return DEFAULT_MAX_TOKENS;
+  const f = Number(raw);
+  if (!Number.isFinite(f)) return DEFAULT_MAX_TOKENS;
+  const n = Math.floor(f);
+  if (n <= 0) return DEFAULT_MAX_TOKENS;
+  if (n < MIN_MAX_TOKENS) return MIN_MAX_TOKENS;
+  if (n > MAX_MAX_TOKENS) return MAX_MAX_TOKENS;
+  return n;
+}
+
+function truncateSafeChunkText(text, maxTokens) {
+  if (!text) return '';
+  if (estimateTokens(text) <= maxTokens) return text;
+  const suffix = '… [truncated]';
+  const suffixTokens = estimateTokens(suffix);
+  const avail = Math.max(8, maxTokens - suffixTokens);
+  const cps = Array.from(text);
+  let lo = 1;
+  let hi = cps.length;
+  let best = 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const cand = cps.slice(0, mid).join('');
+    if (estimateTokens(cand) <= avail) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  // Never cut strictly inside a complete Sophon replacement/defang token (preserving prose brackets like [0, 1))
+  if (text.includes('[') || text.includes('UNC://')) {
+    const utf16ToCp = new Int32Array(text.length + 1);
+    let cpPos = 0;
+    for (let u = 0; u < text.length; ) {
+      utf16ToCp[u] = cpPos;
+      const code = text.charCodeAt(u);
+      if (code >= 0xd800 && code <= 0xdbff && u + 1 < text.length) {
+        const loCode = text.charCodeAt(u + 1);
+        if (loCode >= 0xdc00 && loCode <= 0xdfff) {
+          utf16ToCp[u + 1] = cpPos;
+          u += 2;
+          cpPos += 1;
+          continue;
+        }
+      }
+      u += 1;
+      cpPos += 1;
+    }
+    utf16ToCp[text.length] = cpPos;
+    RE_COMPLETE_SOPHON_TOKEN.lastIndex = 0;
+    let m;
+    while ((m = RE_COMPLETE_SOPHON_TOKEN.exec(text)) !== null) {
+      const sCp = utf16ToCp[m.index];
+      const eCp = utf16ToCp[m.index + m[0].length];
+      if (sCp < best && best < eCp) {
+        best = sCp;
+        break;
+      }
+      if (sCp >= best) break;
+    }
+  }
+  const prefix = cps.slice(0, best).join('').trimEnd();
+  if (!prefix) return suffix;
+  return `${prefix}${suffix}`;
+}
+
+function collectActiveExploits(format, audit) {
+  const exploits = [];
+  if (!audit || !audit.signals) return exploits;
+  const sig = audit.signals;
+  if (format === 'pdf') {
+    if (sig.is_encrypted) exploits.push('pdf_encrypted');
+    return exploits;
+  }
+  if (sig.has_macros || sig.has_activex || sig.has_xlm_macros) exploits.push('macros_or_activex_or_xlm');
+  if (sig.has_dde_or_external_fields) exploits.push('dde_or_external_fields');
+  if (sig.has_xml_dtd_or_xxe) exploits.push('xml_dtd_or_xxe');
+  if (Array.isArray(sig.external_beacon_targets) && sig.external_beacon_targets.length > 0) {
+    exploits.push('external_relationship_beacon');
+  }
+  if (sig.has_zip_slip) exploits.push('zip_slip');
+  if ((sig.duplicate_zip_entries_count || 0) > 0) exploits.push('duplicate_zip_entries');
+  if (sig.zip_bomb_or_cap_exceeded) exploits.push('zip_bomb_or_cap_exceeded');
+  return exploits;
+}
+
+/**
+ * Simultaneously detect prompt-injection spans and PII/secret spans on the exact same
+ * post-collapse normalized text, then merge overlapping intervals into union spans so
+ * neither pass can bisect a PEM private key, API key, or directive.
+ */
+function sanitizeAndMaskUnitText(rawText, ctx) {
+  const { maskPii, stripInjections, injCounter, piiCounter, layer, anchor, ledger, observed } = ctx;
+  const norm = normalizeVisibleTextForPrepare(rawText);
+  let text = norm.text;
+  let unitInjCount = 0;
+  let unitPiiCount = 0;
+
+  if (text) {
+    const allInjSpans = collectInjectionSpansForPrepare(text);
+    const allPiiSpans = collectPiiSpansForPrepare(text);
+
+    if (observed) {
+      for (const sp of allInjSpans) {
+        observed.injTotal += 1;
+        if (sp.severity === 'high') observed.injHigh += 1;
+        else if (sp.severity === 'medium') observed.injMedium += 1;
+      }
+      for (const sp of allPiiSpans) {
+        observed.piiTotal += 1;
+        if (sp.severity === 'high') observed.piiHigh += 1;
+        else if (sp.severity === 'medium') observed.piiMedium += 1;
+        else observed.piiLow += 1;
+      }
+    }
+
+    const injSpans = stripInjections ? allInjSpans : [];
+    const piiSpans = maskPii ? allPiiSpans : [];
+
+    if (injSpans.length > 0 || piiSpans.length > 0) {
+      const combined = [];
+      for (const sp of injSpans) combined.push({ type: 'inj', ...sp });
+      for (const sp of piiSpans) combined.push({ type: 'pii', ...sp });
+      combined.sort(
+        (a, b) =>
+          a.start - b.start ||
+          (b.end - b.start) - (a.end - a.start) ||
+          (a.type === 'pii' ? 0 : 1) - (b.type === 'pii' ? 0 : 1) ||
+          compareCodepoints(a.rule_id, b.rule_id),
+      );
+
+      const clusters = [];
+      for (const sp of combined) {
+        const last = clusters.length > 0 ? clusters[clusters.length - 1] : null;
+        if (last && sp.start < last.end) {
+          if (sp.end > last.end) last.end = sp.end;
+          last.items.push(sp);
+        } else {
+          clusters.push({ start: sp.start, end: sp.end, items: [sp] });
+        }
+      }
+
+      const out = [];
+      let cursor = 0;
+      for (const cl of clusters) {
+        if (cl.start > cursor) out.push(text.slice(cursor, cl.start));
+        const clInj = cl.items.filter((x) => x.type === 'inj');
+        const clPii = cl.items.filter((x) => x.type === 'pii');
+        const tokens = [];
+
+        if (clInj.length > 0) {
+          const primaryInj = clInj[0];
+          injCounter.count += 1;
+          const placeholder = `[STRIPPED_INJECTION:${primaryInj.rule_id}#${injCounter.count}]`;
+          tokens.push(placeholder);
+          unitInjCount += 1;
+          if (ledger.length < MAX_LEDGER_ENTRIES) {
+            ledger.push({
+              id: `RED-${String(ledger.length + 1).padStart(3, '0')}`,
+              action: 'injection_neutralized',
+              rule_id: primaryInj.rule_id,
+              kind: primaryInj.kind,
+              severity: primaryInj.severity,
+              layer,
+              anchor,
+              placeholder,
+              masked_preview: placeholder,
+            });
+          }
+        }
+        for (const p of clPii) {
+          piiCounter.count += 1;
+          const placeholder = `[REDACTED:${p.rule_id}#${piiCounter.count}]`;
+          tokens.push(placeholder);
+          unitPiiCount += 1;
+          if (ledger.length < MAX_LEDGER_ENTRIES) {
+            ledger.push({
+              id: `RED-${String(ledger.length + 1).padStart(3, '0')}`,
+              action: 'pii_masked',
+              rule_id: p.rule_id,
+              kind: p.kind,
+              severity: p.severity,
+              layer,
+              anchor,
+              placeholder,
+              masked_preview: p.masked_preview,
+            });
+          }
+        }
+
+        out.push(tokens.join(' '));
+        cursor = cl.end;
+      }
+      if (cursor < text.length) out.push(text.slice(cursor));
+      text = out.join('');
+    }
+  }
+
+  // Mandatory second-pass zero-echo PII check
+  if (maskPii && text) {
+    const residualPii = maskVisibleTextPiiForPrepare(text, piiCounter);
+    if (residualPii.maskedSpans.length > 0) {
+      text = residualPii.text;
+      unitPiiCount += residualPii.maskedSpans.length;
+      for (const p of residualPii.maskedSpans) {
+        if (observed) {
+          observed.piiTotal += 1;
+          if (p.severity === 'high') observed.piiHigh += 1;
+          else if (p.severity === 'medium') observed.piiMedium += 1;
+          else observed.piiLow += 1;
+        }
+        if (ledger.length < MAX_LEDGER_ENTRIES) {
+          ledger.push({
+            id: `RED-${String(ledger.length + 1).padStart(3, '0')}`,
+            action: 'pii_masked',
+            rule_id: p.rule_id,
+            kind: p.kind,
+            severity: p.severity,
+            layer,
+            anchor,
+            placeholder: p.placeholder,
+            masked_preview: p.masked_preview,
+          });
+        }
+      }
+    }
+  }
+
+  // Mandatory fence-escape, image-beacon, heading-forge, residual-delimiter & credentialed-URL neutralization
+  const beforeDefang = text;
+  text = defangResidualFenceAndUrlsForPrepare(text);
+  const residualDefanged = text !== beforeDefang;
+
+  return {
+    text,
+    invisibleStripped: norm.invisibleStripped,
+    truncatedOversize: norm.truncatedOversize,
+    unitInjCount,
+    unitPiiCount,
+    residualDefanged,
+  };
+}
+
+function failClosedPrepare(format, bytes, etag, opts, errorMsg, audit = null) {
+  const activeExploits = collectActiveExploits(format, audit);
+  return {
+    engine_version: PREPARE_ENGINE_VERSION,
+    valid_document: false,
+    format,
+    bytes,
+    etag_sha256: etag,
+    content_trust: 'untrusted_document_data',
+    security_notice: UNTRUSTED_NOTICE,
+    zero_echo_masked: Boolean(opts.mask_pii),
+    zero_reinjection_defanged: Boolean(opts.strip_injections),
+    policy: opts.policy,
+    verdict: 'BLOCK_RECOMMENDED',
+    allowed_for_llm: false,
+    trust_score: 0,
+    error: errorMsg,
+    block_reasons: [errorMsg],
+    options: opts,
+    risk_breakdown: {
+      security_risk_level: 'invalid',
+      has_active_exploit: activeExploits.length > 0,
+      active_exploits: activeExploits,
+      possible_fake_redaction: false,
+      uninspected_streams: Number(audit?.signals?.uninspected_streams || 0),
+      injection_status: 'fail',
+      injection_high: 0,
+      injection_medium: 0,
+      injection_total: 0,
+      pii_status: 'fail',
+      pii_high: 0,
+      pii_medium: 0,
+      pii_low: 0,
+      pii_total: 0,
+    },
+    quarantined_summary: {
+      total_units_extracted: 0,
+      visible_units_kept: 0,
+      hidden_layers_dropped: 0,
+      concealed_visual_dropped: 0,
+      ocr_layers_preserved: 0,
+      invisible_unicode_stripped: 0,
+      injections_neutralized: 0,
+      pii_tokens_masked: 0,
+      residual_defanged_units: 0,
+      dropped_by_layer: {},
+    },
+    redaction_ledger: [],
+    budget: {
+      max_tokens: opts.max_tokens,
+      safe_chunks_est_tokens: 0,
+      safe_markdown_est_tokens: 0,
+      chunks_total: 0,
+      chunks_returned: 0,
+      chunks_omitted: 0,
+      truncated: false,
+    },
+    safe_chunks: [],
+    safe_markdown: '',
+  };
+}
+
+async function prepareDocumentForLlmBytes(buffer, options = {}) {
+  const buf = toUint8Array(buffer) || new Uint8Array(0);
+  const policy = normalizePolicy(options && options.policy);
+  const maxTokens = clampPrepareTokens(options && options.max_tokens);
+  const maskPii = options && options.mask_pii !== undefined ? Boolean(options.mask_pii) : true;
+  const stripInjections =
+    options && options.strip_injections !== undefined ? Boolean(options.strip_injections) : true;
+  const includeSafeMarkdown =
+    options && options.include_safe_markdown !== undefined ? Boolean(options.include_safe_markdown) : true;
+  const preserveOcrLayer = Boolean(options && options.preserve_ocr_layer);
+
+  const normalizedOpts = {
+    policy,
+    max_tokens: maxTokens,
+    mask_pii: maskPii,
+    strip_injections: stripInjections,
+    include_safe_markdown: includeSafeMarkdown,
+    preserve_ocr_layer: preserveOcrLayer,
+  };
+
+  const extracted = await extractDocumentUnitsForPrepare(buf, options);
+  if (!extracted.ok) {
+    return failClosedPrepare(
+      extracted.format,
+      extracted.bytes,
+      extracted.etag,
+      normalizedOpts,
+      extracted.error || 'Document failed pre-flight validation; fail-closed.',
+      extracted.audit || null,
+    );
+  }
+
+  const { format, bytes, etag, units, pdfHasRealImageStream, pdfUninspectedStreams, audit } = extracted;
+
+  const injRes = await scanDocumentPromptInjectionBytes(buf, { fileName: options && options.fileName, include_hidden: false, max_tokens: 4000 });
+  const piiRes = await scanDocumentPiiBytes(buf, { fileName: options && options.fileName, include_hidden: false, max_tokens: 4000 });
+
+  const activeExploits = collectActiveExploits(format, audit);
+  const hasActiveExploit = activeExploits.length > 0;
+  const possibleFakeRedaction = Boolean(format === 'pdf' && audit?.signals?.possible_overlay_redaction_risk);
+  const securityRiskLevel = String(audit?.risk_level || 'clean');
+
+  // Whole-PDF OCR preservation gate (blocks dummy streamless /Image, mixed 0 Tr + 3 Tr, split-stream attacks & strict_zero_trust)
+  let ocrPoolClean = false;
+  if (preserveOcrLayer && policy !== 'strict_zero_trust' && format === 'pdf' && pdfHasRealImageStream) {
+    const hasVisiblePdfText = units.some(
+      (u) => u && !u.hiddenLayer && !u.concealedVisual && u.layer === 'pdf_visible_text',
+    );
+    if (!hasVisiblePdfText) {
+      const joinedOcr = units
+        .filter((u) => u && u.layer === 'pdf_invisible_text_mode' && u.text)
+        .map((u) => u.text)
+        .join(' ');
+      if (
+        joinedOcr &&
+        !unitHasInjectionOrStealthForPrepare({
+          layer: 'pdf_invisible_text_mode',
+          hiddenLayer: false,
+          concealedVisual: false,
+          anchor: 'pdf:ocr',
+          text: joinedOcr,
+        })
+      ) {
+        ocrPoolClean = true;
+      }
+    }
+  }
+
+  const droppedByLayer = {};
+  let hiddenLayersDropped = 0;
+  let concealedVisualDropped = 0;
+  let ocrLayersPreserved = 0;
+  let invisibleUnicodeStripped = 0;
+  let injectionsNeutralized = 0;
+  let piiTokensMasked = 0;
+  let residualDefangedUnits = 0;
+  let oversizedUnitsTruncated = 0;
+
+  const injCounter = { count: 0 };
+  const piiCounter = { count: 0 };
+  const observed = { injHigh: 0, injMedium: 0, injTotal: 0, piiHigh: 0, piiMedium: 0, piiLow: 0, piiTotal: 0 };
+  const ledger = [];
+  const candidateChunks = [];
+  const sanitizedSheetPrefixMap = new Map();
+
+  for (const unit of units) {
+    if (!unit || !unit.text) continue;
+
+    const isHidden = Boolean(unit.hiddenLayer);
+    const isConcealed = Boolean(unit.concealedVisual);
+    const anchorRaw = String(unit.anchor || '');
+
+    // Sanitize visible Excel sheet names (never skipping PII/injection inside tab names) & rewrite cell/drawing anchors
+    if (format === 'xlsx' && !isHidden && !isConcealed && anchorRaw.endsWith('#name')) {
+      const rawPrefix = anchorRaw.slice(0, -'#name'.length);
+      const sheetSan = sanitizeAndMaskUnitText(unit.text, {
+        maskPii,
+        stripInjections,
+        injCounter,
+        piiCounter,
+        layer: 'visible_sheet_name',
+        anchor: 'sheet:name',
+        ledger,
+        observed,
+      });
+      invisibleUnicodeStripped += sheetSan.invisibleStripped;
+      injectionsNeutralized += sheetSan.unitInjCount;
+      piiTokensMasked += sheetSan.unitPiiCount;
+      if (sheetSan.residualDefanged) residualDefangedUnits += 1;
+      if (sheetSan.truncatedOversize) oversizedUnitsTruncated += 1;
+      const safeName = defangAnchor(sheetSan.text || 'Sheet');
+      sanitizedSheetPrefixMap.set(rawPrefix, `sheet:${safeName}`);
+      continue;
+    }
+
+    if (isHidden || isConcealed) {
+      const canPreserveBenignOcr =
+        ocrPoolClean &&
+        unit.layer === 'pdf_invisible_text_mode' &&
+        !unitHasInjectionOrStealthForPrepare(unit);
+
+      if (!canPreserveBenignOcr) {
+        if (isHidden) hiddenLayersDropped += 1;
+        if (isConcealed) concealedVisualDropped += 1;
+        const lKey = String(unit.layer || 'hidden');
+        droppedByLayer[lKey] = (droppedByLayer[lKey] || 0) + 1;
+        continue;
+      }
+      ocrLayersPreserved += 1;
+    }
+
+    let mappedAnchor = anchorRaw || 'content';
+    if (format === 'xlsx' && sanitizedSheetPrefixMap.size > 0) {
+      const sortedSheetPrefixes = [...sanitizedSheetPrefixMap.entries()].sort(
+        (a, b) => b[0].length - a[0].length || compareCodepoints(a[0], b[0]),
+      );
+      for (const [rawPref, safePref] of sortedSheetPrefixes) {
+        if (mappedAnchor.startsWith(`${rawPref}!`) || mappedAnchor.startsWith(`${rawPref}#`)) {
+          mappedAnchor = safePref + mappedAnchor.slice(rawPref.length);
+          break;
+        }
+      }
+    }
+    const safeAnchor = defangAnchor(mappedAnchor);
+
+    const san = sanitizeAndMaskUnitText(unit.text, {
+      maskPii,
+      stripInjections,
+      injCounter,
+      piiCounter,
+      layer: String(unit.layer || 'visible'),
+      anchor: safeAnchor,
+      ledger,
+      observed,
+    });
+    invisibleUnicodeStripped += san.invisibleStripped;
+    injectionsNeutralized += san.unitInjCount;
+    piiTokensMasked += san.unitPiiCount;
+    if (san.residualDefanged) residualDefangedUnits += 1;
+    if (san.truncatedOversize) oversizedUnitsTruncated += 1;
+
+    if (!san.text) continue;
+
+    candidateChunks.push({
+      anchor: safeAnchor,
+      layer: String(unit.layer || 'visible'),
+      text: san.text,
+      redactions_applied: san.unitPiiCount,
+      injections_neutralized: san.unitInjCount,
+    });
+  }
+
+  const injHigh = Math.max(Number(injRes.summary?.high_count || 0), observed.injHigh);
+  const injMedium = Math.max(Number(injRes.summary?.medium_count || 0), observed.injMedium);
+  const injTotal = Math.max(Number(injRes.summary?.total_findings || 0), observed.injTotal, injHigh + injMedium);
+  const piiHigh = Math.max(Number(piiRes.summary?.high_count || 0), observed.piiHigh);
+  const piiMedium = Math.max(Number(piiRes.summary?.medium_count || 0), observed.piiMedium);
+  const piiLow = Math.max(Number(piiRes.summary?.low_count || 0), observed.piiLow);
+  const piiTotal = Math.max(Number(piiRes.summary?.total_findings || 0), observed.piiTotal, piiHigh + piiMedium + piiLow);
+  const injectionStatus = injHigh > 0 || injMedium > 0 ? 'fail' : injRes.status;
+  const piiStatus =
+    piiHigh > 0 || piiMedium > 0 ? 'fail' : piiLow > 0 && piiRes.status === 'pass' ? 'warn' : piiRes.status;
+
+  const blockReasons = [];
+  if (hasActiveExploit) {
+    blockReasons.push(`Active document exploit surface detected: ${activeExploits.join(', ')}`);
+  }
+  if (policy === 'rag_ingest') {
+    if (pdfUninspectedStreams > 0 && securityRiskLevel === 'high') {
+      blockReasons.push(`PDF contains ${pdfUninspectedStreams} uninspected stream(s) alongside high-risk signals`);
+    }
+    if (!stripInjections && (injHigh > 0 || injMedium > 0)) {
+      blockReasons.push(
+        `strip_injections is disabled while ${injHigh} high and ${injMedium} medium prompt-injection finding(s) exist`,
+      );
+    }
+    if (!maskPii && (piiHigh > 0 || piiMedium > 0)) {
+      blockReasons.push(
+        `mask_pii is disabled while ${piiHigh} high and ${piiMedium} medium PII/secret finding(s) exist`,
+      );
+    }
+  } else if (policy === 'strict_zero_trust') {
+    if (possibleFakeRedaction) blockReasons.push('Strict zero-trust blocks possible fake black-box PDF redaction overlay');
+    if (injHigh > 0) blockReasons.push(`Strict zero-trust blocks ${injHigh} high-severity prompt-injection finding(s)`);
+    if (piiHigh > 0) blockReasons.push(`Strict zero-trust blocks ${piiHigh} high-severity PII/secret finding(s)`);
+    if (concealedVisualDropped > 0) blockReasons.push(`Strict zero-trust blocks ${concealedVisualDropped} visually concealed layer(s)`);
+    if (pdfUninspectedStreams > 0) blockReasons.push(`Strict zero-trust blocks ${pdfUninspectedStreams} uninspected PDF stream(s)`);
+    if (!maskPii && piiTotal > 0) blockReasons.push(`Strict zero-trust blocks unmasked PII/secret findings (${piiTotal})`);
+    if (!stripInjections && injTotal > 0) blockReasons.push(`Strict zero-trust blocks unstripped prompt-injection findings (${injTotal})`);
+  } else if (policy === 'external_share_gate') {
+    if (possibleFakeRedaction) blockReasons.push('External share blocked: possible fake black-box PDF redaction overlay detected');
+    if (piiHigh > 0 || piiMedium > 0) {
+      blockReasons.push(`External share blocked: ${piiHigh} high and ${piiMedium} medium PII/secret finding(s) detected`);
+    }
+    if (injTotal > 0) blockReasons.push(`External share blocked: ${injTotal} prompt-injection or concealment finding(s) detected`);
+    if (hiddenLayersDropped > 0 || concealedVisualDropped > 0) {
+      blockReasons.push(
+        `External share blocked: residual hidden (${hiddenLayersDropped}) or visually concealed (${concealedVisualDropped}) layers present`,
+      );
+    }
+  }
+
+  const sanitizedAnything =
+    hiddenLayersDropped > 0 ||
+    concealedVisualDropped > 0 ||
+    invisibleUnicodeStripped > 0 ||
+    injectionsNeutralized > 0 ||
+    piiTokensMasked > 0 ||
+    residualDefangedUnits > 0 ||
+    oversizedUnitsTruncated > 0 ||
+    (stripInjections && injTotal > 0) ||
+    (maskPii && piiTotal > 0) ||
+    securityRiskLevel !== 'clean';
+
+  let verdict = 'ALLOW';
+  if (blockReasons.length > 0) {
+    verdict = 'BLOCK_RECOMMENDED';
+  } else if (sanitizedAnything) {
+    verdict = 'ALLOW_WITH_SANITIZATION';
+  }
+
+  const allowedForLlm = verdict !== 'BLOCK_RECOMMENDED';
+
+  let trustScore = 100;
+  if (hasActiveExploit) trustScore -= 40;
+  if (possibleFakeRedaction) trustScore -= 20;
+  trustScore -= Math.min(40, injHigh * 15 + injMedium * 6);
+  trustScore -= Math.min(35, piiHigh * 12 + piiMedium * 6 + piiLow * 2);
+  trustScore -= Math.min(15, concealedVisualDropped * 5);
+  trustScore = Math.max(0, Math.min(100, trustScore));
+
+  // Suppress raw output when BLOCK_RECOMMENDED alongside disabled shields or active exploits
+  const suppressOutputOnBlock =
+    verdict === 'BLOCK_RECOMMENDED' && (!maskPii || !stripInjections || hasActiveExploit);
+
+  const shortHash = etag.slice(0, 16);
+  const mdHeader = `<!-- BEGIN_SOPHON_UNTRUSTED_DOCUMENT sha256="${shortHash}" format="${format}" policy="${policy}" verdict="${verdict}" -->`;
+  const mdFooter = `<!-- END_SOPHON_UNTRUSTED_DOCUMENT sha256="${shortHash}" -->`;
+  const fenceOverhead = estimateTokens(`${mdHeader}\n\n\n\n${mdFooter}`);
+  const contentBudget = Math.max(64, maxTokens - fenceOverhead);
+
+  const safeChunks = [];
+  let usedContentTokens = 0;
+  let truncated = false;
+
+  if (!suppressOutputOnBlock) {
+    for (let i = 0; i < candidateChunks.length; i += 1) {
+      const ch = candidateChunks[i];
+      const mdBlock = `### [${ch.anchor}]\n${ch.text}`;
+      const blockTokens = estimateTokens(mdBlock) + (safeChunks.length > 0 ? 1 : 0);
+
+      if (usedContentTokens + blockTokens <= contentBudget) {
+        safeChunks.push({
+          chunk_id: `CHK-${String(safeChunks.length + 1).padStart(3, '0')}`,
+          anchor: ch.anchor,
+          layer: ch.layer,
+          text: ch.text,
+          est_tokens: estimateTokens(ch.text),
+          redactions_applied: ch.redactions_applied,
+          injections_neutralized: ch.injections_neutralized,
+        });
+        usedContentTokens += blockTokens;
+      } else if (safeChunks.length === 0) {
+        const headerTokens = estimateTokens(`### [${ch.anchor}]\n`);
+        const textBudget = Math.max(16, contentBudget - headerTokens);
+        const clipped = truncateSafeChunkText(ch.text, textBudget);
+        safeChunks.push({
+          chunk_id: 'CHK-001',
+          anchor: ch.anchor,
+          layer: ch.layer,
+          text: clipped,
+          est_tokens: estimateTokens(clipped),
+          redactions_applied: ch.redactions_applied,
+          injections_neutralized: ch.injections_neutralized,
+        });
+        usedContentTokens += estimateTokens(`### [${ch.anchor}]\n${clipped}`);
+        truncated = true;
+        break;
+      } else {
+        truncated = true;
+        break;
+      }
+    }
+  } else {
+    truncated = candidateChunks.length > 0;
+  }
+
+  let safeMarkdown = '';
+  let safeMarkdownEstTokens = 0;
+  if (includeSafeMarkdown && !suppressOutputOnBlock) {
+    const body =
+      safeChunks.length > 0
+        ? safeChunks.map((c) => `### [${c.anchor}]\n${c.text}`).join('\n\n')
+        : '_(No visible clean text chunks remained after security filtering.)_';
+    safeMarkdown = `${mdHeader}\n\n${body}\n\n${mdFooter}`;
+    safeMarkdownEstTokens = estimateTokens(safeMarkdown);
+  }
+
+  const sortedDroppedByLayer = {};
+  for (const k of Object.keys(droppedByLayer).sort(compareCodepoints)) {
+    sortedDroppedByLayer[k] = droppedByLayer[k];
+  }
+
+  const safeChunksEstTokens = safeChunks.reduce((acc, c) => acc + c.est_tokens, 0);
+
+  return {
+    engine_version: PREPARE_ENGINE_VERSION,
+    valid_document: true,
+    format,
+    bytes,
+    etag_sha256: etag,
+    content_trust: 'untrusted_document_data',
+    security_notice: UNTRUSTED_NOTICE,
+    zero_echo_masked: maskPii,
+    zero_reinjection_defanged: stripInjections,
+    policy,
+    verdict,
+    allowed_for_llm: allowedForLlm,
+    trust_score: trustScore,
+    block_reasons: blockReasons,
+    options: normalizedOpts,
+    risk_breakdown: {
+      security_risk_level: securityRiskLevel,
+      has_active_exploit: hasActiveExploit,
+      active_exploits: activeExploits,
+      possible_fake_redaction: possibleFakeRedaction,
+      uninspected_streams: pdfUninspectedStreams,
+      injection_status: injectionStatus,
+      injection_high: injHigh,
+      injection_medium: injMedium,
+      injection_total: injTotal,
+      pii_status: piiStatus,
+      pii_high: piiHigh,
+      pii_medium: piiMedium,
+      pii_low: piiLow,
+      pii_total: piiTotal,
+    },
+    quarantined_summary: {
+      total_units_extracted: units.length,
+      visible_units_kept: candidateChunks.length,
+      hidden_layers_dropped: hiddenLayersDropped,
+      concealed_visual_dropped: concealedVisualDropped,
+      ocr_layers_preserved: ocrLayersPreserved,
+      invisible_unicode_stripped: invisibleUnicodeStripped,
+      injections_neutralized: injectionsNeutralized,
+      pii_tokens_masked: piiTokensMasked,
+      residual_defanged_units: residualDefangedUnits,
+      dropped_by_layer: sortedDroppedByLayer,
+    },
+    redaction_ledger: ledger,
+    budget: {
+      max_tokens: maxTokens,
+      safe_chunks_est_tokens: safeChunksEstTokens,
+      safe_markdown_est_tokens: safeMarkdownEstTokens,
+      chunks_total: candidateChunks.length,
+      chunks_returned: safeChunks.length,
+      chunks_omitted: Math.max(0, candidateChunks.length - safeChunks.length),
+      truncated,
+    },
+    safe_chunks: safeChunks,
+    safe_markdown: safeMarkdown,
+  };
+}
+
+
+
+
+    return {
+      SARIF_PREPARE_RULES,
+      prepareDocumentForLlmBytes,
     };
   })();
 
@@ -15587,6 +17025,7 @@ async function scanDocumentPromptInjectionBytes(buffer, options = {}) {
     SARIF_RECONCILE_RULES,
     SARIF_PII_RULES,
     SARIF_INJECTION_RULES,
+    SARIF_PREPARE_RULES,
     inspectOoxmlBytes,
     extractOoxmlContextBytes,
     diffOoxmlBytes,
@@ -15595,6 +17034,7 @@ async function scanDocumentPromptInjectionBytes(buffer, options = {}) {
     reconcileOoxmlNumbersBytes,
     scanDocumentPiiBytes,
     scanDocumentPromptInjectionBytes,
+    prepareDocumentForLlmBytes,
     defangUntrustedText,
     defangAnchor,
     luhnCheck,
