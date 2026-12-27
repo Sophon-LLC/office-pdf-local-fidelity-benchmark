@@ -956,47 +956,47 @@
       <h3>Automate the Exact Same Audit in CI, Pre-Commit, or AI Agents (MIT)</h3>
       <p style="margin:0 0 8px;color:var(--muted);font-size:14px;">This browser engine shares 100% static detection parity with Sophon-LLC/sophon-mcp v1.14.2 (Node.js MCP tool audit_ooxml_locally, OASIS SARIF 2.1.0 CLI, pure Python 3.10+ stdlib CLI, and the ooxml-leak-audit Agent Skill).</p>
       <pre class="snippet"><code># Zero-install Copy-Only OOXML Safe Sanitizer (writes sanitized copy; never overwrites original)
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-ooxml-sanitize \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-sanitize \
   ./contract.docx --out ./contract.sanitized.docx --preset external_share --fail-on-remaining
 
 # Zero-install Document Redline, Track-Changes &amp; Review-Comment Auditor (SOPHON-REDLINE-001..006)
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-doc-redline \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-redline \
   --policy signoff_gate --fail-on block --sarif redline.sarif --markdown-out redline.md ./contract.docx
 
 # Zero-install Safe LLM Document Ingestion &amp; Unified Pre-Flight Gate (SOPHON-GATE-001 + INJ + PII)
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-doc-prepare \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-prepare \
   --policy rag_ingest --fail-on block --sarif prepare.sarif --markdown-out safe.md ./untrusted-doc.docx
 
 # Zero-install Layer-Aware OOXML &amp; PDF Prompt-Injection Firewall (SOPHON-INJ-001..006, Zero-Reinjection Defanged)
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-doc-injection-scan \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-injection-scan \
   ./candidate-resume.docx ./vendor-rfp.pdf --fail-on high --sarif injection-scan.sarif
 
 # Zero-install Layer-Aware OOXML &amp; PDF PII/Secret Scanner (SOPHON-PII-001..008, Zero-Echo Masked)
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-doc-pii-scan \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-pii-scan \
   ./contract.docx ./redacted.pdf --fail-on high --sarif pii-scan.sarif
 
 # Zero-install security audit CLI with OASIS SARIF 2.1.0 output
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-ooxml-audit \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-audit \
   ./board-deck.pptx ./model.xlsx --fail-on high --sarif ooxml-audit.sarif
 
 # Zero-install Cross-Document Numeric, Chart &amp; KPI Reconciler (SOPHON-RECONCILE-001..003)
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-ooxml-reconcile \
-  ./model.xlsx ./board-deck.pptx --tolerance 0.5 --fail-on error --sarif reconcile.sarif
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-reconcile \
+  ./model.xlsx ./board-deck.pptx --tolerance-pct 0.5 --fail-on mismatch --sarif reconcile.sarif
 
 # Zero-install Quality &amp; Excel Formula-Graph Gate (14 SARIF 2.1.0 rules)
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-ooxml-verify \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-verify \
   ./model.xlsx --fail-on error --sarif ooxml-verify.sarif
 
 # Zero-install Deterministic Lineage &amp; Impact Tracer (Excel / Word / PowerPoint)
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-ooxml-trace \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-trace \
   ./model.xlsx --target "Summary!C4" --direction both --max-depth 3
 
 # Zero-install Progressive OOXML Context CLI (L0 Manifest -> L1 Schema -> L2 Anchor Slice)
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-ooxml-context \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-context \
   ./model.xlsx --level L1 --max-tokens 1200
 
 # Zero-install L3 Structural &amp; Semantic Revision Diff CLI
-npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-ooxml-diff \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-diff \
   ./model-v1.xlsx ./model-v2.xlsx --max-tokens 2000
 
 # Install all 16 MIT Agent Skills (Claude Code / Codex / Cursor / Antigravity)
@@ -2081,7 +2081,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         }
 
         const safeCliFile = String(lastFileName || "document.docx").replace(/["\\\r\n]/g, "_");
-        let cliCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-ooxml-context "' + safeCliFile + '" --level ' + ctxLevel;
+        let cliCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-context "' + safeCliFile + '" --level ' + ctxLevel;
         if (ctxLevel === "L2" && ctxAnchor) {
           cliCmd += ' --anchor "' + String(ctxAnchor).replace(/["\\\r\n]/g, "") + '"';
         }
@@ -2169,7 +2169,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         }
 
         const safeCliFile = String(lastFileName || "document.docx").replace(/["\\\r\n]/g, "_");
-        let vCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-ooxml-verify "' + safeCliFile + '" --fail-on error';
+        let vCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-verify "' + safeCliFile + '" --fail-on error';
         if (includeHidden) vCmd += " --include-hidden";
         document.getElementById("qualityCliPreview").textContent = vCmd;
       }
@@ -2275,7 +2275,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         }
 
         const safeCliFile = String(lastFileName || "document.docx").replace(/["\\\r\n]/g, "_");
-        let tCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-ooxml-trace "' + safeCliFile + '"';
+        let tCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-trace "' + safeCliFile + '"';
         if (traceTarget) tCmd += ' --target "' + String(traceTarget).replace(/["\\\r\n]/g, "") + '"';
         tCmd += " --direction " + direction + " --max-depth " + maxDepth;
         if (includeHidden) tCmd += " --include-hidden";
@@ -2400,7 +2400,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
 
         const safeBefore = String(diffBeforeName || "v1.xlsx").replace(/["\\\r\n]/g, "_");
         const safeAfter = String(diffAfterName || "v2.xlsx").replace(/["\\\r\n]/g, "_");
-        let dCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-ooxml-diff "' + safeBefore + '" "' + safeAfter + '" --max-tokens ' + maxTokens;
+        let dCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-diff "' + safeBefore + '" "' + safeAfter + '" --max-tokens ' + maxTokens;
         if (includeHidden) dCmd += " --include-hidden";
         document.getElementById("diffCliPreview").textContent = dCmd;
         document.getElementById("diffOutput").textContent = JSON.stringify(diff, null, 2);
@@ -2550,7 +2550,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
 
         const safeSrc = String(reconcileSourceName || "model.xlsx").replace(/["\\\r\n]/g, "_");
         const safeTgt = String(reconcileTargetName || "deck.pptx").replace(/["\\\r\n]/g, "_");
-        let rCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-ooxml-reconcile "' + safeSrc + '" "' + safeTgt + '" --tolerance ' + tolerancePct + " --fail-on error";
+        let rCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-reconcile "' + safeSrc + '" "' + safeTgt + '" --tolerance-pct ' + tolerancePct + " --fail-on mismatch";
         if (includeHidden) rCmd += " --include-hidden";
         document.getElementById("reconcileCliPreview").textContent = rCmd;
         document.getElementById("reconcileOutput").textContent = JSON.stringify(rec, null, 2);
@@ -2684,7 +2684,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         renderPiiItems();
 
         const safeFile = String(piiFileName || "document.docx").replace(/["\\\r\n]/g, "_");
-        let pCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-doc-pii-scan "' + safeFile + '" --fail-on high';
+        let pCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-pii-scan "' + safeFile + '" --fail-on high';
         if (includeHidden) pCmd += " --include-hidden";
         document.getElementById("piiCliPreview").textContent = pCmd;
         document.getElementById("piiOutput").textContent = JSON.stringify(res, null, 2);
@@ -2892,7 +2892,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
 
         const safeFile = String(redlineFileName || "contract.docx").replace(/["\\\r\n]/g, "_");
         document.getElementById("redlineCliPreview").textContent =
-          'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-doc-redline --policy ' + policy + ' --fail-on block --markdown-out redline.md "' + safeFile + '"';
+          'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-redline --policy ' + policy + ' --fail-on block --markdown-out redline.md "' + safeFile + '"';
         document.getElementById("redlineMdOutput").textContent = String(res.markdown_digest || "(No digest emitted)");
         document.getElementById("redlineOutput").textContent = JSON.stringify(res, null, 2);
       }
@@ -2975,7 +2975,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
 
         const safeFile = String(prepFileName || "document.docx").replace(/["\\\r\n]/g, "_");
         document.getElementById("prepCliPreview").textContent =
-          'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-doc-prepare --policy ' + policy + ' --fail-on block --markdown-out safe.md "' + safeFile + '"';
+          'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-prepare --policy ' + policy + ' --fail-on block --markdown-out safe.md "' + safeFile + '"';
         document.getElementById("prepMdOutput").textContent = String(res.safe_markdown || "(No safe_markdown emitted — document blocked or empty)");
         document.getElementById("prepOutput").textContent = JSON.stringify(res, null, 2);
       }
@@ -3030,7 +3030,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         renderInjItems();
 
         const safeFile = String(injFileName || "document.docx").replace(/["\\\r\n]/g, "_");
-        let iCmd = 'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-doc-injection-scan "' + safeFile + '" --fail-on high';
+        let iCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-injection-scan "' + safeFile + '" --fail-on high';
         if (includeHidden) iCmd += " --include-hidden";
         document.getElementById("injCliPreview").textContent = iCmd;
         document.getElementById("injOutput").textContent = JSON.stringify(res, null, 2);
@@ -3170,7 +3170,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         const safeFile = String(sanitizeFileName || "document.docx").replace(/["\\\r\n]/g, "_");
         const outFile = sanitizedDownloadName(safeFile, res);
         document.getElementById("sanitizeCliPreview").textContent =
-          'npx --yes --package=github:Sophon-LLC/sophon-mcp#v1.14.2 sophon-ooxml-sanitize "' + safeFile + '" --out "' + outFile + '" --preset ' + preset + ' --redline-mode ' + redlineMode + ' --fail-on-remaining';
+          'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-sanitize "' + safeFile + '" --out "' + outFile + '" --preset ' + preset + ' --redline-mode ' + redlineMode + ' --fail-on-remaining';
         const pub = Object.assign({}, res);
         delete pub.sanitized_bytes;
         delete pub.sanitized_buffer;
