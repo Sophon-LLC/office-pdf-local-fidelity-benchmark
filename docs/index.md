@@ -1,6 +1,6 @@
 # Office & PDF Local Fidelity and Redaction Hygiene Benchmark
 
-> **Live Zero-Upload Web Inspector (15 locales)**: Try the browser-only client-side PDF redaction & hidden metadata checker directly at [cueoffice.ai/tools/pdf-redaction-checker](https://cueoffice.ai/tools/pdf-redaction-checker) (zero file upload · [GitHub Pages Mirror](https://sophon-llc.github.io/office-pdf-local-fidelity-benchmark/)) · Official Docs: [Read the Docs](https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/)
+> **Live Zero-Upload Web Inspectors (15 locales)**: Explore all browser-only zero-upload tools at [cueoffice.ai/tools](https://cueoffice.ai/tools) — [PDF Redaction Checker](https://cueoffice.ai/tools/pdf-redaction-checker) & [OOXML/PDF Security, Sanitizer & Redline Checker (`v1.12.0`)](https://cueoffice.ai/tools/ooxml-security-checker) (CSP `connect-src 'none'` · [GitHub Pages Mirror](https://sophon-llc.github.io/office-pdf-local-fidelity-benchmark/)) · [Security Architecture & Benchmarks](https://cueoffice.ai/docs/security) · Official Docs: [Read the Docs](https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/)
 
 
 An open, deterministic 25-fixture diagnostic corpus and CLI verification harness for testing **PDF redaction hygiene** (`/CropBox` hidden margins, black-rectangle overlay fake redactions, unflattened `/AcroForm` fields, `/Info` + XMP metadata leaks) and **OOXML structural fidelity** (`.docx`, `.xlsx`, `.pptx`) across desktop office and PDF tools.
@@ -91,7 +91,8 @@ Issues and pull requests adding reproducible public-domain edge cases or open CL
 
 ## Model Context Protocol (MCP) Integration
 
-Use our zero-dependency, read-only MIT MCP server — published on the [Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp`)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest) — to run local in-memory PDF redaction/metadata audits and query all 25 fixtures directly from Claude Code, Codex, Cursor, or any MCP client:
+Use our zero-dependency, read-only MIT MCP server (`v1.14.2`, 17 tools + 114 KB zero-dep SEP-1865 workbench + 12 CLIs) — published on the [Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp`)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest) — to run local in-memory PDF redaction/metadata audits, OOXML security/sanitization/redline audits, and query all 25 fixtures directly from Claude Code, Codex, Cursor, Antigravity, ChatGPT, or any MCP client:
 
-- **Documentation**: [sophon-mcp.readthedocs.io](https://sophon-mcp.readthedocs.io/en/latest/)
-- **Repository & `.mcpb` Bundle**: [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp)
+- **Hosted Stateless Remote MCP (Core Profile):** `https://mcp.cueoffice.ai/mcp?toolset=core` ([Health JSON](https://mcp.cueoffice.ai/health) · [Security Architecture](https://cueoffice.ai/docs/security))
+- **Documentation**: [cueoffice.ai/docs/mcp](https://cueoffice.ai/docs/mcp) · [sophon-mcp.readthedocs.io](https://sophon-mcp.readthedocs.io/en/latest/)
+- **Repository, `.mcpb` Bundle & 16 MIT Skills**: [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp) · [Sophon-LLC/agent-plugins (`v1.14.2`, 16 skills)](https://github.com/Sophon-LLC/agent-plugins) · [Sophon-LLC/cue-office-antigravity (`v1.14.2`, 13 skills)](https://github.com/Sophon-LLC/cue-office-antigravity)
