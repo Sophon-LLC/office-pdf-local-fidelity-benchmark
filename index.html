@@ -11,7 +11,9 @@
   <meta property="og:url" content="https://cueoffice.ai/tools/pdf-redaction-checker" />
   <meta property="og:title" content="Local PDF Redaction &amp; Hidden Metadata Checker (Zero Upload) — Cue Office" />
   <meta property="og:description" content="Verify whether black-box PDF redactions still leak underlying text streams, CropBox regions, annotations, or XMP metadata—100% locally in browser RAM." />
+  <meta property="og:image" content="https://cueoffice.ai/brand/og-image-v2.png" />
   <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://cueoffice.ai/brand/og-image-v2.png" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -313,7 +315,7 @@
     <section class="card">
       <h3>Transparent Scope &amp; Limitations</h3>
       <p style="margin:0;color:var(--muted);font-size:14px;">
-        Powered by the shared <code>v2.1.0</code> zero-upload engine (parity with <a href="https://cueoffice.ai/tools/pdf-redaction-checker" rel="noopener">cueoffice.ai/tools/pdf-redaction-checker</a> and <code>sophon-mcp</code> v1.13.0). Inspects raw and streaming-capped <code>FlateDecode</code> content streams, CTM-aware literal &amp; hex (<code>&lt;...&gt;</code> / UTF-16BE / UTF-16LE) text spans under stateful dark fills (<code>0 g</code> / <code>0 0 0 rg</code> / <code>0 0 0 1 k</code> / <code>/IC</code> vs <code>/C</code> + CMYK + empty <code>/IC []</code> + balanced <code>/AP &lt;&lt;...&gt;&gt;</code> annotations, cross-stream overlays, ignoring axis-aligned &amp; rotated &lt;4pt thin rules), PDF 1.5+ compressed <code>/ObjStm</code> objects, incremental <code>%%EOF</code> revisions, <code>/CropBox</code> vs <code>/MediaBox</code> clipping, <code>/Annots</code> comments, <code>/AcroForm</code> values, <code>/OCProperties</code> layers, and <code>/Info</code> / XMP metadata. Password-encrypted PDFs, multi-stage filter chains, custom font CMap tables, or rasterized scans should also be verified with a dedicated desktop PDF inspector before external publication.
+        Powered by the shared <code>v2.1.0</code> zero-upload engine (parity with <a href="https://cueoffice.ai/tools/pdf-redaction-checker" rel="noopener">cueoffice.ai/tools/pdf-redaction-checker</a> and <code>sophon-mcp</code> v1.14.2, including ISO 32000-1 <code>/ToUnicode</code> CMap decoding in the CLI/MCP engine). Inspects raw and streaming-capped <code>FlateDecode</code> content streams, CTM-aware literal &amp; hex (<code>&lt;...&gt;</code> / UTF-16BE / UTF-16LE) text spans under stateful dark fills (<code>0 g</code> / <code>0 0 0 rg</code> / <code>0 0 0 1 k</code> / <code>/IC</code> vs <code>/C</code> + CMYK + empty <code>/IC []</code> + balanced <code>/AP &lt;&lt;...&gt;&gt;</code> annotations, cross-stream overlays, ignoring axis-aligned &amp; rotated &lt;4pt thin rules), PDF 1.5+ compressed <code>/ObjStm</code> objects, incremental <code>%%EOF</code> revisions, <code>/CropBox</code> vs <code>/MediaBox</code> clipping, <code>/Annots</code> comments, <code>/AcroForm</code> values, <code>/OCProperties</code> layers, and <code>/Info</code> / XMP metadata. Password-encrypted PDFs, multi-stage filter chains, exotic custom CID encodings, or rasterized scans should also be verified with a dedicated desktop PDF inspector before external publication.
       </p>
     </section>
 
@@ -321,10 +323,11 @@
       <p>
         Built as a companion to the open MIT 25-fixture suite:
         <a href="https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark" rel="noopener">Sophon-LLC/office-pdf-local-fidelity-benchmark</a>.
+        All zero-upload tools (15 locales): <a href="https://cueoffice.ai/tools" rel="noopener">cueoffice.ai/tools</a> ·
         Canonical 15-locale live PDF checker: <a href="https://cueoffice.ai/tools/pdf-redaction-checker" rel="noopener">cueoffice.ai/tools/pdf-redaction-checker</a> ·
-        Live Zero-Upload OOXML (.docx/.xlsx/.pptx) &amp; PDF Safe LLM Prep, Prompt-Injection Firewall, PII Scanner &amp; Security Checker (Engine v1.11.0): <a href="./ooxml-checker.html">GitHub Pages Mirror</a> / <a href="https://cueoffice.ai/tools/ooxml-security-checker" rel="noopener">cueoffice.ai/tools/ooxml-security-checker</a>.
+        Live Zero-Upload OOXML (.docx/.xlsx/.pptx) &amp; PDF Safe Sanitizer, Redline Auditor, Safe LLM Prep, Prompt-Injection Firewall, PII Scanner &amp; Security Checker (Engine v1.12.0): <a href="./ooxml-checker.html">GitHub Pages Mirror</a> / <a href="https://cueoffice.ai/tools/ooxml-security-checker" rel="noopener">cueoffice.ai/tools/ooxml-security-checker</a>.
         Need local desktop DOCX/XLSX/PPTX/PDF editing? Explore <a href="https://cueoffice.ai/" rel="noopener">Cue Office</a>
-        (<a href="https://cueoffice.ai/docs" rel="noopener">Agent &amp; Developer Docs</a> · terms at <a href="https://cueoffice.ai/terms" rel="noopener">cueoffice.ai/terms</a>).
+        (<a href="https://cueoffice.ai/docs" rel="noopener">Agent &amp; Developer Docs</a> · <a href="https://cueoffice.ai/docs/security" rel="noopener">Security Architecture &amp; Benchmarks</a> · terms at <a href="https://cueoffice.ai/terms" rel="noopener">cueoffice.ai/terms</a>).
       </p>
       <p>
         Published by <strong>Sophon LLC</strong> (<a href="https://sophoninc.com/about" rel="noopener">sophoninc.com</a>) — independent desktop software publisher, unrelated to <code>manus.im</code>.
@@ -336,8 +339,8 @@
         <a href="https://heycue.io/" rel="noopener">Cue by Sophon</a> (<a href="https://heycue.io/security" rel="noopener">signing &amp; security</a> · <a href="https://deepmind.google/models/gemma/gemmaverse/cue-ai/" rel="noopener">Google DeepMind Gemmaverse</a>) ·
         <a href="https://sophoninc.com/pdf-ai" rel="noopener">PDF AI Digest</a> ·
         <a href="https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/" rel="noopener">Read the Docs</a> ·
-        <a href="https://github.com/Sophon-LLC/sophon-mcp" rel="noopener">Sophon MCP Server v1.13.0 &amp; SARIF CLI (Node + Python + Cloudflare Worker)</a> (<a href="https://sophon-mcp.readthedocs.io/en/latest/" rel="noopener">MCP Docs</a> · <a href="https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp" rel="noopener">Glama Official</a>) ·
-        <a href="https://github.com/Sophon-LLC/agent-plugins" rel="noopener">MIT Agent Skills Marketplace v1.2.0</a> ·
+        <a href="https://github.com/Sophon-LLC/sophon-mcp" rel="noopener">Sophon MCP Server v1.14.2 &amp; SARIF CLI (Node + Python + Cloudflare Worker)</a> (<a href="https://cueoffice.ai/docs/mcp" rel="noopener">MCP Docs</a> · <a href="https://cueoffice.ai/docs/security" rel="noopener">Security Architecture</a> · <a href="https://sophon-mcp.readthedocs.io/en/latest/" rel="noopener">Read the Docs</a> · <a href="https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp" rel="noopener">Glama Official</a>) ·
+        <a href="https://github.com/Sophon-LLC/agent-plugins" rel="noopener">MIT Agent Skills Marketplace v1.14.2 (16 Skills)</a> ·
         <a href="https://sophon-llc.github.io/" rel="noopener">Sophon Engineering Hub</a> ·
         <a href="https://huggingface.co/datasets/Sophon-LLC/office-pdf-local-fidelity-benchmark" rel="noopener">Hugging Face Dataset</a> ·
         <a href="https://www.kaggle.com/datasets/stephenstovall/office-pdf-local-fidelity-benchmark" rel="noopener">Kaggle Dataset</a> ·
