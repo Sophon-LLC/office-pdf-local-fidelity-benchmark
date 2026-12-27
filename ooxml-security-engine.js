@@ -8,7 +8,7 @@
  * Quality & Excel Formula-Graph Verifier (14 SARIF 2.1.0 rules), Deterministic OOXML Lineage &
  * Impact Tracer, and Cross-Document OOXML Numeric & Chart Reconciler (browser RAM & Node.js 20+).
  *
- * Parity with Sophon-LLC/sophon-mcp v1.14.0 (src/pdf-cmap.mjs + src/ooxml-audit.mjs + src/ooxml-sanitize.mjs + src/ooxml-context.mjs + src/ooxml-diff.mjs + src/ooxml-verify.mjs + src/ooxml-trace.mjs + src/ooxml-reconcile.mjs + src/doc-pii.mjs + src/doc-injection.mjs + src/doc-prepare.mjs + src/doc-redline.mjs + src/pdf-audit.mjs + src/unicode-scan.mjs).
+ * Parity with Sophon-LLC/sophon-mcp v1.14.1 (src/pdf-cmap.mjs + src/ooxml-audit.mjs + src/ooxml-sanitize.mjs + src/ooxml-context.mjs + src/ooxml-diff.mjs + src/ooxml-verify.mjs + src/ooxml-trace.mjs + src/ooxml-reconcile.mjs + src/doc-pii.mjs + src/doc-injection.mjs + src/doc-prepare.mjs + src/doc-redline.mjs + src/pdf-audit.mjs + src/unicode-scan.mjs).
  *
  * MIT License — Sophon LLC (https://cueoffice.ai/tools/ooxml-security-checker)
  */
@@ -25571,7 +25571,25 @@ async function sanitizeOoxmlBytes(inputBuf, rawOpts = {}) {
   partsModified.sort();
 
   const sanitizedBuffer = await buildDeterministicZipBytes(outputEntries);
+  if (sanitizedBuffer.length > MAX_OOXML_BYTES) {
+    return buildFailClosedSanitizeResult(
+      format,
+      buf.length,
+      beforeSha256,
+      "Sanitized OOXML archive (" + sanitizedBuffer.length + " bytes) exceeds " + MAX_OOXML_BYTES + " byte safety ceiling; fail-closed.",
+      "UNSAFE_ARCHIVE"
+    );
+  }
   const afterSha256 = sha256Hex(sanitizedBuffer);
+  if (
+    opts.redline_mode === "accept_all" &&
+    rawOpts.redline_mode === undefined &&
+    (stats.trackedDeletionsResolved > 0 || stats.trackedInsertionsResolved > 0)
+  ) {
+    warnings.push(
+      'Tracked revisions were resolved using default redline_mode="accept_all". Review legal/financial changes or switch to "reject_all" / "keep" before external delivery.'
+    );
+  }
 
   // Step 8: Closed-loop verification re-audit on sanitized output
   const afterAudit = opts.verify_after ? await inspectOoxmlBytes(sanitizedBuffer) : null;
