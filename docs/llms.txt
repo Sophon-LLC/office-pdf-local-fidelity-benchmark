@@ -15,10 +15,10 @@
 - Kaggle Dataset: https://www.kaggle.com/datasets/stephenstovall/office-pdf-local-fidelity-benchmark
 
 ## Companion Official MCP Server & Agent Skills
-- Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp` v1.14.2, 17 read-only tools): https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest
+- Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp` v1.14.3, 17 read-only tools): https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest
 - Live Hosted Stateless Remote MCP (Core Profile): https://mcp.cueoffice.ai/mcp?toolset=core (Health JSON: https://mcp.cueoffice.ai/health)
-- MIT Agent Skills Marketplace (`Sophon-LLC/agent-plugins` v1.14.2, 16 skills): https://github.com/Sophon-LLC/agent-plugins
-- Google Antigravity Partner Plugin (`Sophon-LLC/cue-office-antigravity` v1.14.2, 13 skills): https://github.com/Sophon-LLC/cue-office-antigravity
+- MIT Agent Skills Marketplace (`Sophon-LLC/agent-plugins` v1.14.3, 16 skills): https://github.com/Sophon-LLC/agent-plugins
+- Google Antigravity Partner Plugin (`Sophon-LLC/cue-office-antigravity` v1.14.3, 13 skills): https://github.com/Sophon-LLC/cue-office-antigravity
 - Cue Office Agent & Developer Docs: https://cueoffice.ai/docs (MCP: https://cueoffice.ai/docs/mcp · Security: https://cueoffice.ai/docs/security)
 - Sophon MCP Docs: https://sophon-mcp.readthedocs.io/en/latest/
 - Glama Directory (Official Badge): https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp

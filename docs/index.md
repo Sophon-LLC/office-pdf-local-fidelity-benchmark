@@ -91,8 +91,8 @@ Issues and pull requests adding reproducible public-domain edge cases or open CL
 
 ## Model Context Protocol (MCP) Integration
 
-Use our zero-dependency, read-only MIT MCP server (`v1.14.2`, 17 tools + 114 KB zero-dep SEP-1865 workbench + 12 CLIs) — published on the [Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp`)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest) — to run local in-memory PDF redaction/metadata audits, OOXML security/sanitization/redline audits, and query all 25 fixtures directly from Claude Code, Codex, Cursor, Antigravity, ChatGPT, or any MCP client:
+Use our zero-dependency, read-only MIT MCP server (`v1.14.3`, 17 tools + 114 KB zero-dep SEP-1865 workbench + 12 CLIs) — published on the [Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp`)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest) — to run local in-memory PDF redaction/metadata audits, OOXML security/sanitization/redline audits, and query all 25 fixtures directly from Claude Code, Codex, Cursor, Antigravity, ChatGPT, or any MCP client:
 
 - **Hosted Stateless Remote MCP (Core Profile):** `https://mcp.cueoffice.ai/mcp?toolset=core` ([Health JSON](https://mcp.cueoffice.ai/health) · [Security Architecture](https://cueoffice.ai/docs/security))
 - **Documentation**: [cueoffice.ai/docs/mcp](https://cueoffice.ai/docs/mcp) · [sophon-mcp.readthedocs.io](https://sophon-mcp.readthedocs.io/en/latest/)
-- **Repository, `.mcpb` Bundle & 16 MIT Skills**: [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp) · [Sophon-LLC/agent-plugins (`v1.14.2`, 16 skills)](https://github.com/Sophon-LLC/agent-plugins) · [Sophon-LLC/cue-office-antigravity (`v1.14.2`, 13 skills)](https://github.com/Sophon-LLC/cue-office-antigravity)
+- **Repository, `.mcpb` Bundle & 16 MIT Skills**: [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp) · [Sophon-LLC/agent-plugins (`v1.14.3`, 16 skills)](https://github.com/Sophon-LLC/agent-plugins) · [Sophon-LLC/cue-office-antigravity (`v1.14.3`, 13 skills)](https://github.com/Sophon-LLC/cue-office-antigravity)
