@@ -3298,9 +3298,1511 @@ return {
     };
   }
 
+  const PDF_SARIF_RULES = [
+    {
+      id: "SOPHON-PDF-001",
+      name: "PossibleOverlayRedactionLeak",
+      shortDescription: { text: "Possible visual black-box overlay over live PDF text" },
+      fullDescription: {
+        text: "Positioned PDF text spans (literal, hex-encoded, or ISO 32000-1 /ToUnicode CMap) geometrically overlap a dark filled rectangle or dark redaction annotation, or sit clipped outside /CropBox, leaving underlying text recoverable.",
+      },
+      defaultConfiguration: { level: "error" },
+    },
+    {
+      id: "SOPHON-PDF-002",
+      name: "CanaryStringFoundInPdfBytes",
+      shortDescription: { text: "Sensitive canary string still present in PDF byte streams" },
+      fullDescription: {
+        text: "The configured canary text was found in raw or FlateDecode-decompressed PDF streams despite intended redaction.",
+      },
+      defaultConfiguration: { level: "error" },
+    },
+    {
+      id: "SOPHON-PDF-003",
+      name: "ResidualPdfMetadata",
+      shortDescription: { text: "Residual DocInfo or XMP metadata present in PDF" },
+      fullDescription: {
+        text: "The PDF retains /Info dictionary keys (literal or hex UTF-16BE, including inside compressed /ObjStm streams) or embedded XMP metadata packets that may leak internal identities or tooling.",
+      },
+      defaultConfiguration: { level: "warning" },
+    },
+    {
+      id: "SOPHON-PDF-004",
+      name: "IncrementalSaveHistory",
+      shortDescription: { text: "Multiple %%EOF markers indicate incremental save history" },
+      fullDescription: {
+        text: "Incremental updates can retain prior pre-redaction revisions of objects inside the same PDF file.",
+      },
+      defaultConfiguration: { level: "warning" },
+    },
+    {
+      id: "SOPHON-PDF-005",
+      name: "InteractiveAnnotationsOrForms",
+      shortDescription: { text: "Unflattened annotations, AcroForm fields, or optional content layers" },
+      fullDescription: {
+        text: "Annotations, form fields, or optional content groups may preserve hidden review notes or unflattened values.",
+      },
+      defaultConfiguration: { level: "note" },
+    },
+    {
+      id: "SOPHON-PDF-006",
+      name: "StaticAuditCoverageCaveat",
+      shortDescription: { text: "Encrypted, non-FlateDecode, invalid, or cap-exceeded PDF content could not be fully audited" },
+      fullDescription: {
+        text: "Static byte-level auditing cannot inspect encrypted payloads, non-FlateDecode filters, files exceeding static safety caps, invalid PDFs, or rasterized image text without OCR.",
+      },
+      defaultConfiguration: { level: "note" },
+    },
+  ];
+
+  function toWellFormedString(value) {
+    const str = String(value == null ? "" : value);
+    return typeof str.toWellFormed === "function" ? str.toWellFormed() : str;
+  }
+
+  function stripSarifInvisible(value, maxCodepoints) {
+    const clean = toWellFormedString(value)
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF]/g, "")
+      .replace(/[\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu, "")
+      .replace(/[\r\n]+/g, " ")
+      .trim();
+    if (!maxCodepoints || clean.length <= maxCodepoints) return clean;
+    const cps = Array.from(clean);
+    return cps.length > maxCodepoints ? cps.slice(0, maxCodepoints).join("") + "..." : clean;
+  }
+
+  const PDF_DEF_SCHEME = { https: "hxxps", hxxps: "hxxps", http: "hxxp", hxxp: "hxxp", ftp: "fxp", fxp: "fxp", file: "fxle", fxle: "fxle", ws: "wxs", wxs: "wxs", wss: "wxss", wxss: "wxss", sftp: "sxtp", sxtp: "sxtp", ssh: "sxh", sxh: "sxh", mcp: "mxp", mxp: "mxp" };
+  function defangPdfSchemeName(scheme) {
+    const low = String(scheme || "").toLowerCase();
+    if (low === "unc") return "UNC";
+    if (Object.prototype.hasOwnProperty.call(PDF_DEF_SCHEME, low)) return PDF_DEF_SCHEME[low];
+    if (low === "file-scheme" || low === "redacted-scheme") return low;
+    if ((low.length > 25 && !(low.endsWith("-scheme") && low.length <= 32)) || PDF_SECRET_SCHEME_RE.test(low)) return "redacted-scheme";
+    if (low.endsWith("-scheme")) return low;
+    const parts = low.split(/([+.-])/);
+    const ds = function (seg) {
+      if (!seg) return "";
+      if (seg === "unc") return "unc";
+      if (Object.prototype.hasOwnProperty.call(PDF_DEF_SCHEME, seg)) return PDF_DEF_SCHEME[seg];
+      let o = seg.replace(/[aeiou]/g, "x");
+      if (o.length >= 2 && o[1] !== "x") o = o[0] + "x" + o.slice(2);
+      else if (parts.length === 1 && o.length === 1) o = "x";
+      return o;
+    };
+    return parts.length > 1 ? parts.map(function (p, i) { return i % 2 === 1 ? p : ds(p); }).join("") : ds(low);
+  }
+
+  const PDF_OPAQUE_SAFE_SCHEME_RE = /^(?:javascript|vbscript|data|blob|mailto|tel|urn|about|jar|mhtml|ms-[a-z0-9-]{1,20}):$/i;
+  const PDF_SAFE_URI_PROTOCOL_RE = /^[a-z][a-z0-9+.-]{0,24}:$/i;
+  const PDF_SAFE_IPV6_HOST_RE = /^\[[0-9A-Fa-f:.]{2,45}\]$/;
+  const PDF_SAFE_DNS_HOST_CHARS_RE = /^[A-Za-z0-9._-]+$/;
+  const PDF_WHATWG_SPECIAL_PROTO_RE = /^(?:https?|wss?|ftp|file):$/i;
+  const PDF_BIDI_BLK_RE = /[\u0590-\u08ff\ufbb2-\ufbc1\ufe73\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+  const PDF_BIDI_NON_RAL_RE =
+    /[\p{Mn}\u0606\u0607\u0609\u060a\u060c\u060e\u060f\u0660-\u066c\u06de\u06e9\u06f0-\u06f9\u07f6-\u07f9\u{1091f}\u{10b39}-\u{10b3f}\u{10d30}-\u{10d49}\u{10d6e}\u{10e60}-\u{10e7e}\u{10ed0}-\u{10ed8}\u{1eef0}\u{1eef1}]/u;
+  const PDF_BIDI_AN_RE = /[\u0660-\u0669\u066b\u066c\u{10d30}-\u{10d49}\u{10e60}-\u{10e7e}]/u;
+  const PDF_BIDI_LM_ON_RE = /[\u02b9\u02ba\u02c6-\u02cf\u02ec\u0374\u2e2f\ua67f\ua717-\ua71f\ua788]/;
+  const PDF_BIDI_U14_L_RE = /[\u061d\u0870-\u088e\u0898-\u089f\u08b5\u08c8-\u08d2\u0c3c\u0cbf\u0cc6\u0ece\u1810-\u1819\u1ac1-\u1ace\u1dfa\ufbc2\u{11a07}\u{11a08}\u{11c3f}]/u;
+
+  function isValidPdfPunycodeBidi(body) {
+    const d = body.lastIndexOf("-");
+    const out = [];
+    for (let j = 0; j < d; j += 1) out.push(body.charCodeAt(j));
+    let n = 128, i = 0, bias = 72, idx = d > 0 ? d + 1 : 0;
+    while (idx < body.length) {
+      const oldi = i;
+      for (let w = 1, k = 36; ; k += 36) {
+        if (idx >= body.length) return false;
+        const c = body.charCodeAt(idx++);
+        const dig = c >= 48 && c <= 57 ? c - 22 : c >= 97 && c <= 122 ? c - 97 : -1;
+        if (dig < 0 || dig > Math.floor((0x7fffffff - i) / w)) return false;
+        i += dig * w;
+        const t = k <= bias ? 1 : k >= bias + 26 ? 26 : k - bias;
+        if (dig < t) break;
+        w *= 36 - t;
+      }
+      let dt = oldi === 0 ? Math.floor((i - oldi) / 700) : (i - oldi) >> 1;
+      dt += Math.floor(dt / (out.length + 1));
+      let k2 = 0;
+      while (dt > 455) { dt = Math.floor(dt / 35); k2 += 36; }
+      bias = k2 + Math.floor((36 * dt) / (dt + 38));
+      n += Math.floor(i / (out.length + 1));
+      if (n > 0x10ffff) return false;
+      i %= out.length + 1;
+      out.splice(i++, 0, n);
+    }
+    if (!out.length) return false;
+    let hasBidi = false, hasEn = false, hasAn = false, hasL = false, hasU14Rtl = false;
+    for (let k = 0; k < out.length; k += 1) {
+      const cp = out[k];
+      const ch = String.fromCodePoint(cp);
+      const inBlk = PDF_BIDI_BLK_RE.test(ch);
+      const isAn = inBlk && PDF_BIDI_AN_RE.test(ch);
+      const isU14 = PDF_BIDI_U14_L_RE.test(ch);
+      const isRal = inBlk && !isU14 && !PDF_BIDI_NON_RAL_RE.test(ch);
+      if (isRal || isAn) hasBidi = true;
+      if ((cp >= 0x10f70 && cp <= 0x10f81) || (cp >= 0x10f86 && cp <= 0x10f89)) hasU14Rtl = true;
+      if (isAn) hasAn = true;
+      if ((cp >= 48 && cp <= 57) || (cp >= 0x6f0 && cp <= 0x6f9) || (cp >= 0x102e1 && cp <= 0x102fb)) hasEn = true;
+      if (isU14 || (!inBlk && /[\p{L}\p{Mc}]/u.test(ch) && !PDF_BIDI_LM_ON_RE.test(ch))) hasL = true;
+    }
+    if (!hasBidi) return true;
+    if (hasL || (hasEn && hasAn)) return false;
+    const c0 = String.fromCodePoint(out[0]);
+    if (!(PDF_BIDI_BLK_RE.test(c0) && !PDF_BIDI_NON_RAL_RE.test(c0))) return false;
+    let e = out.length - 1;
+    while (e >= 0) {
+      const ch = String.fromCodePoint(out[e]);
+      if (!/[\p{Mn}\p{Me}]/u.test(ch) || PDF_BIDI_U14_L_RE.test(ch)) break;
+      e -= 1;
+    }
+    if (e < 0) return false;
+    const ec = out[e], ce = String.fromCodePoint(ec);
+    if (
+      !(
+        (PDF_BIDI_BLK_RE.test(ce) && !PDF_BIDI_NON_RAL_RE.test(ce)) ||
+        PDF_BIDI_AN_RE.test(ce) ||
+        (ec >= 48 && ec <= 57) ||
+        (ec >= 0x6f0 && ec <= 0x6f9) ||
+        (ec >= 0x102e1 && ec <= 0x102fb)
+      )
+    ) {
+      return false;
+    }
+    if (hasU14Rtl) {
+      const u = [];
+      for (let k = 0; k < out.length; k += 1) {
+        const cp = out[k];
+        if (cp === 0x200c || cp === 0x200d || cp === 0x2d || (cp >= 0x10f70 && cp <= 0x10f89)) continue;
+        const ch = String.fromCodePoint(cp);
+        if (/[\p{Mn}\p{Me}]/u.test(ch) && !PDF_BIDI_U14_L_RE.test(ch)) continue;
+        if (!u.includes(ch)) u.push(ch);
+      }
+      const pfx = hasAn ? "\u0627\u0660" : "\u0627";
+      for (let k = 0; k < u.length; k += 8) {
+        try {
+          new URL("https://" + pfx + u.slice(k, k + 8).join("") + "\u0627.com/");
+        } catch {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  const PDF_BARE_JWT_HOST_RE = /(?:^|\.)eyj[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}/i;
+  const PDF_SECRET_HOST_PREFIX_RE =
+    /^(?:sk-|gh[pousr]_|github_pat_|(?:akia|asia)[a-z0-9]{16}(?=$|-)|xox[abceprs]-|aiza[a-z0-9_-]{16,}|glpat-|npm_|pypi-|hf_|r8_|sq0[a-z]{3}-|pk_(?:live|test)_|rk_(?:live|test)_)|-(?:sk-(?:proj-|ant-|svcacct-|live|test|[a-z0-9]{16,})|(?:akia|asia)[a-z0-9]{16}(?=$|-)|xox[abceprs]-|aiza[a-z0-9_-]{16,}|glpat-)/i;
+  const PDF_SECRET_SCHEME_RE =
+    /(?:^|[+_.-])(?:sk-(?:proj-|ant-|svcacct-|live|test|[a-z0-9]{10,64})|gh[pousr]_[a-z0-9_]{12,64}|github_pat_[a-z0-9_]{12,96}|xox[abceprs]-|glpat-|sq0[a-z]{3}-|aiza[a-z0-9_-]{12,64}|eyj[a-z0-9_-]{8,128}\.eyj)|(?:^|[^a-z0-9])(?:akia[a-z0-9]{16}|asia(?=[a-z0-9]{0,15}[0-9])[a-z0-9]{16})(?![a-z0-9])|(?:akia[a-z0-9]{16}|asia(?=[a-z0-9]{0,15}[0-9])[a-z0-9]{16})(?=https?|wss?|ftp|sftp|ssh|mcp|file|-scheme|$)/i;
+  function splitPdfSch(raw) {
+    if (PDF_SECRET_SCHEME_RE.test(raw)) return ["", raw, 1];
+    let k = raw.lastIndexOf("_") + 1;
+    while (k < raw.length && /[0-9+.-]/.test(raw[k])) k += 1;
+    return raw.length - k >= 2 && /[A-Za-z]/.test(raw[k]) ? [raw.slice(0, k), raw.slice(k), 0] : null;
+  }
+  function pdfQStartAt(s, p, uS, l = s.length) {
+    const oq = s[p];
+    if (p >= l || (oq !== "'" && oq !== '"')) return -1;
+    let q = p;
+    while (q < l && (s[q] === "'" || s[q] === '"')) q += 1;
+    const c0 = s[q];
+    if (q >= l || c0 === " " || ",;)]}!?>".includes(c0)) return -1;
+    if (c0 === "<" && uS > 0 && s[uS - 1] === oq && q === p + 1) return -1;
+    if ((c0 === ":" || c0 === ".") && (q + 1 >= l || ' "\'<>.,;)]}!?'.includes(s[q + 1]))) return -1;
+    return q;
+  }
+  function pdfQEndAt(s, a, uS, qc) {
+    const qs = pdfQStartAt(s, a, uS);
+    if (qs < 0) return -1;
+    if (qs >= qc.e) {
+      let q = qs;
+      while (q < s.length && !' <>'.includes(s[q])) q += 1;
+      qc.e = q;
+      qc.a = rfindPdfSarifAt(s, qs, q);
+      qc.d = {};
+    }
+    let qe = qs;
+    while (qe < qc.e && s[qe] !== "'" && s[qe] !== '"') qe += 1;
+    qe = splitPdfSarifBalancedEnd(s, qs, qe, Math.min(qc.a, qe - 1), null);
+    if (qe <= qs) return -1;
+    let cq = qe;
+    while (cq < qc.e && (s[cq] === "'" || s[cq] === '"')) cq += 1;
+    if (cq > qe && cq < qc.e && hasPdfCmPg(s, cq, qc.e, qc.d, 1)) {
+      const x = splitPdfSarifBalancedEnd(s, cq, qc.e, qc.a, null);
+      if (x > cq) qe = x;
+    } else if (cq > qe && !(uS > 0 && s[uS - 1] === s[a])) {
+      qe = cq;
+    }
+    return qe;
+  }
+  function pdfQHasPath(r, b) {
+    if (r.includes("@") || r.includes("/") || (b && r.includes("\\"))) return true;
+    const i = r.indexOf(":");
+    const t = i >= 0 ? r.slice(i + 1).replace(/['"]+$/, "") : "";
+    return Boolean(t && !/^\d{1,5}$/.test(t));
+  }
+  function isPdfCmGt(s, g, f) {
+    let k = g - (g > f && s[g - 1] === "!" ? 1 : 0);
+    let d = 0;
+    while (k > f && s[k - 1] === "-") { k -= 1; d += 1; }
+    return d >= 2;
+  }
+  function hasPdfCmPg(s, p, lim, fb, at) {
+    let q = p;
+    if (q < lim && ")]}".includes(s[q])) {
+      if (q < (fb.co || 0)) return true;
+      if (q < (fb.cl || 0)) return false;
+      while (q < lim && ")]}".includes(s[q])) q += 1;
+      if (q >= lim) { if (q > (fb.cl || 0)) fb.cl = q; return false; }
+    }
+    const c = s[q];
+    if (q < lim && (at ? "-|~" : "-|").includes(c)) {
+      const okK = c + "o";
+      if (q < (fb[okK] || 0)) { if (q > p && q > (fb.co || 0)) fb.co = q; return true; }
+      if (q >= (fb[c] || 0)) {
+        let k = q;
+        while (k < lim && s[k] === c) k += 1;
+        const rE = k;
+        let ok = false;
+        if (c === "~") {
+          ok = rE - q >= 2;
+        } else if (c === "|" || rE - q >= 2) {
+          if (c === "-" && k < lim && s[k] === "!") k += 1;
+          if (k < lim && (s[k] === ">" || s[k] === "~")) {
+            while (k < lim && (s[k] === ">" || s[k] === "~")) k += 1;
+            ok = true;
+          }
+        }
+        if (ok && k < lim && !PDF_SARIF_AFTER_DELIM_SCHEME_RE.test(s.slice(k, Math.min(lim, k + 13)))) {
+          const cap = c === "|" ? rE : rE - 1;
+          if (cap > (fb[okK] || 0)) fb[okK] = cap;
+          if (q > p && q > (fb.co || 0)) fb.co = q;
+          return true;
+        }
+        if (k > (fb[c] || 0)) fb[c] = k;
+      }
+    }
+    if (q > p && q > (fb.cl || 0)) fb.cl = q;
+    return false;
+  }
+
+  function classifyPdfRedactedHost(host, checkBidi = true) {
+    if (!host) return "invalid";
+    if (host.startsWith("[")) return PDF_SAFE_IPV6_HOST_RE.test(host) ? "ok" : "invalid";
+    if (!PDF_SAFE_DNS_HOST_CHARS_RE.test(host)) return "invalid";
+    const labels = host.split(".");
+    for (let i = 0; i < labels.length; i += 1) {
+      const lbl = labels[i];
+      if (lbl.startsWith("xn--")) {
+        if (lbl.length <= 4 || lbl.endsWith("-")) return "invalid";
+        if (checkBidi && !isValidPdfPunycodeBidi(lbl.slice(4))) return "invalid";
+      }
+    }
+    if (host.length > 253 || PDF_BARE_JWT_HOST_RE.test(host)) return "oversized";
+    for (let i = 0; i < labels.length; i += 1) {
+      const lbl = labels[i];
+      if (lbl.length > 63 || PDF_SECRET_HOST_PREFIX_RE.test(lbl) || (lbl.includes("_") && lbl !== "sophon_untrusted_document" && lbl !== "_fence_")) return "oversized";
+    }
+    return "ok";
+  }
+
+  function redactPdfSarifTarget(raw) {
+    const s = stripSarifInvisible(raw, 0);
+    if (!s) return "[redacted]";
+    if (s === "[redacted]" || s === "[redacted-target]") return s;
+    const cm = /^([A-Za-z][A-Za-z0-9+.-]{0,24}):\/\/\[redacted\]$/i.exec(s);
+    if (cm) {
+      if (/^unc$/i.test(cm[1])) return "UNC://[redacted]";
+      const ls = cm[1].toLowerCase();
+      return PDF_SAFE_URI_PROTOCOL_RE.test(ls + ":") && !PDF_SECRET_SCHEME_RE.test(ls) ? ls + "://[redacted]" : "[redacted-target]";
+    }
+    if (s.startsWith("\\\\") || s.startsWith("//")) return "UNC://[redacted]";
+    const norm = /^(?:https?|wss?|ftp|sftp|ssh|mcp|file):/i.test(s)
+      ? s.replace(/\\/g, "/").replace(/^([A-Za-z][A-Za-z0-9+.-]{1,24}):\/*/, "$1://")
+      : /^[A-Za-z][A-Za-z0-9+.-]{1,24}:[\\/]{2,}/i.test(s)
+        ? s.replace(/\\/g, "/").replace(/^([A-Za-z][A-Za-z0-9+.-]{1,24}):\/+/, "$1://")
+        : s;
+    if (/^file:/i.test(norm)) return "file://[redacted]";
+    if (/^data:/i.test(norm)) return "data:[redacted]";
+    let parseNorm = norm;
+    const schSep = norm.indexOf("://");
+    if (schSep > 0) {
+      const authStart = schSep + 3;
+      let authEnd = norm.length;
+      for (let i = authStart; i < norm.length; i += 1) {
+        const ch = norm[i];
+        if (ch === "/" || ch === "?" || ch === "#") {
+          authEnd = i;
+          break;
+        }
+      }
+      const lastAt = norm.lastIndexOf("@", authEnd - 1);
+      const hostStart = lastAt >= authStart ? lastAt + 1 : authStart;
+      let hostPortRaw = norm.slice(hostStart, authEnd);
+      if (!hostPortRaw || /[^\x21-\x7e]|%/.test(hostPortRaw)) return "[redacted-target]";
+      if (hostPortRaw.endsWith(":") && (!hostPortRaw.startsWith("[") || hostPortRaw.endsWith("]:"))) {
+        hostPortRaw = hostPortRaw.slice(0, -1);
+      }
+      if (!hostPortRaw || hostPortRaw.startsWith(":")) return "[redacted-target]";
+      parseNorm = norm.slice(0, authStart) + hostPortRaw + norm.slice(authEnd);
+    }
+    try {
+      const u = new URL(parseNorm);
+      if (u.protocol && u.hostname) {
+        if (!PDF_SAFE_URI_PROTOCOL_RE.test(u.protocol) || PDF_SECRET_SCHEME_RE.test(u.protocol.slice(0, -1))) return "[redacted-target]";
+        const hostLower = u.hostname.toLowerCase();
+        const hc = classifyPdfRedactedHost(hostLower, PDF_WHATWG_SPECIAL_PROTO_RE.test(u.protocol));
+        if (hc === "invalid") return "[redacted-target]";
+        if (hc === "oversized") return u.protocol + "//[redacted]";
+        const safeHost = hostLower.replace(/SOPHON_UNTRUSTED_DOCUMENT/gi, "_fence_");
+        return u.protocol + "//" + safeHost + (u.port ? ":" + u.port : "");
+      }
+      if (u.protocol && PDF_OPAQUE_SAFE_SCHEME_RE.test(u.protocol)) return u.protocol + "[redacted]";
+    } catch {}
+    return "[redacted-target]";
+  }
+
+  const PDF_SARIF_STOP_RE = /[\s"'<>]/g;
+  const PDF_SARIF_AFTER_DELIM_SCHEME_RE = /^[,;]?(?:https?|wss?|ftp|sftp|ssh|mcp|file|mailto):/i;
+  const PDF_SARIF_PLAIN_HOST_RE = /^(?:(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,63}|(?:\d{1,3}\.){3}\d{1,3}|localhost|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]{1,44}\])(?::\d{1,5})?$/i;
+  const PDF_SARIF_ALREADY_DEF_PREFIX_RE = /(?:^|[^A-Za-z0-9])(?:hxxps?|wxss?|fxp|fxle|sxtp|sxh|mxp|UNC|redacted-scheme|[a-z][a-z0-9+.-]{0,24}-scheme):\/\/$/i;
+  const PDF_SARIF_OUTER_URL_RE =
+    /(?:(?<![A-Za-z0-9_+.-])([A-Za-z0-9_+.-]+):[\\/]{2,}|(?<![A-Za-z])(?:(?:https?|wss?|ftp|sftp|ssh|mcp|file):[\\/]*|(?:javascript|vbscript|data|blob)(?:&#0*58;?|&#x0*3a;?|&colon;|:))|(?<![A-Za-z0-9/\\])[\\/]{2,})/gi;
+  const PDF_SARIF_INNER_ANGLE_URL_RE =
+    /^(?:<*(?:(?:!--|--)\|*|\|+))?(?:\/\/|\\\\|(?:https?|wss?|ftp|sftp|ssh|mcp|file):[\\/]|(?:javascript|vbscript|data|blob)(?:&#0*58;?|&#x0*3a;?|&colon;|:)|[A-Za-z][A-Za-z0-9+.-]+:[\\/]{2})/i;
+  const PDF_SARIF_SAFE_HTML_RE = /^(?:<(?:br|hr)\s*\/?>|<\/(?:p|div|span|a|td|th|li|code|pre|h[1-6])>)/i;
+  const PDF_SARIF_CHAIN_CC_RE = /^(\d{1,5}|\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+)\])(?=[<>])/i;
+  const PDF_SARIF_TRUNC_SCHEME_RE = /(?<![A-Za-z])(?:(?:https?|wss?|ftp|sftp|ssh|mcp|file|javascript|vbscript|data|blob):|[A-Za-z][A-Za-z0-9+.-]+:\/\/)/i;
+  const PDF_SARIF_DATA_SCH_RE = /^(?:data|javascript|vbscript|blob)(?:&#0*58;?|&#x0*3a;?|&colon;|:)$/i;
+  const PDF_INNER_SCHEME_RE = /^(?:(?:https?|wss?|ftp|sftp|ssh|mcp|file):|[A-Za-z][A-Za-z0-9+.-]+:[\\/]{2,})/i;
+
+  function isPdfSarifAtHostStart(s, idx, stop) {
+    if (idx >= stop) return false;
+    const ch = s[idx];
+    const cp = ch.charCodeAt(0);
+    if ((cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp === 95) return true;
+    if (ch === "%") return idx + 2 < stop && /[0-9A-Fa-f]{2}/.test(s.slice(idx + 1, idx + 3));
+    if (ch === "[") return idx + 1 < stop && /[0-9A-Fa-f:]/.test(s[idx + 1]);
+    if (ch === "/" || ch === "\\" || ((ch === "?" || ch === "#") && idx + 1 < stop) || (ch === ":" && idx + 1 < stop && s[idx + 1] >= "0" && s[idx + 1] <= "9")) return true;
+    return cp >= 0xa0 && !/\s/.test(ch);
+  }
+
+  const PDF_SARIF_EMAIL_DOM_RE = /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
+  const PDF_SARIF_AT_HOST_PREFIX_RE =
+    /^(?:\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]{1,44}(?:%[A-Za-z0-9._~-]{1,32})?\](?::\d{1,16})?|(?:%[0-9A-Fa-f]{2}|[A-Za-z0-9_\p{L}\p{M}\p{N}])(?:%[0-9A-Fa-f]{2}|[A-Za-z0-9_.\-\p{L}\p{M}\p{N}]){0,252}(?::\d{1,16})?)/u;
+
+  function scanPdfSarifAuthAt(s, f, stop, memo) {
+    if (PDF_SARIF_AFTER_DELIM_SCHEME_RE.test(s.slice(f, Math.min(stop, f + 12)))) return -1;
+    if (memo && memo.s !== -1 && memo.s <= f && f < memo.e && memo.e <= stop) return memo.p >= f ? memo.p : -1;
+    let last = -1, lc = -1, ca = -1, ne = -1, bd = 0, k = f;
+    for (; k < stop; k += 1) {
+      const ck = s[k];
+      if ("/\\?".includes(ck) || (ck === "]" && k + 1 < stop && s[k + 1] === "(")) break;
+      if (ck === "#") { if (!bd && last >= f) break; continue; }
+      if (last >= f && ",;()[]{}|".includes(ck) && k + 1 < stop && s[k + 1] !== "," && s[k + 1] !== ";" && (PDF_SARIF_AFTER_DELIM_SCHEME_RE.test(s.slice(k + 1, Math.min(stop, k + 13))) || PDF_INNER_SCHEME_RE.test(s.slice(k + 1, Math.min(stop, k + 70))))) break;
+      if (ck === "[") bd += 1;
+      else if (ck === "]") { if (bd > 0) bd -= 1; }
+      else if (ck === ":") lc = k;
+      else if (ck === "@" && isPdfSarifAtHostStart(s, k + 1, stop)) {
+        last = k; ca = lc;
+        const hm = PDF_SARIF_AT_HOST_PREFIX_RE.exec(s.slice(k + 1, Math.min(stop, k + 781)));
+        if (hm) {
+          const h = hm[0], cd = h.endsWith(".") ? h.slice(0, -1) : h, he = k + 1 + h.length;
+          const truncOk = he < stop && s[he] === "\u2026" && /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/.test(h) && /[A-Za-z]/.test(h) && !/\.\.|[A-Za-z0-9-]{64}|^0x[0-9a-f]+$/i.test(h);
+          if (!truncOk && (h[0] === "[" || (!PDF_SARIF_EMAIL_DOM_RE.test(cd) && (/[^\x00-\x7f]/.test(h) || h.length >= 2)))) ne = k;
+        }
+      }
+    }
+    if (memo) { memo.s = f; memo.e = k; memo.p = last; memo.c = ca; memo.t = k < stop && ("/\\".includes(s[k]) || ("?#".includes(s[k]) && k + 1 < stop)); memo.n = ne; }
+    return last;
+  }
+
+  function isPdfAlphaSchPfx(s, idx) {
+    if (idx <= 0 || s[idx - 1] < "0" || s[idx - 1] > "9") return false;
+    let k = idx - 1;
+    while (k >= 0 && /[A-Za-z0-9+.-]/.test(s[k])) k -= 1;
+    return /[A-Za-z]/.test(s[k + 1] || "");
+  }
+
+  function rfindPdfSarifAt(s, start, end) {
+    for (let k = end - 1; k >= start; k -= 1) if (s.charCodeAt(k) === 64) return k;
+    return -1;
+  }
+
+  function pdfSarifDefLen(s, i) {
+    if (s[i] !== "[") return 0;
+    if (s.startsWith("[DEFANGED_DELIMITER]", i)) return 20;
+    if (s.startsWith("[img:DEFANGED_DELIMITER]", i)) return 24;
+    return 0;
+  }
+
+  function pdfSarifIsPathCh(s, p, l) {
+    return p < l && ("/\\".includes(s[p]) || ("?#".includes(s[p]) && p + 1 < l));
+  }
+
+  function pdfSarifSkipCloserChainEnd(s, p, l, fb, aT = 0, aP = 0) {
+    if (fb) {
+      if (fb.fl !== l || fb.fp !== aP) { fb.f = -1; fb.fl = l; fb.fp = aP; }
+      if (p < fb.f) return -1;
+    }
+    while (p < l) {
+      const pr = p;
+      while (p < l && (")]|}".includes(s[p]) || (aT && s[p] === "~") || (aP && ",;.!".includes(s[p])))) {
+        if (s[p] === "]" && p + 1 < l && s[p + 1] === "(") { if (fb && p > fb.f) fb.f = p; return -1; }
+        p += 1;
+      }
+      const dl = pdfSarifDefLen(s, p);
+      if (dl) { p += dl; continue; }
+      if (p < l && s[p] === ">") { while (p < l && s[p] === ">") p += 1; continue; }
+      if (p < l && s[p] === "<") {
+        let g = p + 1;
+        while (g < l && !'><"\'/\\?#'.includes(s[g])) g += 1;
+        if (g < l && s[g] === ">") { p = g + 1; continue; }
+        if (g < l && s[g] === "<") {
+          let cm = fb && fb.cm;
+          if (!fb || !cm || fb.cl !== l || p < fb.cb) {
+            const b = fb && fb.b !== undefined && fb.b <= p ? fb.b : p;
+            cm = new Map();
+            const st = [];
+            for (let q = b; q < l; q += 1) {
+              const c = s[q];
+              if ('"\'/\\?#'.includes(c)) st.length = 0;
+              else if (c === "<") st.push(q);
+              else if (c === ">" && st.length) cm.set(st.pop(), q + 1);
+            }
+            if (fb) { fb.cm = cm; fb.cl = l; fb.cb = b; }
+          }
+          const ca = cm.get(p);
+          if (ca !== undefined) { p = ca; continue; }
+        }
+        if (fb && p > fb.f) fb.f = p;
+        return -1;
+      }
+      if (p === pr) break;
+    }
+    if (pdfSarifIsPathCh(s, p, l)) return p;
+    if (fb && p > fb.f) fb.f = p;
+    return -1;
+  }
+
+  function pdfSarifPipeGtTailEnd(s, afterGt, lim, fb) {
+    return pdfSarifSkipCloserChainEnd(s, afterGt, lim, fb, 1);
+  }
+
+  function pdfSarifPipeGtPathEndCached(s, pipeIdx, lim, fb) {
+    if (fb.pfl !== lim) { fb.pf = -1; fb.pfl = lim; }
+    if (pipeIdx < fb.pf) return -1;
+    let k = pipeIdx;
+    while (k < lim && s[k] === "|") k += 1;
+    if (k >= lim || s[k] !== ">") { if (k > fb.pf) fb.pf = k; return -1; }
+    while (k < lim && s[k] === ">") k += 1;
+    const r = pdfSarifSkipCloserChainEnd(s, k, lim, fb, 1);
+    if (r === -1 && fb.f > fb.pf) fb.pf = fb.f;
+    return r;
+  }
+
+  function pdfSarifEmptyAuthEnd(s, start, lim, fb) {
+    if (start <= 0 || !"/\\".includes(s[start - 1])) return -1;
+    const pt = pdfSarifSkipCloserChainEnd(s, start, lim, fb, 1);
+    return pt > start ? pt : -1;
+  }
+
+  function pdfSarifChkMisP(s, nc, l, fb, tf) {
+    let pk = nc;
+    while (pk < l && ",;.!".includes(s[pk])) pk += 1;
+    if (pk >= l) return false;
+    const c = s[pk];
+    if ("/\\".includes(c) || ("?#".includes(c) && pk + 1 < l && !'"\''.includes(s[pk + 1]))) return true;
+    if (c === "|" && pdfSarifPipeGtPathEndCached(s, pk, l, fb) !== -1) return true;
+    if ((c === "<" || c === ">" || pdfSarifDefLen(s, pk)) && pdfSarifSkipCloserChainEnd(s, pk, l, fb, 1) !== -1) return true;
+    if (tf && c === "~" && pk >= tf.f) {
+      let tk = pk;
+      while (tk < l && !'"\'/\\?#'.includes(s[tk])) tk += 1;
+      if (tk > pk && s[tk - 1] === "~" && tk < l && ("/\\".includes(s[tk]) || ("?#".includes(s[tk]) && tk + 1 < l && !'"\''.includes(s[tk + 1])))) return true;
+      if (tk > tf.f) tf.f = tk;
+    }
+    return false;
+  }
+
+  function neutralizePdfSarifAngles(s) {
+    if (!s.includes("<") && !s.includes(">")) return s;
+    let out = "", cur = 0, i = 0, nuS = -2, nuE = -2, nLt = -2, nGt = -2;
+    const n = s.length, memo = { s: -1, e: -1, p: -1, c: -1, t: false, n: -1 };
+    while (i < n) {
+      while (i < n && s[i] === " ") i += 1;
+      const rS = i;
+      while (i < n && s[i] !== " ") i += 1;
+      const rE = i;
+      if (rE - rS < 4) continue;
+      let lE = rS;
+      while (lE < rE && s[lE] === "<") lE += 1;
+      let uS = rS, oS = -1, oE = -2, oLt = false, oCP = rS, oInA = true, oCl = false, ob = 0, op = 0, oc = 0, oHs = rS, oHd = false, oFc = -1, oAt = false, oCo = -1, oDo = -1, oNc = -1, oPm = -1, oPo = false, oEA = -2, rAt = -2, rNAt = -2, rNOc = -2, rPc = -2;
+      const pFb = { f: -1, b: rS };
+      memo.s = -1;
+      const cont = function (p) { return scanPdfSarifAuthAt(s, p, rE, memo) >= p && (memo.c >= p || memo.t || memo.n >= p); };
+      const seekUrl = function (from) {
+        if (nuS !== -1 && nuS < from) {
+          PDF_SARIF_OUTER_URL_RE.lastIndex = from;
+          let um, ns = -1;
+          while ((um = PDF_SARIF_OUTER_URL_RE.exec(s)) !== null) {
+            if (um[1]) {
+              const sp = splitPdfSch(um[1]);
+              if (!sp) { PDF_SARIF_OUTER_URL_RE.lastIndex = um.index + um[1].length + 1; continue; }
+              ns = um.index + sp[0].length;
+              break;
+            }
+            if (PDF_SARIF_DATA_SCH_RE.test(um[0]) && isPdfAlphaSchPfx(s, um.index)) continue;
+            ns = um.index;
+            break;
+          }
+          nuS = um ? ns : -1;
+          nuE = um ? um.index + um[0].length : -1;
+        }
+      };
+      const initO = function (a, b) {
+        oS = a; oE = b; oLt = a > rS && s[a - 1] === "<";
+        oCP = b; oInA = !PDF_SARIF_DATA_SCH_RE.test(s.slice(a, b)); oCl = false; ob = op = oc = 0; oHs = b; oHd = false; oAt = false; oFc = oCo = oDo = oNc = oPm = oUpc = oUpcE = oCmtE = -1; oPo = false; oEA = -2;
+      };
+      const gEA = function () { return oEA === -2 ? (oEA = pdfSarifEmptyAuthEnd(s, oE, rE, pFb)) : oEA; };
+      const oDone = function (k) { return !oHd && k > oHs && k - oHs <= 260 && PDF_SARIF_PLAIN_HOST_RE.test(s.slice(oHs, k)); };
+      const oOrph = function (k) { if (k < oCo) return true; if (!oInA || oFc === -1 || oDone(k) || (!oHd && oFc > oHs && oFc - oHs <= 63 && k - oFc <= 6 && /^[0-9]{1,5}$/.test(s.slice(oFc + 1, k)) && /^[A-Za-z0-9-]+$/.test(s.slice(oHs, oFc)))) return false; const e = pdfSarifSkipCloserChainEnd(s, k, rE, pFb, 1, 1); if (e !== -1) { oCo = e; return true; } return false; };
+      const oMis = function (k) {
+        if (!(ob || op || oc) || k + 1 >= rE) return false;
+        if (oNc <= k) { oNc = k + 1; while (oNc < rE && ")]}".includes(s[oNc])) oNc += 1; }
+        if (oNc >= rE) return false;
+        const nc = s[oNc];
+        if (nc === "?") return oNc + 1 < rE && !'"\''.includes(s[oNc + 1]);
+        if (nc === "|") return pdfSarifPipeGtPathEndCached(s, oNc, rE, pFb) !== -1;
+        if (nc === "<" || nc === ">") return pdfSarifSkipCloserChainEnd(s, oNc, rE, pFb, 1) !== -1;
+        if (",;.!".includes(nc)) { if (oPm !== oNc) { oPm = oNc; oPo = pdfSarifChkMisP(s, oNc, rE, pFb, null); } return oPo; }
+        return !'"\''.includes(nc) && !PDF_SARIF_AFTER_DELIM_SCHEME_RE.test(s.slice(oNc, Math.min(rE, oNc + 13)));
+      };
+      let oPe = -1, oUpc = -1, oUpcE = -1, oCmtE = -1;
+      const oDf = {};
+      const oOrphOk = function (k) {
+        return oAt || (oInA && oFc >= 0 && !oDone(k) && !(!oHd && oFc > oHs && oFc - oHs <= 63 && k - oFc <= 6 && /^[0-9]{1,5}$/.test(s.slice(oFc + 1, k)) && /^[A-Za-z0-9-]+$/.test(s.slice(oHs, oFc))));
+      };
+      const oCmt = function (k) {
+        if (k < oUpcE || k < oCmtE) return true;
+        if (k + 1 < (oDf.cl || 0)) return false;
+        let pk = k + 1;
+        while (pk < rE && ")]}".includes(s[pk])) pk += 1;
+        const np = pk < rE && s[pk] === "|";
+        if (!(oOrphOk(k) || (np && !oInA)) || !hasPdfCmPg(s, pk, rE, oDf, 0)) {
+          if (pk > k + 1 && pk > (oDf.cl || 0)) oDf.cl = pk;
+          return false;
+        }
+        if (np) { oUpc = k; oUpcE = pk; }
+        else if (pk > oCmtE) oCmtE = pk;
+        return true;
+      };
+      const oPg = function (k) {
+        if (oInA && !oOrphOk(k)) return false;
+        if (k >= oPe) { let p = k; while (p < rE && s[p] === "|") p += 1; oPe = p; }
+        return oPe < rE && s[oPe] === ">" && oPe + 1 < rE && !PDF_SARIF_AFTER_DELIM_SCHEME_RE.test(s.slice(oPe + 1, Math.min(rE, oPe + 14)));
+      };
+      const advClose = function (lim) {
+        while (oCP < lim && !oCl) {
+          const ch = s[oCP];
+          if (ch === '"' || ch === "'") {
+            if (oCP === oE) { const qk = pdfQStartAt(s, oCP, oS, rE); if (qk > oCP) { oCP = qk; oHd = true; continue; } }
+            else if (hasPdfCmPg(s, oCP + 1, rE, oDf, 0)) { oHd = true; oCP += 1; continue; }
+            oCl = true; break;
+          }
+          if (oInA) {
+            if (ch === "@") { oHs = oCP + 1; oHd = false; oFc = -1; oAt = true; }
+            else if (ch === ":") { if (oFc === -1) oFc = oCP; }
+            else if ("/\\?".includes(ch)) { if (oOrphOk(oCP)) oAt = true; oInA = false; }
+            else if (ch === "#" && !ob) {
+              if (rAt === -2) rAt = rfindPdfSarifAt(s, rS, rE);
+              if (oCP >= gEA() && (rAt <= oCP || (oDone(oCP) && !cont(oCP + 1)))) { if (oOrphOk(oCP)) oAt = true; oInA = false; }
+              else oHd = true;
+            }
+          }
+          const dl = pdfSarifDefLen(s, oCP);
+          if (dl) { const te = oCP + dl; if (te >= oDo) { const ek = pdfSarifSkipCloserChainEnd(s, te, rE, pFb, 1); if (ek > oDo) oDo = ek; } oCP = te; oHd = true; continue; }
+          if (ch === "[") ob += 1;
+          else if (ch === "(") op += 1;
+          else if (ch === "{") oc += 1;
+          else if (ch === "]" && ob > 0) ob -= 1;
+          else if (ch === ")" && op > 0) op -= 1;
+          else if (ch === "}" && oc > 0) oc -= 1;
+          else if (ch === "]" || ch === ")" || ch === "}" || (ch === "|" && !ob && !op && !oc)) {
+            const isMd = ch === "]" && oCP + 1 < rE && s[oCP + 1] === "(";
+            if (ch === "|" && (pdfSarifPipeGtPathEndCached(s, oCP, rE, pFb) !== -1 || oPg(oCP))) { oHd = true; oCP += 1; continue; }
+            if (!isMd && (oCP < oDo || (oInA && oCP < gEA()) || (ch !== "|" && (oMis(oCP) || oOrph(oCP) || oCmt(oCP))))) { oHd = true; oCP += 1; continue; }
+            if (rAt === -2) rAt = rfindPdfSarifAt(s, rS, rE);
+            if (!oInA || rAt <= oCP || isMd || (oDone(oCP) && !cont(oCP + 1))) { oCl = true; break; }
+            oHd = true;
+          }
+          oCP += 1;
+        }
+      };
+      const ensureUrl = function (tIdx) {
+        if (oE === -2) {
+          seekUrl(uS);
+          if (nuS !== -1 && nuE <= rE) initO(nuS, nuE); else oE = -1;
+        }
+        while (oE !== -1 && oE <= tIdx) {
+          seekUrl(oCP);
+          advClose(nuS !== -1 && nuS < tIdx ? nuS : tIdx);
+          if (oCl) {
+            seekUrl(oCP + 1);
+            if (nuS !== -1 && nuE <= tIdx) { initO(nuS, nuE); continue; }
+            break;
+          }
+          if (nuS !== -1 && nuS < tIdx) {
+            if (oInA && nuE <= tIdx) { initO(nuS, nuE); continue; }
+            seekUrl(nuE);
+            advClose(tIdx);
+            if (oCl) continue;
+          }
+          break;
+        }
+      };
+      let pos = Math.max(rS + 1, lE);
+      const isInAng = (a, b) => {
+        if (PDF_SARIF_INNER_ANGLE_URL_RE.test(s.slice(a, Math.min(b, a + 70)))) return true;
+        if (a + 70 >= b) return false;
+        let p = a;
+        while (p < b && s[p] === "<") p += 1;
+        if (s.startsWith("!--", p)) p += 3;
+        else if (s.startsWith("--", p)) p += 2;
+        while (p < b && s[p] === "|") p += 1;
+        if (p >= b) return false;
+        if (PDF_SARIF_INNER_ANGLE_URL_RE.test(s.slice(p, Math.min(b, p + 70)))) return true;
+        if (!/[A-Za-z]/.test(s[p])) return false;
+        let q = p + 1;
+        while (q < b && /[A-Za-z0-9+.-]/.test(s[q])) q += 1;
+        return q > p + 1 && q + 2 < b && s[q] === ":" && "/\\".includes(s[q + 1]) && "/\\".includes(s[q + 2]);
+      };
+      const RE_CT = /^(?:\(\/?_INST_\)|\(\(\/?_SYS_\)\)|\[DEFANGED_DELIMITER\]|\[defanged-uri:[a-z0-9+.-]+\]|[\[(<]\s*(?:\/\s*)?INST\s*[\])>]|<{2,}\s*(?:\/\s*)?SYS\s*>{2,})/i;
+      const RE_DE = /^(?:\d{1,5}(?:[)\]}|<>"']|$)|\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+)\](?:[)\]}|<>"']|$))/i;
+      const RE_IE = /^\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+)\](?:[)\]}|<>"']|$)/i;
+      const hDC = (p) => p < rE && s[p] === ":" && p + 1 < rE && !"/\\?#)]}|".includes(s[p + 1]) && !RE_DE.test(s.slice(p + 1, Math.min(rE, p + 48)));
+      const hSP = (p) => p < rE && ("/\\".includes(s[p]) || ("?#".includes(s[p]) && p + 1 < rE) || (s[p] === "|" && pdfSarifPipeGtPathEndCached(s, p, rE, pFb) !== -1));
+      let oaS = -1, oaE = -1, oaH = -1, oaHn = -1, oaA = -1, oaU = 0, oaUs = -1, oaNg = -2, oaNl = -2, oaNgF = -1, oaNlF = -1;
+      const hOC = (p, aNt = false) => {
+        if (p >= rE || !"<>([:".includes(s[p])) return false;
+        if (oaS !== -1 && oaS <= p && p < oaE) { const eh = aNt ? Math.max(oaH, oaHn) : oaH; if (!oaU || p < oaUs) return eh >= p; if (oaA < p) return false; if (eh >= p) return true; }
+        let k = p, hit = -1, hNt = -1, hAll = -1, eu = 0, us = -1;
+        while (k < rE) {
+          const ch = s[k];
+          if (ch === ">") { while (k < rE && s[k] === ">") k += 1; continue; }
+          if (ch === ":") {
+            if (hDC(k)) { hit = k; if (k > hAll) hAll = k; break; }
+            const cm = PDF_SARIF_CHAIN_CC_RE.exec(s.slice(k + 1, Math.min(rE, k + 48)));
+            if (cm) { k += 1 + cm[1].length; continue; }
+            break;
+          }
+          if (ch === "(" || ch === "[" || ch === "<") { const dm = RE_CT.exec(s.slice(k, Math.min(rE, k + 32))); if (dm) { k += dm[0].length; continue; } }
+          if (ch !== "<") break;
+          let o = k;
+          while (o < rE && s[o] === "<") o += 1;
+          if (o < rE && isInAng(o, rE)) {
+            if (oaNg === -2 || o < oaNgF || (oaNg !== -1 && o > oaNg)) { oaNgF = o; oaNg = s.indexOf(">", o); }
+            if (oaNl === -2 || o < oaNlF || (oaNl !== -1 && o > oaNl)) { oaNlF = o; oaNl = s.indexOf("<", o); }
+            const gt = oaNg, lt = oaNl;
+            if (gt !== -1 && gt < rE && (lt === -1 || lt >= rE || gt < lt)) { let ge = gt; while (ge < rE && s[ge] === ">") ge += 1; k = ge; continue; }
+            if (gt === -1 || gt >= rE) break;
+          }
+          let d = 1, m = k + 1, sd = 0, snc = 0, hb = -1, ha = -1;
+          while (m < rE && d > 0) {
+            const c = s[m];
+            if (c === "<") { d += 1; m += 1; continue; }
+            if (c === ">") { if (d >= 2) snc = 1; d -= 1; m += 1; continue; }
+            if (c === ":" && m + 1 < rE && !"/\\?#)]}|>".includes(s[m + 1]) && (s[m + 1] === "<" || !RE_IE.test(s.slice(m + 1, Math.min(rE, m + 48))))) { ha = m; if (!sd || d >= 2 || snc) hb = m; }
+            else if (d === 1 && "/\\?#)]}|".includes(c)) sd = 1;
+            m += 1;
+          }
+          if (ha > hAll) hAll = ha;
+          if (d === 0) { if (ha > hit) hit = ha; k = m; continue; }
+          if (hb > hit) hit = hb;
+          eu = 1; us = k; k = m; break;
+        }
+        if (!eu && k < rE) {
+          let tc = 0, tnt = 0;
+          if (k > p && !isInAng(k, rE) && !(s[k] !== "," && s[k] !== ";" && PDF_SARIF_AFTER_DELIM_SCHEME_RE.test(s.slice(k, Math.min(rE, k + 13))))) {
+            let t = k, hc = 0;
+            while (t < rE && !"/\\?#)]}|<>@\"'".includes(s[t]) && !pdfSarifDefLen(s, t)) { if (s[t] === ":") hc = 1; t += 1; }
+            if (hc) {
+              const hp = pdfSarifIsPathCh(s, t, rE) || (t < rE && ((s[t] === "|" && pdfSarifPipeGtPathEndCached(s, t, rE, pFb) !== -1) || ((s[t] === ">" || s[t] === "<" || pdfSarifDefLen(s, t)) && pdfSarifSkipCloserChainEnd(s, t, rE, pFb, 1) !== -1)));
+              let se = t;
+              for (let c = t - 1; c >= k; c -= 1) if (s[c] === ":") {
+                const sg = s.slice(c + 1, se);
+                if (sg && !/^\d{1,5}$/.test(sg) && !RE_IE.test(s.slice(c + 1, Math.min(rE, c + 48)))) { if (hp) tc = 1; else tnt = 1; break; }
+                se = c;
+              }
+            }
+          }
+          if (tnt) hNt = k;
+          if (hDC(k) || tc || (k > p && hSP(k))) { hit = k; if (k > hAll) hAll = k; }
+        }
+        if (k > oaE || oaS === -1 || (oaU && (!eu || us > oaUs))) { oaS = p; oaE = k; oaH = hit; oaHn = hNt; oaA = hAll; oaU = eu; oaUs = us; }
+        return (aNt ? Math.max(hit, hNt) : hit) >= p;
+      };
+      let rCM = null, rGE = null;
+      const gCG = (lp) => {
+        if (!rCM) {
+          rCM = new Map(); rGE = new Map();
+          const st = [];
+          for (let p = rS; p < rE; ) {
+            const pc = s.charCodeAt(p);
+            if (pc === 60) { st.push(p); p += 1; }
+            else if (pc === 62) {
+              let ge = p;
+              while (ge < rE && s.charCodeAt(ge) === 62) ge += 1;
+              for (let q = p; q < ge && st.length; q += 1) { rCM.set(st.pop(), q); rGE.set(q, ge); }
+              p = ge;
+            } else p += 1;
+          }
+        }
+        return rCM.has(lp) ? rCM.get(lp) : -1;
+      };
+      let ocS = -1, ocE = -1, ocB = -1;
+      const hOIA = (fp) => {
+        if (fp >= rE) return false;
+        if (ocS !== -1 && ocS <= fp && fp < ocE) return ocB >= fp;
+        let k = fp;
+        while (k < rE && !"/\\?#)]}|<>@\"'".includes(s[k])) k += 1;
+        let se = k, lb = -1;
+        for (let c = k - 1; c >= fp; c -= 1) if (s[c] === ":") { const sg = s.slice(c + 1, se); if (sg && !RE_IE.test(s.slice(c + 1, Math.min(rE, c + 48))) && !(/^\d{1,5}$/.test(sg) && !(se === k && k < rE && "/\\?#".includes(s[k])))) { lb = c; break; } se = c; }
+        ocS = fp; ocE = k; ocB = lb;
+        return lb >= fp;
+      };
+      if (nLt !== -1 && nLt < pos) nLt = s.indexOf("<", pos);
+      if (nGt !== -1 && nGt < pos) nGt = s.indexOf(">", pos);
+      while ((nLt !== -1 && nLt < rE) || (nGt !== -1 && nGt < rE)) {
+        const hL = nLt !== -1 && nLt < rE, hG = nGt !== -1 && nGt < rE;
+        if (hG && (!hL || nGt < nLt)) {
+          const gt = nGt;
+          let gE = gt;
+          while (gE < rE && s[gE] === ">") gE += 1;
+          ensureUrl(gt);
+          const hO = oE !== -1 && oE <= gt && !oCl;
+          let did = false;
+          if (hO) {
+            const isPg = gt > rS && s[gt - 1] === "|";
+            const rPT = gE < rE && (isPg || !oLt || ob || op || oc) ? pdfSarifPipeGtTailEnd(s, gE, rE, pFb) : -1;
+            const pT = rPT !== -1 && (rPT > gE || isPg) ? rPT : -1;
+            if (pT !== -1) {
+              let pS = gt;
+              if (isPg) {
+                const pF = Math.max(cur, oE);
+                while (pS > pF && s[pS - 1] === "|") pS -= 1;
+                if (oUpc >= pF && oUpcE === pS) pS = oUpc;
+              }
+              let cpN = 0;
+              for (let qi = pS; qi < pT; qi += 1) {
+                const qu = s.charCodeAt(qi);
+                if (qu >= 0xd800 && qu <= 0xdbff && qi + 1 < pT && s.charCodeAt(qi + 1) >= 0xdc00 && s.charCodeAt(qi + 1) <= 0xdfff) qi += 1;
+                cpN += 1;
+              }
+              out += s.slice(cur, pS) + "~".repeat(cpN);
+              cur = oCP = gE = pT; oInA = false; did = true;
+            } else if (oInA) {
+              if (!isInAng(gE, rE) || hOC(gE)) {
+                if (rAt === -2) rAt = rfindPdfSarifAt(s, rS, rE);
+                const tsG = gt > oE && gt - oE <= 260 ? s.slice(oE, gt) : "";
+                const pl = Boolean(tsG) && (PDF_SARIF_PLAIN_HOST_RE.test(tsG) || (tsG === "[redacted]" && PDF_SARIF_ALREADY_DEF_PREFIX_RE.test(s.slice(Math.max(rS, oE - 16), oE))));
+                const isCm = isPdfCmGt(s, gt, oE);
+                const oGt = (!oLt || isCm || isPg) && gE < rE && (hOC(gE) || hSP(gE) || (!pl && (oAt || oFc >= 0 || tsG.includes(":") || hOIA(gE))));
+                if (oGt || (rAt > gt && !(pl && (gE === rE || !cont(gE))))) {
+                  let pS = gt;
+                  if (isPg) {
+                    const pF = Math.max(cur, oE);
+                    while (pS > pF && s[pS - 1] === "|") pS -= 1;
+                    if (oUpc >= pF && oUpcE === pS) pS = oUpc;
+                  }
+                  out += s.slice(cur, pS) + "~".repeat(gE - pS);
+                  cur = oCP = gE; did = true;
+                }
+              }
+            } else if ((!oLt || isPdfCmGt(s, gt, oE) || isPg) && gE < rE) {
+              let pS = gt;
+              if (isPg) {
+                const pF = Math.max(cur, oE);
+                while (pS > pF && s[pS - 1] === "|") pS -= 1;
+                if (oUpc >= pF && oUpcE === pS) pS = oUpc;
+              }
+              out += s.slice(cur, pS) + "~".repeat(gE - pS);
+              cur = oCP = gE; did = true;
+            }
+          }
+          if (!did && oE !== -1 && oE <= gE) { uS = gE; oE = -2; }
+          pos = gE;
+          if (nLt !== -1 && nLt < pos) nLt = s.indexOf("<", pos);
+          if (nGt !== -1 && nGt < pos) nGt = s.indexOf(">", pos);
+          continue;
+        }
+        const j = nLt;
+        let oEnd = j;
+        while (oEnd < rE && s[oEnd] === "<") oEnd += 1;
+        ensureUrl(j);
+        const hO = oE !== -1 && oE <= j && !oCl, inP = hO && !oInA;
+        nLt = s.indexOf("<", oEnd);
+        if (nGt !== -1 && nGt < oEnd) nGt = s.indexOf(">", oEnd);
+        const ncg = nGt !== -1 && nGt < rE && (oEnd > j + 1 || (nLt !== -1 && nLt < nGt)) ? gCG(j) : -1;
+        if (ncg === -1 && (nGt === -1 || nGt >= rE || (nLt !== -1 && nLt < nGt))) {
+          let did = false;
+          if (hO && oEnd < rE && (inP || !isInAng(oEnd, rE))) {
+            if (rAt === -2) rAt = rfindPdfSarifAt(s, rS, rE);
+            if (rPc === -2) {
+              rPc = -1;
+              for (let k = rE - 1; k >= rS; k -= 1) {
+                const c = s[k];
+                if (c === "/" || c === "\\" || ((c === "?" || c === "#") && k + 1 < rE)) { rPc = k; break; }
+              }
+            }
+            const ts = j > oE && j - oE <= 260 ? s.slice(oE, j) : "";
+            const pl = Boolean(ts) && (PDF_SARIF_PLAIN_HOST_RE.test(ts) || (ts === "[redacted]" && PDF_SARIF_ALREADY_DEF_PREFIX_RE.test(s.slice(Math.max(rS, oE - 16), oE))));
+            if (inP || rAt >= oEnd || rPc >= oEnd || hOC(j) || (!pl && ((nGt !== -1 && nGt < rE) || oFc >= 0 || ts.includes(":") || hOIA(oEnd)))) {
+              if (nLt !== -1 && nLt < rE) {
+                let r = "";
+                for (let k = j; k < nLt; k += 1) {
+                  const c = s[k];
+                  if (oInA && ("/\\?".includes(c) || (c === "#" && rAt <= k))) oInA = false;
+                  r += '<>/\\?#()[]{}|"\''.includes(c) ? "~" : c;
+                }
+                out += s.slice(cur, j) + r; cur = oCP = pos = nLt; did = true;
+              } else {
+                let qL = rE;
+                while (qL > oEnd && "'\" )]}|".includes(s[qL - 1]) && s[qL - 1] !== " ") qL -= 1;
+                let needS = 0, ub = 0, up = 0, uc = 0;
+                for (let k = oEnd; k < qL; k += 1) {
+                  const c = s[k];
+                  if (c === '"' || c === "'" || c === "|") { needS = 1; break; }
+                  if (c === "[") ub += 1; else if (c === "]") { if (ub) ub -= 1; else { needS = 1; break; } }
+                  else if (c === "(") up += 1; else if (c === ")") { if (up) up -= 1; else { needS = 1; break; } }
+                  else if (c === "{") uc += 1; else if (c === "}") { if (uc) uc -= 1; else { needS = 1; break; } }
+                }
+                if (needS) {
+                  let r = "~".repeat(oEnd - j); ub = up = uc = 0;
+                  for (let k = oEnd; k < qL; k += 1) {
+                    const c = s[k];
+                    if (c === "<" || c === ">" || c === '"' || c === "'" || c === "|") r += "~";
+                    else if (c === "[") { ub += 1; r += c; } else if (c === "]") { if (ub) { ub -= 1; r += c; } else r += "~"; }
+                    else if (c === "(") { up += 1; r += c; } else if (c === ")") { if (up) { up -= 1; r += c; } else r += "~"; }
+                    else if (c === "{") { uc += 1; r += c; } else if (c === "}") { if (uc) { uc -= 1; r += c; } else r += "~"; }
+                    else r += c;
+                  }
+                  out += s.slice(cur, j) + r; cur = oCP = pos = qL;
+                } else { out += s.slice(cur, j) + "~".repeat(oEnd - j); cur = oCP = pos = oEnd; }
+                did = true;
+              }
+            }
+          }
+          if (!did) { if (oE !== -1 && oE <= oEnd) { uS = oEnd; oE = -2; } pos = oEnd; }
+          continue;
+        }
+        const cGt = ncg !== -1 ? ncg : nGt;
+        let gE;
+        if (ncg !== -1) gE = rGE.get(cGt);
+        else { gE = cGt; while (gE < rE && s[gE] === ">") gE += 1; }
+        const isIn = isInAng(oEnd, cGt);
+        if (hO) {
+          let hIa = false;
+          if (cGt > oEnd) {
+            if (rAt === -2) rAt = rfindPdfSarifAt(s, rS, rE);
+            if (rAt >= oEnd) { if (rNAt !== -1 && rNAt < oEnd) rNAt = s.indexOf("@", oEnd); hIa = rNAt !== -1 && rNAt < cGt; }
+          }
+          const ts2 = j > oE && j - oE <= 260 ? s.slice(oE, j) : "";
+          const pl = Boolean(ts2) && (PDF_SARIF_PLAIN_HOST_RE.test(ts2) || (ts2 === "[redacted]" && PDF_SARIF_ALREADY_DEF_PREFIX_RE.test(s.slice(Math.max(rS, oE - 16), oE))));
+          const rPT = !isIn && gE < rE ? pdfSarifPipeGtTailEnd(s, gE, rE, pFb) : -1;
+          const pT = rPT !== -1 && (rPT > gE || (cGt > oEnd && s[cGt - 1] === "|")) ? rPT : -1;
+          let hIoc = false;
+          if (!isIn && !inP && cGt > oEnd) {
+            if (rNOc !== -1 && rNOc < oEnd) {
+              let ic = s.indexOf(":", oEnd); rNOc = -1;
+              while (ic !== -1 && ic < rE) {
+                if (ic + 1 < rE && !"/\\?#)]}|>".includes(s[ic + 1]) && !RE_IE.test(s.slice(ic + 1, Math.min(rE, ic + 48)))) { rNOc = ic; break; }
+                ic = s.indexOf(":", ic + 1);
+              }
+            }
+            hIoc = rNOc !== -1 && rNOc + 1 < cGt;
+          }
+          const iSH = ncg === -1 && PDF_SARIF_SAFE_HTML_RE.test(s.slice(j, Math.min(gE, j + 16)));
+          const noC = gE === rE || (!cont(gE) && (inP || (!hSP(gE) && !hOC(gE, !iSH) && (iSH || !hOIA(gE)))));
+          const sa = isIn && !inP && (pl || !hIa) && noC;
+          const hCol = !inP && !pl && (oFc >= 0 || ts2.includes(":"));
+          if (!sa && (inP || gE < rE || hIa || hCol || hIoc || pT !== -1) && !(!inP && pl && !hIa && !hIoc && pT === -1 && noC)) {
+            const eG = pT !== -1 ? pT : gE, iAt = hIa ? rfindPdfSarifAt(s, oEnd, cGt) : -1, lim = hIa ? iAt : eG;
+            let rep = "";
+            for (let k = j; k < lim; k += 1) {
+              const c = s[k];
+              if (!hIa && oInA && k >= oEnd && k < cGt && ("\\?".includes(c) || (c === "/" && k + 1 < cGt) || (c === "#" && rAt <= k))) oInA = false;
+              rep += '<>/\\?#()[]{}|:"\''.includes(c) ? "~" : c;
+            }
+            if (hIa) {
+              for (let k = iAt; k < cGt; k += 1) {
+                const c = s[k];
+                if (oInA && k > iAt && ("/\\?".includes(c) || (c === "#" && rAt <= k))) oInA = false;
+                rep += '<>()[]{}|"\''.includes(c) ? "~" : c;
+              }
+              rep += "~".repeat(eG - cGt);
+            }
+            if (pT !== -1) oInA = false;
+            out += s.slice(cur, j) + rep;
+            cur = oCP = pos = eG;
+          } else {
+            const adv = sa || ncg !== -1 ? oEnd : gE;
+            if (oE !== -1 && oE <= adv) { uS = adv; oE = -2; }
+            pos = adv;
+          }
+        } else {
+          pos = isIn || ncg !== -1 ? oEnd : gE;
+        }
+        if (nLt !== -1 && nLt < pos) nLt = s.indexOf("<", pos);
+        if (nGt !== -1 && nGt < pos) nGt = s.indexOf(">", pos);
+      }
+    }
+    return cur ? out + s.slice(cur) : s;
+  }
+
+  function splitPdfSarifBalancedEnd(s, start, stop, runLastAt, memo) {
+    let b = 0, p = 0, c = 0, inAuth = true, hs = start, dirty = false, sAt = false, fc = -1, co = -1, dOk = -1, chk = false, atPos = -1, ncPos = -1, pmPos = -1, pmOk = false, ea = -2;
+    const lastAtCap = runLastAt === undefined ? -1 : runLastAt;
+    const pFb = { f: -1, b: start }, tf = { f: -1 };
+    const gEA = function () { return ea === -2 ? (ea = pdfSarifEmptyAuthEnd(s, start, stop, pFb)) : ea; };
+    const isDone = function (i) {
+      if (dirty || i <= hs || i - hs > 260) return false;
+      const pre = s.slice(hs, i);
+      if (hs === start && pre === "[redacted]" && PDF_SARIF_ALREADY_DEF_PREFIX_RE.test(s.slice(Math.max(0, start - 16), start))) return true;
+      return PDF_SARIF_PLAIN_HOST_RE.test(pre);
+    };
+    const cont = function (i) {
+      if (!inAuth || lastAtCap <= i) return false;
+      if (!isDone(i)) {
+        if (!chk) { chk = true; atPos = scanPdfSarifAuthAt(s, i + 1, stop, memo); }
+        return i < atPos;
+      }
+      return scanPdfSarifAuthAt(s, i + 1, stop, memo) > i && Boolean(memo && (memo.c > i || memo.t || memo.n > i));
+    };
+    const df = {};
+    const orphC = function (i) {
+      if (i < co) return true;
+      const cm = hasPdfCmPg(s, i + 1, stop, df, 1);
+      if (sAt && cm) return true;
+      if (!inAuth || fc === -1 || isDone(i) || (!dirty && fc > hs && fc - hs <= 63 && i - fc <= 6 && /^[0-9]{1,5}$/.test(s.slice(fc + 1, i)) && /^[A-Za-z0-9-]+$/.test(s.slice(hs, fc)))) return false;
+      const e = pdfSarifSkipCloserChainEnd(s, i, stop, pFb, 1, 1);
+      if (e !== -1) { co = e; return true; }
+      return cm;
+    };
+    const hasMisTail = function (i) {
+      if (!(b || p || c) || i + 1 >= stop) return false;
+      if (ncPos <= i) { ncPos = i + 1; while (ncPos < stop && ")]}".includes(s[ncPos])) ncPos += 1; }
+      if (ncPos >= stop) return false;
+      const nc = s[ncPos];
+      if (nc === "?") return ncPos + 1 < stop && !'"\''.includes(s[ncPos + 1]);
+      if (",;.!".includes(nc)) { if (pmPos !== ncPos) { pmPos = ncPos; pmOk = pdfSarifChkMisP(s, ncPos, stop, pFb, tf); } return pmOk; }
+      return !PDF_SARIF_AFTER_DELIM_SCHEME_RE.test(s.slice(ncPos, Math.min(stop, ncPos + 13)));
+    };
+    const contPathAt = function (i) {
+      return !inAuth && lastAtCap > i && i + 1 < stop && s[i + 1] === "@" && scanPdfSarifAuthAt(s, i + 1, stop, memo) > i && Boolean(memo && memo.t);
+    };
+    const okC = function (i) { return cont(i) || (inAuth && i < gEA()) || i < dOk || hasMisTail(i) || orphC(i) || contPathAt(i); };
+    for (let i = start; i < stop; i += 1) {
+      const ch = s[i];
+      if (inAuth) {
+        if (ch === "@") { hs = i + 1; dirty = false; fc = -1; sAt = true; }
+        else if (ch === ":") { if (fc === -1) fc = i; }
+        else if ("/\\?".includes(ch)) {
+          if (fc >= 0 && !isDone(i) && !(!dirty && fc > hs && fc - hs <= 63 && i - fc <= 6 && /^[0-9]{1,5}$/.test(s.slice(fc + 1, i)) && /^[A-Za-z0-9-]+$/.test(s.slice(hs, fc)))) sAt = true;
+          inAuth = false;
+        } else if (ch === "#" && !b) {
+          if (!cont(i)) {
+            if (fc >= 0 && !isDone(i) && !(!dirty && fc > hs && fc - hs <= 63 && i - fc <= 6 && /^[0-9]{1,5}$/.test(s.slice(fc + 1, i)) && /^[A-Za-z0-9-]+$/.test(s.slice(hs, fc)))) sAt = true;
+            inAuth = false;
+          } else dirty = true;
+        }
+      }
+      if (ch === "[") { const dl = pdfSarifDefLen(s, i); if (dl && i + dl >= dOk) { const pt = pdfSarifSkipCloserChainEnd(s, i + dl, stop, pFb, 1); if (pt > dOk) dOk = pt; } b += 1; }
+      else if (ch === "]") { if (b > 0) b -= 1; else if (!(i + 1 < stop && s[i + 1] === "(") && okC(i)) dirty = true; else return i; }
+      else if (ch === "(") p += 1;
+      else if (ch === ")") { if (p > 0) p -= 1; else if (okC(i)) dirty = true; else return i; }
+      else if (ch === "{") c += 1;
+      else if (ch === "}") { if (c > 0) c -= 1; else if (okC(i)) dirty = true; else return i; }
+      else if (ch === "|" && !b && !p && !c) {
+        if (
+          cont(i) ||
+          (inAuth && i < gEA()) ||
+          i < dOk ||
+          contPathAt(i) ||
+          ((sAt || (inAuth && fc >= 0 && !isDone(i) && !(!dirty && fc > hs && fc - hs <= 63 && i - fc <= 6 && /^[0-9]{1,5}$/.test(s.slice(fc + 1, i)) && /^[A-Za-z0-9-]+$/.test(s.slice(hs, fc))))) &&
+            hasPdfCmPg(s, i, stop, df, 0))
+        ) dirty = true;
+        else { const pe = pdfSarifPipeGtPathEndCached(s, i, stop, pFb); if (pe !== -1) { i = pe - 1; dirty = true; } else return i; }
+      }
+    }
+    return stop;
+  }
+
+  function replacePdfSarifBalanced(s, prefixRe, fn, needAt) {
+    prefixRe.lastIndex = 0;
+    let out = "", cur = 0, runEnd = -1, runLastAt = -1, m;
+    const memo = { s: -1, e: -1, p: -1, c: -1, t: false, n: -1 };
+    while ((m = prefixRe.exec(s)) !== null) {
+      const afterIdx = m.index + m[0].length;
+      if (afterIdx >= runEnd) {
+        PDF_SARIF_STOP_RE.lastIndex = afterIdx;
+        const sm = PDF_SARIF_STOP_RE.exec(s);
+        runEnd = sm ? sm.index : s.length;
+        runLastAt = needAt ? rfindPdfSarifAt(s, afterIdx, runEnd) : -1;
+        memo.s = -1;
+      }
+      const rep = fn(s, m, afterIdx, runEnd, runLastAt, memo);
+      if (rep !== null) {
+        out += s.slice(cur, m.index) + rep[0];
+        cur = prefixRe.lastIndex = rep[1];
+      } else {
+        prefixRe.lastIndex = afterIdx;
+      }
+    }
+    return cur ? out + s.slice(cur) : s;
+  }
+
+  const PDF_ZERO_SLASH_PREFIX_RE =
+    /^(?:(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\.?(?:[:/?#\\,;)\]}|]|$)|(?:\d{1,3}\.){3}\d{1,3}\.?(?:[:/?#\\,;)\]}|]|$)|localhost\.?(?:[:/?#\\,;)\]}|]|$)|(?!(?:javascript|vbscript|data|blob):)[^\s"'<>/?#:]{0,256}:(?:[\\/]|[^\s"'<>/?#]+(?:[/\\]|[?#][^\s"']))|(?!(?:javascript|vbscript|data|blob):)(?:[^\s"'<>/?#:~][^\s"'<>/?#:]{0,255})?:[^\s"'<>/?#]+~|[^\s"'<>/?#:~]{0,256}~[^\s"'<>/?#]*(?:[/\\]|[?#][^\s"'])|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]{1,44}(?:%[A-Za-z0-9_.-]{1,16})?\])/i;
+
+  function defangSarifText(value, maxCodepoints) {
+    const instRe = /[\[(<]\s*(?:\/\s*)?INST\s*[\])>]/gi;
+    let s = stripSarifInvisible(value, 0)
+      .replace(/\s+/g, " ")
+      .replace(/SOPHON_UNTRUSTED_DOCUMENT/gi, "_FENCE_")
+      .replace(/(?<!!)!+\[/g, "[img:")
+      .replace(instRe, function (m) { return m.includes("/") ? "(/_INST_)" : "(_INST_)"; });
+    s = neutralizePdfSarifAngles(s);
+    const hasPdfAlphaRun = function (str, idx) {
+      let k = idx - 1, a = -1;
+      while (k >= 0 && /[A-Za-z0-9+.-]/.test(str[k])) { if (/[A-Za-z]/.test(str[k])) a = k; k -= 1; }
+      return a >= 0 ? idx - a : 0;
+    };
+    const hasPdfPreSpTok = function (str, idx) {
+      for (let k = idx - 1, lim = Math.max(0, idx - 260); k >= lim; k -= 1) {
+        const c = str[k];
+        if (c === ":") return /(?<![A-Za-z])(?:https?|wss?|ftp|sftp|ssh|mcp|file)$/i.test(str.slice(Math.max(0, k - 8), k));
+        if ("/\\?#\"'<>)]}|".includes(c) || /\s/.test(c)) return false;
+      }
+      return false;
+    };
+    const pdfZRunCue = function (str, a, rE, z) {
+      if (z.r !== rE) {
+        z.r = rE; z.c = -1; z.t = -1; z.s = -2; z.k = -2; z.i = -2; z.h = -2;
+        for (let k = rE - 1; k >= a && (z.c < 0 || z.t < 0); k -= 1) {
+          const c = str[k];
+          if (z.t < 0 && c === "~") z.t = k;
+          if (z.c < 0 && (c === "/" || c === "\\" || ((c === "?" || c === "#") && k + 1 < rE && str[k + 1] !== '"' && str[k + 1] !== "'"))) z.c = k;
+        }
+      }
+      return z.c;
+    };
+    const pdfZLongOk = function (str, a, rE, z) {
+      const st = z || { r: -1, c: -1, t: -1, s: -2, k: -2, i: -2, h: -2 };
+      const lc = pdfZRunCue(str, a, rE, st);
+      const lt = st.t;
+      if (lc <= a && lt <= a) return false;
+      if (st.s !== -1 && st.s < a) {
+        let sp = rE;
+        for (let k = a; k < rE; k += 1) {
+          const c = str[k];
+          if (c === "/" || c === "\\" || c === "?" || c === "#") { sp = k; break; }
+        }
+        st.s = sp;
+      }
+      if (st.k !== -1 && st.k < a) {
+        const ci = str.indexOf(":", a);
+        st.k = ci !== -1 && ci < rE ? ci : -1;
+      }
+      if (st.i !== -1 && st.i < a) {
+        const ti = str.indexOf("~", a);
+        st.i = ti !== -1 && ti < rE ? ti : -1;
+      }
+      const sp = st.s, col = st.k, til = st.i;
+      if (col >= 0 && col < sp) {
+        if (col > a && col - a <= 10 && /^(?:javascript|vbscript|data|blob)$/i.test(str.slice(a, col))) return false;
+        if (lc > col + 1 || (col + 1 < rE && (str[col + 1] === "/" || str[col + 1] === "\\"))) return true;
+        if (str[a] !== "~" && lt > col + 1) return true;
+      }
+      if (til >= 0 && til < sp && lc > til) return true;
+      if (sp > a && sp < rE && (str[sp] === "/" || str[sp] === "\\")) {
+        if (st.h !== -1 && st.h < a) {
+          let nh = rE;
+          for (let k = a; k < rE; k += 1) {
+            const cc = str.charCodeAt(k);
+            if (!((cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || (cc >= 48 && cc <= 57) || cc === 45 || cc === 46)) { nh = k; break; }
+          }
+          st.h = nh;
+        }
+        if (st.h >= sp && /\.[A-Za-z]{2,}\.?$/.test(str.slice(Math.max(a, sp - 64), sp))) return true;
+      }
+      return false;
+    };
+    const runUrlPass = function (inp, retry = 1) {
+      let noAtUntil = -1, sk = 0, em = 0, zB = -1;
+      const qc = { e: -1, a: -1, d: {} };
+      const zSt = { r: -1, c: -1, t: -1, s: -2, k: -2, i: -2, h: -2 };
+      const zE = { r: -1, c: -1, t: -1, s: -2, k: -2, i: -2, h: -2 };
+      const zF = { f: -1, b: -1 };
+      const out = replacePdfSarifBalanced(
+        inp,
+        /(?<![A-Za-z0-9_+.-])([A-Za-z0-9_+.-]+):[\\/]{2,}|(?<![A-Za-z])(?:(https?|wss?|ftp|sftp|ssh|mcp|file):[\\/](?![\\/])|(file):(?=[A-Za-z]:[\\/])|(https?|wss?|ftp|sftp|ssh|mcp|file):(?![\\/]))/gi,
+        function (str, m, afterIdx, runEnd, runLastAt, memo) {
+          let lead = "", sch = "", isSec = 0;
+          if (m[1]) { const sp = splitPdfSch(m[1]); if (!sp) return null; lead = sp[0]; sch = sp[1]; isSec = sp[2]; }
+          else sch = m[2] || m[3] || m[4];
+          const urlStart = m.index + lead.length;
+          const isZeroSlash = Boolean(m[4]);
+          const sepPrefix = !m[1] && (hasPdfAlphaRun(str, urlStart) || hasPdfPreSpTok(str, urlStart)) ? " " : "";
+          const emptyAng = function () {
+            if (isSec && m[1]) return [lead + sepPrefix + "[redacted-target]" + (afterIdx < str.length && (str[afterIdx] === "<" || str[afterIdx] === ">") ? " " : ""), afterIdx];
+            if (afterIdx < str.length && (str[afterIdx] === "<" || str[afterIdx] === ">")) {
+              return isZeroSlash ? [lead + str.slice(urlStart, afterIdx) + " ", afterIdx] : [lead + sepPrefix + defangPdfSchemeName(sch) + "://[redacted] ", afterIdx];
+            }
+            return null;
+          };
+          if (afterIdx >= runEnd && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+            const pe = pdfQEndAt(str, afterIdx, urlStart, qc);
+            if (pe > afterIdx && (!isZeroSlash || /^file$/i.test(sch) || pdfQHasPath(str.slice(afterIdx, pe), 1))) {
+              return [lead + sepPrefix + "[redacted-target]" + (pe < str.length && (str[pe] === "<" || str[pe] === ">") ? " " : ""), pe];
+            }
+          }
+          if (afterIdx >= runEnd) return emptyAng();
+          if (isZeroSlash) {
+            const uB = afterIdx < zB && runLastAt < afterIdx;
+            const zL = uB ? zB : runEnd;
+            const cZ = uB ? zE : zSt;
+            if (str[afterIdx] === "~" && runLastAt < afterIdx && pdfZRunCue(str, afterIdx, zL, cZ) <= afterIdx) { sk = 1; return null; }
+            const peek = str.slice(afterIdx, Math.min(zL, afterIdx + 260));
+            if (PDF_INNER_SCHEME_RE.test(peek)) { sk = 1; return null; }
+            if ((runLastAt < afterIdx || urlStart < noAtUntil) && !PDF_ZERO_SLASH_PREFIX_RE.test(peek) && !(zL > afterIdx + 260 && pdfZLongOk(str, afterIdx, zL, cZ))) { sk = 1; return null; }
+          }
+          const end = splitPdfSarifBalancedEnd(str, afterIdx, runEnd, runLastAt, memo);
+          if (end <= afterIdx) return emptyAng();
+          const core = str.slice(urlStart, end);
+          const restAfter = str.slice(afterIdx, end);
+          const isMdClose = str[end] === "]" && end + 1 < runEnd && str[end + 1] === "(";
+          const trailSep =
+            end < str.length &&
+            (str[end] === "<" ||
+              str[end] === ">" ||
+              (str[end] === "|" && end + 1 < str.length && str[end + 1] === ">") ||
+              (end < runEnd && !isMdClose && ")]}|".includes(str[end]) && runLastAt > end && /[\/\\?#]/.test(restAfter)))
+              ? " "
+              : "";
+          const isAlreadyDef = /^unc$/i.test(sch) || (defangPdfSchemeName(sch) === sch.toLowerCase() && !isSec);
+          if (isAlreadyDef && restAfter === "[redacted]") {
+            return [lead + sepPrefix + (/^unc$/i.test(sch) ? "UNC://[redacted]" : PDF_SECRET_SCHEME_RE.test(sch) ? "[redacted-target]" : sch + "://[redacted]") + trailSep, end];
+          }
+          if (
+            isAlreadyDef &&
+            !/^unc$/i.test(sch) &&
+            !restAfter.includes("@") &&
+            !/[\/\\?#]/.test(restAfter) &&
+            classifyPdfRedactedHost(restAfter.toLowerCase()) === "ok"
+          ) {
+            return trailSep ? [lead + core + trailSep, end] : null;
+          }
+          if (/^unc$/i.test(sch)) return [lead + sepPrefix + "UNC://[redacted]" + trailSep, end];
+          if (isZeroSlash) {
+            const rest = core.slice(sch.length + 1);
+            const atIdx = rest.indexOf("@");
+            const hasAt = atIdx >= 0 && rest.length > 1;
+            if (atIdx < 0 && end > noAtUntil) noAtUntil = end;
+            let zOk = hasAt || PDF_ZERO_SLASH_PREFIX_RE.test(rest.length > 260 ? rest.slice(0, 260) : rest) || (rest.length > 260 && pdfZLongOk(str, afterIdx, end, zE));
+            if (!zOk && end < runEnd && (pdfZRunCue(str, afterIdx, runEnd, zSt) >= end || runLastAt >= end)) {
+              const ci = rest.indexOf(":");
+              if (ci >= 0 && ci <= 256 && ci + 1 < rest.length && !/[\/\\?#]/.test(rest.slice(0, ci)) && !(ci > 0 && /^(?:javascript|vbscript|data|blob)$/i.test(rest.slice(0, ci))) && !/^[0-9]{1,5}$/.test(rest.slice(ci + 1))) zOk = true;
+            }
+            if (PDF_INNER_SCHEME_RE.test(rest) || !zOk) {
+              sk = 1;
+              if (end < runEnd && runLastAt < afterIdx && !str.startsWith("--~", end + 1) && pdfSarifSkipCloserChainEnd(str, end, runEnd, zF, 1, 1) === -1 && end > zB) zB = end;
+              return rest === "@" && end < str.length && (str[end] === "<" || str[end] === ">") ? [lead + core + " ", end] : null;
+            }
+          }
+          const red = redactPdfSarifTarget(core);
+          const def = defangPdfSchemeName(sch);
+          if (/^file:\/\//i.test(red)) { if (isZeroSlash) em = 1; return [lead + sepPrefix + "fxle://" + red.slice(7) + trailSep, end]; }
+          const sl = sch.length;
+          const outTok = sl <= 25 && red.length > sl && red[sl] === ":" && red.slice(0, sl).toLowerCase() === sch.toLowerCase() ? def + red.slice(sl) : red;
+          if (isZeroSlash && outTok.includes("://")) em = 1;
+          return [lead + sepPrefix + outTok + trailSep, end];
+        },
+        true,
+      );
+      return retry && sk && em ? runUrlPass(out, 0) : out;
+    };
+    const runProtoRelPass = function (inp) {
+      const qc = { e: -1, a: -1, d: {} };
+      return replacePdfSarifBalanced(
+        inp,
+        /(?<![A-Za-z0-9/\\])(?:\/+[\\/][\\/]*|\\+\/[\\/]*)/g,
+        function (str, m, afterIdx, runEnd, runLastAt, memo) {
+          if (m.index > 0 && str[m.index - 1] === ":" && hasPdfAlphaRun(str, m.index - 1) >= 2) return null;
+          const leadSep = m.index > 0 && (str[m.index - 1] === "@" || str[m.index - 1] === ":") ? " " : "";
+          if (afterIdx >= runEnd && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+            const pe = pdfQEndAt(str, afterIdx, m.index, qc);
+            return pe > afterIdx && pdfQHasPath(str.slice(afterIdx, pe), 0) ? [leadSep + "[redacted-url]" + (pe < str.length && (str[pe] === "<" || str[pe] === ">") ? " " : ""), pe] : null;
+          }
+          const end = splitPdfSarifBalancedEnd(str, afterIdx, runEnd, runLastAt, memo);
+          if (end > afterIdx) return [leadSep + "[redacted-url]", end];
+          return afterIdx < str.length && (str[afterIdx] === "<" || str[afterIdx] === ">") ? [leadSep + "[redacted-url] ", afterIdx] : null;
+        },
+        true,
+      );
+    };
+    const afterUrl1 = runUrlPass(s);
+    s = runProtoRelPass(afterUrl1);
+    let pdfSarifDangerWsEnd = -1;
+    const dQc = { e: -1, a: -1, d: {} };
+    s = replacePdfSarifBalanced(s, /(?<![A-Za-z])(javascript|vbscript|data|blob)(?:[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]|&#0*58;?|&#x0*3a;?|&colon;)*(?::|&#0*58;?|&#x0*3a;?|&colon;)/gi, function (str, m, afterIdx, runEnd, runLastAt, memo) {
+      if (isPdfAlphaSchPfx(str, m.index)) return null;
+      const low = m[1].toLowerCase();
+      if (/\s/.test(m[0]) && m.index >= 3 && str.slice(m.index - 3, m.index) === "://") return null;
+      if (afterIdx >= runEnd && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+        const pe = pdfQEndAt(str, afterIdx, m.index, dQc);
+        if (pe > afterIdx) return ["[defanged-uri:" + low + "]" + (pe < str.length && (str[pe] === "<" || str[pe] === ">") ? " " : ""), pe];
+      }
+      let effEnd = runEnd;
+      if (!(m.index > 0 && str[m.index - 1] === "<") && runEnd < str.length && (str[runEnd] === "<" || str[runEnd] === ">")) {
+        if (pdfSarifDangerWsEnd <= runEnd) {
+          let p = runEnd;
+          while (p < str.length && str[p] !== " " && str[p] !== '"' && str[p] !== "'") p += 1;
+          pdfSarifDangerWsEnd = p;
+        }
+        effEnd = pdfSarifDangerWsEnd;
+      }
+      const end = splitPdfSarifBalancedEnd(str, afterIdx, effEnd, runLastAt, memo);
+      const sep = end < str.length && (str[end] === "<" || str[end] === ">") ? " " : "";
+      return ["[defanged-uri:" + low + "]" + sep, end];
+    }, true);
+    const runUncPass = function (inp) {
+      if (!inp.includes("\\\\")) return inp;
+      const uQc = { e: -1, a: -1, d: {} };
+      return replacePdfSarifBalanced(inp, /(?<![A-Za-z0-9/\\])\\{2,}/g, function (str, m, afterIdx, runEnd, runLastAt, memo) {
+        if (m.index > 0 && str[m.index - 1] === ":" && hasPdfAlphaRun(str, m.index - 1) >= 2) return null;
+        const leadSep = m.index > 0 && (str[m.index - 1] === "@" || ("+.-".includes(str[m.index - 1]) && hasPdfAlphaRun(str, m.index))) ? " " : "";
+        if (afterIdx >= runEnd && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+          const pe = pdfQEndAt(str, afterIdx, m.index, uQc);
+          return pe > afterIdx && pdfQHasPath(str.slice(afterIdx, pe), 1) ? [leadSep + "UNC://[redacted]" + (pe < str.length && (str[pe] === "<" || str[pe] === ">") ? " " : ""), pe] : null;
+        }
+        let b = 0, p = 0, c = 0, ok = false, okPos = -1, atPos = -1, colPos = -1, scanEnd = runEnd;
+        for (let i = afterIdx; i < runEnd; i += 1) {
+          const ch = str[i];
+          if (ch === "/") { if (i === afterIdx) return null; ok = true; okPos = i; break; }
+          if (ch === "\\") { if (i === afterIdx) return null; ok = true; okPos = i; break; }
+          if (ch === "@" && i > afterIdx) { ok = true; okPos = atPos = i; break; }
+          if (ch === ":" && colPos < 0) colPos = i;
+          else if (ch === "[") b += 1;
+          else if (ch === "]") { if (b) b -= 1; else if (runLastAt <= i && !p && !c) { scanEnd = i; break; } }
+          else if (ch === "(") p += 1;
+          else if (ch === ")") { if (p) p -= 1; else if (runLastAt <= i && !b && !c) { scanEnd = i; break; } }
+          else if (ch === "{") c += 1;
+          else if (ch === "}") { if (c) c -= 1; else if (runLastAt <= i && !b && !p) { scanEnd = i; break; } }
+          else if (ch === "|" && !b && !p && !c && runLastAt <= i) { scanEnd = i; break; }
+        }
+        const nonPort = (e) => colPos >= afterIdx && colPos + 1 < e && !/^(?:\d{1,5}$|\[(?:local-path|redacted|defanged-uri:))/.test(str.slice(colPos + 1, e));
+        if (!ok && nonPort(scanEnd)) { ok = true; okPos = colPos; }
+        if (!ok) return scanEnd < str.length && (str[scanEnd] === "<" || str[scanEnd] === ">") ? [str.slice(m.index, scanEnd) + " ", scanEnd] : null;
+        const end = splitPdfSarifBalancedEnd(str, afterIdx, runEnd, runLastAt, memo);
+        if (end > afterIdx && okPos < end && (atPos < 0 || atPos + 1 < end || nonPort(atPos))) return [leadSep + "UNC://[redacted]", end];
+        return end < str.length && (str[end] === "<" || str[end] === ">") ? [str.slice(m.index, end) + " ", end] : null;
+      }, true);
+    };
+    s = runUncPass(s);
+    s = s
+      .replace(/<\|/g, "(|")
+      .replace(/\|>/g, "|)")
+      .replace(/<</g, "((")
+      .replace(/>>/g, "))")
+      .replace(/</g, "(")
+      .replace(/>/g, ")")
+      .replace(instRe, function (m) { return m.includes("/") ? "(/_INST_)" : "(_INST_)"; })
+      .replace(/\(\(\s*(?:\/\s*)?SYS\s*\)\)/gi, function (m) { return m.includes("/") ? "((/_SYS_))" : "((_SYS_))"; })
+      .replace(/#{3,}/g, "[h3]")
+      .replace(/(?<!!)!+\[/g, "[img:")
+      .replace(/ +/g, " ")
+      .trim();
+    let nPdfSep = -2;
+    s = replacePdfSarifBalanced(s, /(?<![A-Za-z0-9])[A-Za-z]:[\\/](?![\\/])/g, function (str, m, afterIdx, runEnd) {
+      if (nPdfSep !== -1 && nPdfSep < afterIdx) nPdfSep = str.indexOf("://", afterIdx);
+      const end = splitPdfSarifBalancedEnd(str, m.index, nPdfSep >= afterIdx && nPdfSep < runEnd ? nPdfSep : runEnd);
+      if (end <= afterIdx) return null;
+      const segs = str.slice(m.index, end).split(/[\\/]+/).filter(Boolean);
+      return segs.length >= 3 ? ["[local-path]/" + segs[segs.length - 1], end] : null;
+    });
+    nPdfSep = -2;
+    s = replacePdfSarifBalanced(s, /(?<![A-Za-z0-9._-])\/(?:Users|home|root|private\/var|var\/folders|etc)\//gi, function (str, m, afterIdx, runEnd) {
+      if (nPdfSep !== -1 && nPdfSep < afterIdx) nPdfSep = str.indexOf("://", afterIdx);
+      const end = splitPdfSarifBalancedEnd(str, m.index, nPdfSep >= afterIdx && nPdfSep < runEnd ? nPdfSep : runEnd);
+      if (end <= afterIdx) return null;
+      const base = str.slice(m.index, end).split(/[\\/]+/).filter(Boolean).pop() || "redacted";
+      return ["[local-path]/" + base.slice(0, 64), end];
+    });
+    if (s.includes("![")) s = s.replace(/(?<!!)!+\[/g, "[img:");
+    if (s !== afterUrl1 && (s.includes(":") || /\/\/|\/\\|\\\/|\\\\/.test(s))) {
+      s = runUncPass(runProtoRelPass(runUrlPass(s)));
+      if (s.includes("![")) s = s.replace(/(?<!!)!+\[/g, "[img:");
+      s = s.replace(/ +/g, " ").trim();
+    }
+    if (!maxCodepoints || s.length <= maxCodepoints) return s;
+    const cps = Array.from(s);
+    if (cps.length <= maxCodepoints) return s;
+    if (maxCodepoints <= 3) return ".".repeat(maxCodepoints);
+    const bud = maxCodepoints - 4;
+    let sl = cps.slice(0, bud).join("");
+    if (cps[bud] !== " ") {
+      const sp = sl.lastIndexOf(" ");
+      if (sp > 0) {
+        const tk = sl.slice(sp + 1);
+        if (tk.includes("://") || (tk.includes("[") && !tk.includes("]")) || PDF_SARIF_TRUNC_SCHEME_RE.test(tk)) sl = sl.slice(0, sp);
+      } else {
+        const rm = PDF_SARIF_TRUNC_SCHEME_RE.exec(sl);
+        if (rm) sl = sl.slice(0, rm.index);
+        else if (sl.includes("[") && !sl.includes("]")) sl = sl.slice(0, sl.lastIndexOf("["));
+      }
+    }
+    sl = sl.trimEnd();
+    if (!sl) return "...";
+    const sp2 = sl.lastIndexOf(" ");
+    const lt = sp2 >= 0 ? sl.slice(sp2 + 1) : sl;
+    return sl + (lt.includes("://") || /[:\]/]$/.test(lt) ? " ..." : "...");
+  }
+
+  function encodeSarifUri(fileName) {
+    const normalized = stripSarifInvisible(fileName || "document.pdf", 0).replace(/[\\/]+$/, "");
+    const parts = normalized.split(/[\\/]+/);
+    const lastSeg = parts.length > 0 ? parts[parts.length - 1] : "";
+    const rawBase = lastSeg && !/^\.+$/.test(lastSeg) ? lastSeg : "document.pdf";
+    const cps = Array.from(rawBase);
+    const base = cps.length > 240 ? cps.slice(0, 240).join("") : rawBase;
+    return encodeURIComponent(base).replace(/[!'()*]/g, function (ch) {
+      return "%" + ch.charCodeAt(0).toString(16).toUpperCase();
+    });
+  }
+
+  function classifyPdfFindingRule(f) {
+    const title = String((f && f.title) || "");
+    const sev = String((f && f.severity) || "info");
+    if (sev === "info") {
+      if (/\/OCProperties|Optional Content Groups/i.test(title)) {
+        return { ruleId: "SOPHON-PDF-005", level: "note" };
+      }
+      return null;
+    }
+    if (/canary/i.test(title)) {
+      return { ruleId: "SOPHON-PDF-002", level: "error" };
+    }
+    if (/black-box overlay|dark PDF annotation overlay|CropBox/i.test(title)) {
+      return { ruleId: "SOPHON-PDF-001", level: "error" };
+    }
+    if (/Embedded document metadata/i.test(title)) {
+      return { ruleId: "SOPHON-PDF-003", level: "warning" };
+    }
+    if (/incremental %%EOF/i.test(title)) {
+      return { ruleId: "SOPHON-PDF-004", level: "warning" };
+    }
+    if (/Unflattened PDF annotations|Unflattened AcroForm/i.test(title)) {
+      return { ruleId: "SOPHON-PDF-005", level: "warning" };
+    }
+    if (/Missing %PDF-/i.test(title)) {
+      return { ruleId: "SOPHON-PDF-006", level: "error" };
+    }
+    return { ruleId: "SOPHON-PDF-006", level: sev === "high" ? "error" : "warning" };
+  }
+
+  function buildPdfSarifReport(report) {
+    const rep = report && typeof report === "object" ? report : {};
+    const uri = encodeSarifUri(rep.fileName || rep.file || "document.pdf");
+    const findings = Array.isArray(rep.findings) ? rep.findings : [];
+    const results = [];
+    for (const f of findings) {
+      const mapped = classifyPdfFindingRule(f);
+      if (!mapped) continue;
+      const title = defangSarifText(f.title || "", 200);
+      const detail = defangSarifText(f.detail || "", 400);
+      const text = defangSarifText(detail ? title + ": " + detail : title, 600);
+      results.push({
+        ruleId: mapped.ruleId,
+        level: mapped.level,
+        message: { text },
+        locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+      });
+    }
+    const sig = rep.signals && typeof rep.signals === "object" ? rep.signals : {};
+    const isInvalid = rep.valid_pdf_header === false || Boolean(rep.error) || Boolean(sig.is_invalid_or_unreadable);
+    const isEncrypted = Boolean(rep.is_encrypted || sig.is_encrypted);
+    const rawUninsp =
+      rep.uninspected_streams != null
+        ? rep.uninspected_streams
+        : sig.uninspected_streams != null
+          ? sig.uninspected_streams
+          : rep.summary && rep.summary.uninspected_streams;
+    const pdfUninspected = Number(rawUninsp);
+    const hasUninspected = Number.isFinite(pdfUninspected) && pdfUninspected > 0;
+    const pdfTruncated = Boolean(
+      rep.truncated ||
+      (rep.budget && rep.budget.truncated) ||
+      (rep.summary && rep.summary.truncated) ||
+      (rep.inspection_coverage && rep.inspection_coverage.truncated) ||
+      (rep.preview_budget && rep.preview_budget.truncated),
+    );
+    const has006 = results.some(function (r) { return r.ruleId === "SOPHON-PDF-006"; });
+    if ((isInvalid || isEncrypted) && !has006) {
+      const level = isInvalid ? "error" : "warning";
+      const reason =
+        rep.error ||
+        sig.invalid_reason ||
+        (rep.valid_pdf_header === false || sig.is_invalid_or_unreadable
+          ? "Missing valid %PDF- header"
+          : "Encrypted PDF limited static byte-level inspection");
+      results.push({
+        ruleId: "SOPHON-PDF-006",
+        level,
+        message: { text: defangSarifText("Could not statically inspect " + uri + ": " + reason, 360) },
+        locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+      });
+    } else if (hasUninspected && !has006) {
+      results.push({
+        ruleId: "SOPHON-PDF-006",
+        level: results.length === 0 ? "warning" : "note",
+        message: { text: defangSarifText("Static PDF audit coverage caveat: " + pdfUninspected + " uninspected PDF stream(s) in " + uri + ".", 360) },
+        locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+      });
+    } else if (pdfTruncated && results.length === 0) {
+      results.push({
+        ruleId: "SOPHON-PDF-006",
+        level: "warning",
+        message: { text: defangSarifText("Payload was truncated by token budget for " + uri + "; run CLI --sarif for full exhaustive SARIF export.", 320) },
+        locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+      });
+    }
+    return {
+      $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+      version: "2.1.0",
+      runs: [
+        {
+          tool: {
+            driver: {
+              name: "sophon-pdf-audit",
+              version: ENGINE_VERSION,
+              informationUri: "https://github.com/Sophon-LLC/sophon-mcp",
+              rules: PDF_SARIF_RULES,
+            },
+          },
+          results,
+        },
+      ],
+    };
+  }
+
   const api = {
     VERSION: ENGINE_VERSION,
+    PDF_SARIF_RULES,
     inspectPdfBytes,
+    buildPdfSarifReport,
+    defangSarifText,
+    encodeSarifUri,
   };
 
   if (typeof module !== "undefined" && module.exports) {

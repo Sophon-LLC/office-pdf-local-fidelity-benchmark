@@ -28,6 +28,9 @@
   <meta property="og:title" content="Local OOXML (.docx / .xlsx / .pptx) Security &amp; Leak Checker (Zero Upload) — Cue Office" />
   <meta property="og:description" content="Inspect Word, Excel, and PowerPoint packages offline in browser RAM for macros, DDE/web formulas, external tracking beacons, tracked deletions, hidden sheets/slides, speaker notes, residual metadata, and hidden Unicode injections." />
   <meta property="og:image" content="https://cueoffice.ai/brand/og-image-v2.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Cue Office" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:image" content="https://cueoffice.ai/brand/og-image-v2.png" />
   <script type="application/ld+json">
@@ -51,6 +54,30 @@
       "isRelatedTo": {
         "@id": "https://cueoffice.ai/#software"
       }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://cueoffice.ai/tools/ooxml-security-checker#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Cue Office",
+          "item": "https://cueoffice.ai/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Security Tools",
+          "item": "https://cueoffice.ai/tools"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "Cue Office Local OOXML (.docx / .xlsx / .pptx) Security & Outbound Leak Checker",
+          "item": "https://cueoffice.ai/tools/ooxml-security-checker"
+        }
+      ]
     },
     {
       "@type": "FAQPage",
@@ -77,7 +104,7 @@
           "name": "Can AI agents or CI pipelines run the same OOXML audit locally?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. This browser engine shares 100% static detection parity with Sophon-LLC/sophon-mcp v1.14.2 (Node MCP tool audit_ooxml_locally, sophon-ooxml-audit SARIF 2.1.0 CLI, zero-dependency Python stdlib CLI, and the ooxml-leak-audit MIT Agent Skill)."
+            "text": "Yes. This browser engine shares 100% static detection parity with Sophon-LLC/sophon-mcp v1.14.3 (Node MCP tool audit_ooxml_locally, sophon-ooxml-audit SARIF 2.1.0 CLI, zero-dependency Python stdlib CLI, and the ooxml-leak-audit MIT Agent Skill)."
           }
         }
       ]
@@ -131,6 +158,13 @@
       font-weight: 600;
     }
     .top-nav a:hover { text-decoration: underline; }
+    .crumb-trail {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .crumb-sep { color: var(--muted); }
     .nav-links {
       display: flex;
       flex-wrap: wrap;
@@ -507,14 +541,17 @@
 <body>
   <main class="wrap">
     <nav class="top-nav" aria-label="Tool navigation">
-      <a href="https://cueoffice.ai/">← Cue Office</a>
+      <div class="crumb-trail">
+        <a href="https://cueoffice.ai/">← Cue Office</a>
+        <span class="crumb-sep" aria-hidden="true">/</span>
+        <a href="https://cueoffice.ai/tools">Security Tools</a>
+      </div>
       <div class="nav-links">
-        <a href="https://cueoffice.ai/tools" rel="noopener">Zero-Upload Tools</a>
-        <a href="./index.html">PDF Redaction Checker</a>
-        <a href="https://cueoffice.ai/docs" rel="noopener">Agent &amp; Developer Docs</a>
-        <a href="https://cueoffice.ai/docs/mcp" rel="noopener">MCP Server</a>
-        <a href="https://cueoffice.ai/docs/security" rel="noopener">Security Architecture</a>
-        <a href="https://cueoffice.ai/docs/skills" rel="noopener">MIT Agent Skills</a>
+        <a href="./">PDF Redaction Checker</a>
+        <a href="https://cueoffice.ai/docs">Agent &amp; Developer Docs</a>
+        <a href="https://cueoffice.ai/docs/mcp">MCP Server</a>
+        <a href="https://cueoffice.ai/docs/security">Security</a>
+        <a href="https://cueoffice.ai/docs/skills">MIT Agent Skills</a>
       </div>
     </nav>
 
@@ -575,6 +612,7 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button id="copyMdBtn" type="button">Copy Markdown Report</button>
             <button id="copyJsonBtn" type="button">Copy JSON Signals</button>
+            <button id="downloadOoxmlSarifBtn" type="button">Download SARIF 2.1.0</button>
           </div>
         </div>
         <div id="findingsList"></div>
@@ -584,9 +622,12 @@
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
           <div>
             <h3 style="margin:0;">Deterministic Quality &amp; Excel Formula-Graph Gate (v1.12.0)</h3>
-            <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Static pre-delivery verification for Excel formula errors, circular cycles, missing cached values, dangling sheet refs, R1C1 hardcoded plugs, unresolved placeholders, broken Word bookmarks, and slide density (100% parity with sophon-mcp v1.14.2 verify_ooxml_quality).</p>
+            <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Static pre-delivery verification for Excel formula errors, circular cycles, missing cached values, dangling sheet refs, R1C1 hardcoded plugs, unresolved placeholders, broken Word bookmarks, and slide density (100% parity with sophon-mcp v1.14.3 verify_ooxml_quality).</p>
           </div>
-          <button id="copyQualityBtn" type="button">Copy Quality JSON</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="copyQualityBtn" type="button">Copy Quality JSON</button>
+            <button id="downloadQualitySarifBtn" type="button">Download SARIF 2.1.0</button>
+          </div>
         </div>
         <div id="qualityStatsBar" class="ctx-stats-bar"></div>
         <div class="ctx-controls">
@@ -603,7 +644,7 @@
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
           <div>
             <h3 style="margin:0;">Deterministic Lineage &amp; Impact Tracer (v1.12.0)</h3>
-            <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Trace Excel formula precedents/dependents, defined-name graphs &amp; top drivers, Word legal defined terms &amp; REF/bookmark cross-references, and PowerPoint slide links, WCAG alt-text &amp; brand fonts offline (100% parity with sophon-mcp v1.14.2 trace_ooxml_lineage).</p>
+            <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Trace Excel formula precedents/dependents, defined-name graphs &amp; top drivers, Word legal defined terms &amp; REF/bookmark cross-references, and PowerPoint slide links, WCAG alt-text &amp; brand fonts offline (100% parity with sophon-mcp v1.14.3 trace_ooxml_lineage).</p>
           </div>
           <button id="copyTraceBtn" type="button">Copy Lineage JSON</button>
         </div>
@@ -645,7 +686,7 @@
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
           <div>
             <h3 style="margin:0;">Progressive AI Context Inspector (L0 / L1 / L2)</h3>
-            <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Inspect token-budgeted Manifest, Structural Outline / Sheet Schema, and Targeted Anchor Slices locally (100% parity with sophon-mcp v1.14.2 inspect_ooxml_context).</p>
+            <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Inspect token-budgeted Manifest, Structural Outline / Sheet Schema, and Targeted Anchor Slices locally (100% parity with sophon-mcp v1.14.3 inspect_ooxml_context).</p>
           </div>
           <button id="copyCtxBtn" type="button">Copy Context JSON</button>
         </div>
@@ -690,9 +731,12 @@
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
         <div>
           <h3 style="margin:0;">Compare Two Revisions · L3 Structural &amp; Semantic Diff (Zero Upload)</h3>
-          <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Diff two versions of a .docx, .xlsx, or .pptx locally in browser RAM to catch silent Excel formula-to-hardcoded overrides, introduced #REF! errors, redlined clauses, slide edits, and security risk escalations (100% parity with sophon-mcp v1.14.2 diff_ooxml_documents).</p>
+          <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Diff two versions of a .docx, .xlsx, or .pptx locally in browser RAM to catch silent Excel formula-to-hardcoded overrides, introduced #REF! errors, redlined clauses, slide edits, and security risk escalations (100% parity with sophon-mcp v1.14.3 diff_ooxml_documents).</p>
         </div>
-        <button id="copyDiffBtn" type="button" class="hidden">Copy Diff JSON</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="copyDiffBtn" type="button" class="hidden">Copy Diff JSON</button>
+          <button id="downloadDiffSarifBtn" type="button" class="hidden">Download SARIF 2.1.0</button>
+        </div>
       </div>
       <input id="diffBeforeInput" type="file" accept=".docx,.xlsx,.pptx,.docm,.xlsm,.pptm,.dotx,.xltx,.potx" class="hidden" />
       <input id="diffAfterInput" type="file" accept=".docx,.xlsx,.pptx,.docm,.xlsm,.pptm,.dotx,.xltx,.potx" class="hidden" />
@@ -736,9 +780,12 @@
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
         <div>
           <h3 style="margin:0;">Cross-Document Numeric, Chart &amp; KPI Reconciler (v1.12.0 · Zero Upload)</h3>
-          <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Reconcile numeric KPIs, currency figures, percentages, tables, and embedded OOXML charts (&lt;c:chart&gt;) in a board deck (.pptx) or memo (.docx) against a source-of-truth Excel model (.xlsx) offline in browser RAM (100% parity with sophon-mcp v1.14.2 reconcile_ooxml_numbers).</p>
+          <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Reconcile numeric KPIs, currency figures, percentages, tables, and embedded OOXML charts (&lt;c:chart&gt;) in a board deck (.pptx) or memo (.docx) against a source-of-truth Excel model (.xlsx) offline in browser RAM (100% parity with sophon-mcp v1.14.3 reconcile_ooxml_numbers).</p>
         </div>
-        <button id="copyReconcileBtn" type="button" class="hidden">Copy Reconcile JSON</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="copyReconcileBtn" type="button" class="hidden">Copy Reconcile JSON</button>
+          <button id="downloadReconcileSarifBtn" type="button" class="hidden">Download SARIF 2.1.0</button>
+        </div>
       </div>
       <input id="reconcileSourceInput" type="file" accept=".xlsx,.docx,.pptx,.xlsm,.docm,.pptm,.xltx,.dotx,.potx" class="hidden" />
       <input id="reconcileTargetInput" type="file" accept=".pptx,.docx,.xlsx,.pptm,.docm,.xlsm,.potx,.dotx,.xltx" class="hidden" />
@@ -782,7 +829,7 @@
     <section id="sanitizeCard" class="card" aria-live="polite">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
         <div>
-          <h3 style="margin:0;">Copy-Only Deterministic OOXML Safe Sanitizer (v1.14.2)</h3>
+          <h3 style="margin:0;">Copy-Only Deterministic OOXML Safe Sanitizer (v1.14.3)</h3>
           <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Generate a sanitized copy of any .docx, .xlsx, or .pptx strictly in browser RAM (zero upload, never modifies originals): resolves tracked redlines, purges vanished text, hidden/veryHidden sheets, hidden slides, speaker notes, comments, VBA/ActiveX macros, DDE/web formulas, external beacons, residual metadata &amp; invisible Unicode with Before-&gt;After re-audit.</p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -828,9 +875,12 @@
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
         <div>
           <h3 style="margin:0;">Layer-Aware OOXML &amp; PDF PII, Secret &amp; Credential Scanner (v1.12.0 · Zero-Echo · Zero Upload)</h3>
-          <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Scan visible text AND hidden layers (Word &lt;w:del&gt; tracked deletions, &lt;w:vanish&gt;, Excel veryHidden sheets, PowerPoint speaker notes, docProps/customXml, PDF text under dark-box overlays, /Info, XMP &amp; /Annots) for API keys, private keys, DB URIs, SSN/CN-ID, Luhn cards, Mod-97 IBANs &amp; JWTs locally in RAM — raw secrets are never echoed (100% parity with sophon-mcp v1.14.2 scan_document_pii_and_secrets).</p>
+          <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Scan visible text AND hidden layers (Word &lt;w:del&gt; tracked deletions, &lt;w:vanish&gt;, Excel veryHidden sheets, PowerPoint speaker notes, docProps/customXml, PDF text under dark-box overlays, /Info, XMP &amp; /Annots) for API keys, private keys, DB URIs, SSN/CN-ID, Luhn cards, Mod-97 IBANs &amp; JWTs locally in RAM — raw secrets are never echoed (100% parity with sophon-mcp v1.14.3 scan_document_pii_and_secrets).</p>
         </div>
-        <button id="copyPiiBtn" type="button" class="hidden">Copy Masked PII JSON</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="copyPiiBtn" type="button" class="hidden">Copy Masked PII JSON</button>
+          <button id="downloadPiiSarifBtn" type="button" class="hidden">Download SARIF 2.1.0</button>
+        </div>
       </div>
       <input id="piiFileInput" type="file" accept=".docx,.xlsx,.pptx,.pdf,.docm,.xlsm,.pptm,.dotx,.xltx,.potx" class="hidden" />
       <div class="ctx-controls">
@@ -862,6 +912,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button id="copyRedlineMdBtn" type="button" class="primary hidden">Copy Redline Digest</button>
           <button id="copyRedlineBtn" type="button" class="hidden">Copy Redline JSON</button>
+          <button id="downloadRedlineSarifBtn" type="button" class="hidden">Download SARIF 2.1.0</button>
         </div>
       </div>
       <input id="redlineFileInput" type="file" accept=".docx,.xlsx,.pptx,.pdf,.docm,.xlsm,.pptm,.dotx,.xltx,.potx" class="hidden" />
@@ -897,6 +948,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button id="copyPrepMdBtn" type="button" class="primary hidden">Copy Safe Markdown</button>
           <button id="copyPrepBtn" type="button" class="hidden">Copy Gate JSON</button>
+          <button id="downloadPrepSarifBtn" type="button" class="hidden">Download SARIF 2.1.0</button>
         </div>
       </div>
       <input id="prepFileInput" type="file" accept=".docx,.xlsx,.pptx,.pdf,.docm,.xlsm,.pptm,.dotx,.xltx,.potx" class="hidden" />
@@ -927,9 +979,12 @@
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
         <div>
           <h3 style="margin:0;">Layer-Aware OOXML &amp; PDF Prompt-Injection &amp; Concealment Firewall (v1.12.0 · Zero-Reinjection Defanged · Zero Upload)</h3>
-          <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Detect indirect prompt injections, tool/shell/exfil hijacks, chat-template spoofing, ATS/LLM-judge bias, Unicode Tag/Bidi stealth payloads, and visually concealed text (PDF 3 Tr invisible text with benign OCR exemption, white-on-white, &lt;=2pt micro-font, PPTX off-slide shapes/tables, opaque overlays, &lt;w:vanish&gt;, veryHidden sheets, /Info, XMP, /Annots) offline in browser RAM with guaranteed defanged output (100% sophon-mcp v1.14.2 parity).</p>
+          <p style="margin:4px 0 0;color:var(--muted);font-size:13px;">Detect indirect prompt injections, tool/shell/exfil hijacks, chat-template spoofing, ATS/LLM-judge bias, Unicode Tag/Bidi stealth payloads, and visually concealed text (PDF 3 Tr invisible text with benign OCR exemption, white-on-white, &lt;=2pt micro-font, PPTX off-slide shapes/tables, opaque overlays, &lt;w:vanish&gt;, veryHidden sheets, /Info, XMP, /Annots) offline in browser RAM with guaranteed defanged output (100% sophon-mcp v1.14.3 parity).</p>
         </div>
-        <button id="copyInjBtn" type="button" class="hidden">Copy Defanged JSON</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="copyInjBtn" type="button" class="hidden">Copy Defanged JSON</button>
+          <button id="downloadInjSarifBtn" type="button" class="hidden">Download SARIF 2.1.0</button>
+        </div>
       </div>
       <input id="injFileInput" type="file" accept=".docx,.xlsx,.pptx,.pdf,.docm,.xlsm,.pptm,.dotx,.xltx,.potx" class="hidden" />
       <div class="ctx-controls">
@@ -954,49 +1009,49 @@
 
     <section class="card">
       <h3>Automate the Exact Same Audit in CI, Pre-Commit, or AI Agents (MIT)</h3>
-      <p style="margin:0 0 8px;color:var(--muted);font-size:14px;">This browser engine shares 100% static detection parity with Sophon-LLC/sophon-mcp v1.14.2 (Node.js MCP tool audit_ooxml_locally, OASIS SARIF 2.1.0 CLI, pure Python 3.10+ stdlib CLI, and the ooxml-leak-audit Agent Skill).</p>
+      <p style="margin:0 0 8px;color:var(--muted);font-size:14px;">This browser engine shares 100% static detection parity with Sophon-LLC/sophon-mcp v1.14.3 (Node.js MCP tool audit_ooxml_locally, OASIS SARIF 2.1.0 CLI, pure Python 3.10+ stdlib CLI, and the ooxml-leak-audit Agent Skill).</p>
       <pre class="snippet"><code># Zero-install Copy-Only OOXML Safe Sanitizer (writes sanitized copy; never overwrites original)
-npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-sanitize \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-ooxml-sanitize \
   ./contract.docx --out ./contract.sanitized.docx --preset external_share --fail-on-remaining
 
 # Zero-install Document Redline, Track-Changes &amp; Review-Comment Auditor (SOPHON-REDLINE-001..006)
-npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-redline \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-doc-redline \
   --policy signoff_gate --fail-on block --sarif redline.sarif --markdown-out redline.md ./contract.docx
 
 # Zero-install Safe LLM Document Ingestion &amp; Unified Pre-Flight Gate (SOPHON-GATE-001 + INJ + PII)
-npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-prepare \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-doc-prepare \
   --policy rag_ingest --fail-on block --sarif prepare.sarif --markdown-out safe.md ./untrusted-doc.docx
 
 # Zero-install Layer-Aware OOXML &amp; PDF Prompt-Injection Firewall (SOPHON-INJ-001..006, Zero-Reinjection Defanged)
-npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-injection-scan \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-doc-injection-scan \
   ./candidate-resume.docx ./vendor-rfp.pdf --fail-on high --sarif injection-scan.sarif
 
 # Zero-install Layer-Aware OOXML &amp; PDF PII/Secret Scanner (SOPHON-PII-001..008, Zero-Echo Masked)
-npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-pii-scan \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-doc-pii-scan \
   ./contract.docx ./redacted.pdf --fail-on high --sarif pii-scan.sarif
 
 # Zero-install security audit CLI with OASIS SARIF 2.1.0 output
-npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-audit \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-ooxml-audit \
   ./board-deck.pptx ./model.xlsx --fail-on high --sarif ooxml-audit.sarif
 
 # Zero-install Cross-Document Numeric, Chart &amp; KPI Reconciler (SOPHON-RECONCILE-001..003)
-npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-reconcile \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-ooxml-reconcile \
   ./model.xlsx ./board-deck.pptx --tolerance-pct 0.5 --fail-on mismatch --sarif reconcile.sarif
 
 # Zero-install Quality &amp; Excel Formula-Graph Gate (14 SARIF 2.1.0 rules)
-npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-verify \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-ooxml-verify \
   ./model.xlsx --fail-on error --sarif ooxml-verify.sarif
 
 # Zero-install Deterministic Lineage &amp; Impact Tracer (Excel / Word / PowerPoint)
-npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-trace \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-ooxml-trace \
   ./model.xlsx --target "Summary!C4" --direction both --max-depth 3
 
 # Zero-install Progressive OOXML Context CLI (L0 Manifest -> L1 Schema -> L2 Anchor Slice)
-npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-context \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-ooxml-context \
   ./model.xlsx --level L1 --max-tokens 1200
 
 # Zero-install L3 Structural &amp; Semantic Revision Diff CLI
-npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-diff \
+npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-ooxml-diff \
   ./model-v1.xlsx ./model-v2.xlsx --max-tokens 2000
 
 # Install all 16 MIT Agent Skills (Claude Code / Codex / Cursor / Antigravity)
@@ -1022,29 +1077,28 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
       <nav class="lang-bar" aria-label="Languages">
         <span class="lang-label">Languages:</span>
         <span class="lang-current" aria-current="page">English</span>
-        <a href="https://cueoffice.ai/zh-cn/tools/ooxml-security-checker" hreflang="zh-CN" rel="noopener">简体中文</a>
-        <a href="https://cueoffice.ai/zh-tw/tools/ooxml-security-checker" hreflang="zh-TW" rel="noopener">繁體中文</a>
-        <a href="https://cueoffice.ai/ja/tools/ooxml-security-checker" hreflang="ja" rel="noopener">日本語</a>
-        <a href="https://cueoffice.ai/ko/tools/ooxml-security-checker" hreflang="ko" rel="noopener">한국어</a>
-        <a href="https://cueoffice.ai/pt-br/tools/ooxml-security-checker" hreflang="pt-BR" rel="noopener">Português (BR)</a>
-        <a href="https://cueoffice.ai/es/tools/ooxml-security-checker" hreflang="es" rel="noopener">Español</a>
-        <a href="https://cueoffice.ai/de/tools/ooxml-security-checker" hreflang="de" rel="noopener">Deutsch</a>
-        <a href="https://cueoffice.ai/fr/tools/ooxml-security-checker" hreflang="fr" rel="noopener">Français</a>
-        <a href="https://cueoffice.ai/it/tools/ooxml-security-checker" hreflang="it" rel="noopener">Italiano</a>
-        <a href="https://cueoffice.ai/pl/tools/ooxml-security-checker" hreflang="pl" rel="noopener">Polski</a>
-        <a href="https://cueoffice.ai/vi/tools/ooxml-security-checker" hreflang="vi" rel="noopener">Tiếng Việt</a>
-        <a href="https://cueoffice.ai/id/tools/ooxml-security-checker" hreflang="id" rel="noopener">Bahasa Indonesia</a>
-        <a href="https://cueoffice.ai/th/tools/ooxml-security-checker" hreflang="th" rel="noopener">ไทย</a>
-        <a href="https://cueoffice.ai/ar/tools/ooxml-security-checker" hreflang="ar" rel="noopener">العربية</a>
+        <a href="https://cueoffice.ai/zh-cn/tools/ooxml-security-checker" hreflang="zh-CN">简体中文</a>
+        <a href="https://cueoffice.ai/zh-tw/tools/ooxml-security-checker" hreflang="zh-TW">繁體中文</a>
+        <a href="https://cueoffice.ai/ja/tools/ooxml-security-checker" hreflang="ja">日本語</a>
+        <a href="https://cueoffice.ai/ko/tools/ooxml-security-checker" hreflang="ko">한국어</a>
+        <a href="https://cueoffice.ai/pt-br/tools/ooxml-security-checker" hreflang="pt-BR">Português (BR)</a>
+        <a href="https://cueoffice.ai/es/tools/ooxml-security-checker" hreflang="es">Español</a>
+        <a href="https://cueoffice.ai/de/tools/ooxml-security-checker" hreflang="de">Deutsch</a>
+        <a href="https://cueoffice.ai/fr/tools/ooxml-security-checker" hreflang="fr">Français</a>
+        <a href="https://cueoffice.ai/it/tools/ooxml-security-checker" hreflang="it">Italiano</a>
+        <a href="https://cueoffice.ai/pl/tools/ooxml-security-checker" hreflang="pl">Polski</a>
+        <a href="https://cueoffice.ai/vi/tools/ooxml-security-checker" hreflang="vi">Tiếng Việt</a>
+        <a href="https://cueoffice.ai/id/tools/ooxml-security-checker" hreflang="id">Bahasa Indonesia</a>
+        <a href="https://cueoffice.ai/th/tools/ooxml-security-checker" hreflang="th">ไทย</a>
+        <a href="https://cueoffice.ai/ar/tools/ooxml-security-checker" hreflang="ar">العربية</a>
       </nav>
       <p>
         MIT Engine <code>ooxml-security-engine.js</code> v1.12.0 ·
         <a href="https://github.com/Sophon-LLC/sophon-mcp" rel="noopener">Sophon-LLC/sophon-mcp</a> ·
         <a href="https://github.com/Sophon-LLC/agent-plugins" rel="noopener">Sophon-LLC/agent-plugins</a> ·
         <a href="https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark" rel="noopener">Sophon-LLC/office-pdf-local-fidelity-benchmark</a>.
-        All tools (15 locales): <a href="https://cueoffice.ai/tools" rel="noopener">Zero-Upload Tools Hub</a> ·
-        Also check PDFs locally: <a href="./index.html">PDF Redaction Checker</a>.
-        Need local desktop DOCX/XLSX/PPTX/PDF editing? Explore <a href="https://cueoffice.ai/" rel="noopener">Cue Office</a> (<a href="https://cueoffice.ai/docs" rel="noopener">Agent &amp; Developer Docs</a> · <a href="https://cueoffice.ai/docs/security" rel="noopener">Security Architecture</a> · <a href="https://cueoffice.ai/terms" rel="noopener">Terms</a>).
+        Also check PDFs locally: <a href="./">PDF Redaction Checker</a>.
+        Need local desktop DOCX/XLSX/PPTX/PDF editing? Explore <a href="https://cueoffice.ai/">Cue Office</a> (<a href="https://cueoffice.ai/docs">Agent &amp; Developer Docs</a> · <a href="https://cueoffice.ai/docs/security">Security</a> · <a href="https://cueoffice.ai/terms">Terms</a>).
       </p>
       <p>Published by Sophon LLC (Sheridan, WY) — independent U.S. desktop software publisher, unrelated to Microsoft, Manus (manus.im), or Sophos. (<a href="https://sophoninc.com/about" rel="noopener">sophoninc.com</a>)</p>
     </footer>
@@ -1089,10 +1143,11 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
   "copiedMd": "Copied Markdown!",
   "copyJson": "Copy JSON Signals",
   "copiedJson": "Copied JSON!",
+  "downloadSarif": "Download SARIF 2.1.0",
   "clipboardUnavailable": "Clipboard Unavailable",
   "ctx": {
     "heading": "Progressive AI Context Inspector (L0 / L1 / L2)",
-    "lead": "Inspect token-budgeted Manifest, Structural Outline / Sheet Schema, and Targeted Anchor Slices locally (100% parity with sophon-mcp v1.14.2 inspect_ooxml_context).",
+    "lead": "Inspect token-budgeted Manifest, Structural Outline / Sheet Schema, and Targeted Anchor Slices locally (100% parity with sophon-mcp v1.14.3 inspect_ooxml_context).",
     "btnL0": "L0 Manifest",
     "btnL1": "L1 Outline & Schema",
     "btnL2": "L2 Anchor Slice",
@@ -1111,7 +1166,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
   },
   "quality": {
     "heading": "Deterministic Quality & Excel Formula-Graph Gate (v1.12.0)",
-    "lead": "Static pre-delivery verification for Excel formula errors, circular cycles, missing cached values, dangling sheet refs, R1C1 hardcoded plugs, unresolved placeholders, broken Word bookmarks, and slide density (100% parity with sophon-mcp v1.14.2 verify_ooxml_quality).",
+    "lead": "Static pre-delivery verification for Excel formula errors, circular cycles, missing cached values, dangling sheet refs, R1C1 hardcoded plugs, unresolved placeholders, broken Word bookmarks, and slide density (100% parity with sophon-mcp v1.14.3 verify_ooxml_quality).",
     "includeHidden": "Include hidden sheets / slides / deleted",
     "copyBtn": "Copy Quality JSON",
     "copiedBtn": "Copied Quality JSON!",
@@ -1125,7 +1180,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
   },
   "trace": {
     "heading": "Deterministic Lineage & Impact Tracer (v1.12.0)",
-    "lead": "Trace Excel formula precedents/dependents, defined-name graphs & top drivers, Word legal defined terms & REF/bookmark cross-references, and PowerPoint slide links, WCAG alt-text & brand fonts offline (100% parity with sophon-mcp v1.14.2 trace_ooxml_lineage).",
+    "lead": "Trace Excel formula precedents/dependents, defined-name graphs & top drivers, Word legal defined terms & REF/bookmark cross-references, and PowerPoint slide links, WCAG alt-text & brand fonts offline (100% parity with sophon-mcp v1.14.3 trace_ooxml_lineage).",
     "targetPlaceholder": "Target (e.g. Summary!C4, name:GrossMargin, term:Company, slide:1)",
     "runBtn": "Trace Target",
     "overviewBtn": "Overview",
@@ -1141,7 +1196,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
   },
   "diff": {
     "heading": "Compare Two Revisions · L3 Structural & Semantic Diff (Zero Upload)",
-    "lead": "Diff two versions of a .docx, .xlsx, or .pptx locally in browser RAM to catch silent Excel formula-to-hardcoded overrides, introduced #REF! errors, redlined clauses, slide edits, and security risk escalations (100% parity with sophon-mcp v1.14.2 diff_ooxml_documents).",
+    "lead": "Diff two versions of a .docx, .xlsx, or .pptx locally in browser RAM to catch silent Excel formula-to-hardcoded overrides, introduced #REF! errors, redlined clauses, slide edits, and security risk escalations (100% parity with sophon-mcp v1.14.3 diff_ooxml_documents).",
     "pickBefore": "Choose Baseline (v1)",
     "pickAfter": "Choose Revised (v2)",
     "noneSelected": "No file selected",
@@ -1157,7 +1212,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
   },
   "reconcile": {
     "heading": "Cross-Document Numeric, Chart & KPI Reconciler (v1.12.0 · Zero Upload)",
-    "lead": "Reconcile numeric KPIs, currency figures, percentages, tables, and embedded OOXML charts (\u003cc:chart>) in a board deck (.pptx) or memo (.docx) against a source-of-truth Excel model (.xlsx) offline in browser RAM (100% parity with sophon-mcp v1.14.2 reconcile_ooxml_numbers).",
+    "lead": "Reconcile numeric KPIs, currency figures, percentages, tables, and embedded OOXML charts (\u003cc:chart>) in a board deck (.pptx) or memo (.docx) against a source-of-truth Excel model (.xlsx) offline in browser RAM (100% parity with sophon-mcp v1.14.3 reconcile_ooxml_numbers).",
     "pickSource": "Choose Source Model (.xlsx/.docx/.pptx)",
     "pickTarget": "Choose Target Deliverable (.pptx/.docx/.xlsx)",
     "noneSelected": "No file selected",
@@ -1178,7 +1233,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
   },
   "pii": {
     "heading": "Layer-Aware OOXML & PDF PII, Secret & Credential Scanner (v1.12.0 · Zero-Echo · Zero Upload)",
-    "lead": "Scan visible text AND hidden layers (Word \u003cw:del> tracked deletions, \u003cw:vanish>, Excel veryHidden sheets, PowerPoint speaker notes, docProps/customXml, PDF text under dark-box overlays, /Info, XMP & /Annots) for API keys, private keys, DB URIs, SSN/CN-ID, Luhn cards, Mod-97 IBANs & JWTs locally in RAM — raw secrets are never echoed (100% parity with sophon-mcp v1.14.2 scan_document_pii_and_secrets).",
+    "lead": "Scan visible text AND hidden layers (Word \u003cw:del> tracked deletions, \u003cw:vanish>, Excel veryHidden sheets, PowerPoint speaker notes, docProps/customXml, PDF text under dark-box overlays, /Info, XMP & /Annots) for API keys, private keys, DB URIs, SSN/CN-ID, Luhn cards, Mod-97 IBANs & JWTs locally in RAM — raw secrets are never echoed (100% parity with sophon-mcp v1.14.3 scan_document_pii_and_secrets).",
     "pickFile": "Choose Office or PDF File (.docx/.xlsx/.pptx/.pdf)",
     "noneSelected": "No file selected",
     "demoDocx": "Demo: Leaky DOCX (Hidden Keys + SSN)",
@@ -1198,7 +1253,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
   },
   "inj": {
     "heading": "Layer-Aware OOXML & PDF Prompt-Injection & Concealment Firewall (v1.12.0 · Zero-Reinjection Defanged · Zero Upload)",
-    "lead": "Detect indirect prompt injections, tool/shell/exfil hijacks, chat-template spoofing, ATS/LLM-judge bias, Unicode Tag/Bidi stealth payloads, and visually concealed text (PDF 3 Tr invisible text with benign OCR exemption, white-on-white, \u003c=2pt micro-font, PPTX off-slide shapes/tables, opaque overlays, \u003cw:vanish>, veryHidden sheets, /Info, XMP, /Annots) offline in browser RAM with guaranteed defanged output (100% sophon-mcp v1.14.2 parity).",
+    "lead": "Detect indirect prompt injections, tool/shell/exfil hijacks, chat-template spoofing, ATS/LLM-judge bias, Unicode Tag/Bidi stealth payloads, and visually concealed text (PDF 3 Tr invisible text with benign OCR exemption, white-on-white, \u003c=2pt micro-font, PPTX off-slide shapes/tables, opaque overlays, \u003cw:vanish>, veryHidden sheets, /Info, XMP, /Annots) offline in browser RAM with guaranteed defanged output (100% sophon-mcp v1.14.3 parity).",
     "pickFile": "Choose Office or PDF (.docx/.xlsx/.pptx/.pdf)",
     "noneSelected": "No file selected",
     "demoDocx": "Demo: White-on-White + Unicode Tag DOCX",
@@ -1249,7 +1304,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
     "emptyItems": "No tracked changes, open comments, or redline findings detected on supported layers."
   },
   "sanitize": {
-    "heading": "Copy-Only Deterministic OOXML Safe Sanitizer (v1.14.2)",
+    "heading": "Copy-Only Deterministic OOXML Safe Sanitizer (v1.14.3)",
     "lead": "Generate a sanitized copy of any .docx, .xlsx, or .pptx strictly in browser RAM (zero upload, never modifies originals): resolves tracked redlines, purges vanished text, hidden/veryHidden sheets, hidden slides, speaker notes, comments, VBA/ActiveX macros, DDE/web formulas, external beacons, residual metadata & invisible Unicode with Before->After re-audit.",
     "pickFile": "Choose .docx / .xlsx / .pptx",
     "demoDocx": "Demo: Sanitize Leaky DOCX",
@@ -1292,7 +1347,34 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
       const scanDocumentPromptInjectionBytes = window.CueOoxmlSecurityEngine.scanDocumentPromptInjectionBytes;
       const prepareDocumentForLlmBytes = window.CueOoxmlSecurityEngine.prepareDocumentForLlmBytes;
       const auditDocumentRevisionsBytes = window.CueOoxmlSecurityEngine.auditDocumentRevisionsBytes;
+      const buildBrowserSarifReport = window.CueOoxmlSecurityEngine.buildBrowserSarifReport;
       const enc = new TextEncoder();
+
+      function sarifDownloadName(baseName, suffix) {
+        const clean = String(baseName || "document")
+          .replace(/^.*[\\/]/, "")
+          .replace(/\.[^.]+$/, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "-")
+          .replace(/^[._-]+|[._-]+$/g, "")
+          .slice(0, 64)
+          .replace(/[._-]+$/g, "") || "document";
+        return clean + "-" + suffix + ".sarif";
+      }
+
+      function triggerSarifDownload(mode, report, opts, suffix) {
+        if (!report || typeof buildBrowserSarifReport !== "function") return;
+        const sarif = buildBrowserSarifReport(mode, report, opts || {});
+        const blob = new Blob([JSON.stringify(sarif, null, 2) + "\n"], { type: "application/sarif+json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        const nameHint = (opts && (opts.afterFileName || opts.targetFileName || opts.fileName)) || report.fileName || "document";
+        a.download = sarifDownloadName(nameHint, suffix || mode);
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      }
 
       const CRC_TABLE = (function () {
         const tbl = new Uint32Array(256);
@@ -1871,7 +1953,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
           lines.push("  - **[" + String(it.severity).toUpperCase() + " · " + it.category + "]** " + it.title + " — " + it.detail);
         }
         lines.push("");
-        lines.push("_Verified locally in browser RAM (zero upload, CSP `connect-src 'none'`) with [Cue Office OOXML Security Checker](" + UI.canonical + ") (parity with `Sophon-LLC/sophon-mcp` v1.14.2)._");
+        lines.push("_Verified locally in browser RAM (zero upload, CSP `connect-src 'none'`) with [Cue Office OOXML Security Checker](" + UI.canonical + ") (parity with `Sophon-LLC/sophon-mcp` v1.14.3)._");
         return lines.join("\n");
       }
 
@@ -2081,7 +2163,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         }
 
         const safeCliFile = String(lastFileName || "document.docx").replace(/["\\\r\n]/g, "_");
-        let cliCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-context "' + safeCliFile + '" --level ' + ctxLevel;
+        let cliCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-ooxml-context "' + safeCliFile + '" --level ' + ctxLevel;
         if (ctxLevel === "L2" && ctxAnchor) {
           cliCmd += ' --anchor "' + String(ctxAnchor).replace(/["\\\r\n]/g, "") + '"';
         }
@@ -2169,7 +2251,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         }
 
         const safeCliFile = String(lastFileName || "document.docx").replace(/["\\\r\n]/g, "_");
-        let vCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-verify "' + safeCliFile + '" --fail-on error';
+        let vCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-ooxml-verify "' + safeCliFile + '" --fail-on error';
         if (includeHidden) vCmd += " --include-hidden";
         document.getElementById("qualityCliPreview").textContent = vCmd;
       }
@@ -2275,7 +2357,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         }
 
         const safeCliFile = String(lastFileName || "document.docx").replace(/["\\\r\n]/g, "_");
-        let tCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-trace "' + safeCliFile + '"';
+        let tCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-ooxml-trace "' + safeCliFile + '"';
         if (traceTarget) tCmd += ' --target "' + String(traceTarget).replace(/["\\\r\n]/g, "") + '"';
         tCmd += " --direction " + direction + " --max-depth " + maxDepth;
         if (includeHidden) tCmd += " --include-hidden";
@@ -2284,6 +2366,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
       }
 
       async function refreshDiffView() {
+        lastDiff = null;
         if (!diffBeforeBytes || !diffAfterBytes) return;
         const budgetEl = document.getElementById("diffBudgetSelect");
         const hiddenEl = document.getElementById("diffIncludeHidden");
@@ -2297,6 +2380,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         lastDiff = diff;
         document.getElementById("diffResults").classList.remove("hidden");
         document.getElementById("copyDiffBtn").classList.remove("hidden");
+        document.getElementById("downloadDiffSarifBtn").classList.remove("hidden");
 
         const banner = document.getElementById("diffSecurityBanner");
         const sd = diff.security_delta || {};
@@ -2400,7 +2484,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
 
         const safeBefore = String(diffBeforeName || "v1.xlsx").replace(/["\\\r\n]/g, "_");
         const safeAfter = String(diffAfterName || "v2.xlsx").replace(/["\\\r\n]/g, "_");
-        let dCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-diff "' + safeBefore + '" "' + safeAfter + '" --max-tokens ' + maxTokens;
+        let dCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-ooxml-diff "' + safeBefore + '" "' + safeAfter + '" --max-tokens ' + maxTokens;
         if (includeHidden) dCmd += " --include-hidden";
         document.getElementById("diffCliPreview").textContent = dCmd;
         document.getElementById("diffOutput").textContent = JSON.stringify(diff, null, 2);
@@ -2495,6 +2579,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
       }
 
       async function refreshReconcileView() {
+        lastReconcile = null;
         if (!reconcileSourceBytes || !reconcileTargetBytes) return;
         const tolEl = document.getElementById("reconcileToleranceSelect");
         const hiddenEl = document.getElementById("reconcileIncludeHidden");
@@ -2512,6 +2597,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         reconcileFilter = "all";
         document.getElementById("reconcileResults").classList.remove("hidden");
         document.getElementById("copyReconcileBtn").classList.remove("hidden");
+        document.getElementById("downloadReconcileSarifBtn").classList.remove("hidden");
 
         const banner = document.getElementById("reconcileBanner");
         if (rec.error) {
@@ -2550,7 +2636,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
 
         const safeSrc = String(reconcileSourceName || "model.xlsx").replace(/["\\\r\n]/g, "_");
         const safeTgt = String(reconcileTargetName || "deck.pptx").replace(/["\\\r\n]/g, "_");
-        let rCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-reconcile "' + safeSrc + '" "' + safeTgt + '" --tolerance-pct ' + tolerancePct + " --fail-on mismatch";
+        let rCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-ooxml-reconcile "' + safeSrc + '" "' + safeTgt + '" --tolerance-pct ' + tolerancePct + " --fail-on mismatch";
         if (includeHidden) rCmd += " --include-hidden";
         document.getElementById("reconcileCliPreview").textContent = rCmd;
         document.getElementById("reconcileOutput").textContent = JSON.stringify(rec, null, 2);
@@ -2647,6 +2733,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         piiFilter = "all";
         document.getElementById("piiResults").classList.remove("hidden");
         document.getElementById("copyPiiBtn").classList.remove("hidden");
+        document.getElementById("downloadPiiSarifBtn").classList.remove("hidden");
 
         const banner = document.getElementById("piiBanner");
         if (res.error) {
@@ -2684,7 +2771,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         renderPiiItems();
 
         const safeFile = String(piiFileName || "document.docx").replace(/["\\\r\n]/g, "_");
-        let pCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-pii-scan "' + safeFile + '" --fail-on high';
+        let pCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-doc-pii-scan "' + safeFile + '" --fail-on high';
         if (includeHidden) pCmd += " --include-hidden";
         document.getElementById("piiCliPreview").textContent = pCmd;
         document.getElementById("piiOutput").textContent = JSON.stringify(res, null, 2);
@@ -2782,6 +2869,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         lastRedline = res;
         document.getElementById("redlineResults").classList.remove("hidden");
         document.getElementById("copyRedlineBtn").classList.remove("hidden");
+        document.getElementById("downloadRedlineSarifBtn").classList.remove("hidden");
         const mdBtn = document.getElementById("copyRedlineMdBtn");
         if (res.markdown_digest) mdBtn.classList.remove("hidden");
         else mdBtn.classList.add("hidden");
@@ -2892,7 +2980,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
 
         const safeFile = String(redlineFileName || "contract.docx").replace(/["\\\r\n]/g, "_");
         document.getElementById("redlineCliPreview").textContent =
-          'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-redline --policy ' + policy + ' --fail-on block --markdown-out redline.md "' + safeFile + '"';
+          'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-doc-redline --policy ' + policy + ' --fail-on block --markdown-out redline.md "' + safeFile + '"';
         document.getElementById("redlineMdOutput").textContent = String(res.markdown_digest || "(No digest emitted)");
         document.getElementById("redlineOutput").textContent = JSON.stringify(res, null, 2);
       }
@@ -2909,6 +2997,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         lastPrep = res;
         document.getElementById("prepResults").classList.remove("hidden");
         document.getElementById("copyPrepBtn").classList.remove("hidden");
+        document.getElementById("downloadPrepSarifBtn").classList.remove("hidden");
         const mdBtn = document.getElementById("copyPrepMdBtn");
         if (res.safe_markdown) mdBtn.classList.remove("hidden");
         else mdBtn.classList.add("hidden");
@@ -2975,7 +3064,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
 
         const safeFile = String(prepFileName || "document.docx").replace(/["\\\r\n]/g, "_");
         document.getElementById("prepCliPreview").textContent =
-          'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-prepare --policy ' + policy + ' --fail-on block --markdown-out safe.md "' + safeFile + '"';
+          'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-doc-prepare --policy ' + policy + ' --fail-on block --markdown-out safe.md "' + safeFile + '"';
         document.getElementById("prepMdOutput").textContent = String(res.safe_markdown || "(No safe_markdown emitted — document blocked or empty)");
         document.getElementById("prepOutput").textContent = JSON.stringify(res, null, 2);
       }
@@ -2993,6 +3082,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         injFilter = "all";
         document.getElementById("injResults").classList.remove("hidden");
         document.getElementById("copyInjBtn").classList.remove("hidden");
+        document.getElementById("downloadInjSarifBtn").classList.remove("hidden");
 
         const banner = document.getElementById("injBanner");
         if (res.error) {
@@ -3030,7 +3120,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         renderInjItems();
 
         const safeFile = String(injFileName || "document.docx").replace(/["\\\r\n]/g, "_");
-        let iCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-doc-injection-scan "' + safeFile + '" --fail-on high';
+        let iCmd = 'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-doc-injection-scan "' + safeFile + '" --fail-on high';
         if (includeHidden) iCmd += " --include-hidden";
         document.getElementById("injCliPreview").textContent = iCmd;
         document.getElementById("injOutput").textContent = JSON.stringify(res, null, 2);
@@ -3170,7 +3260,7 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         const safeFile = String(sanitizeFileName || "document.docx").replace(/["\\\r\n]/g, "_");
         const outFile = sanitizedDownloadName(safeFile, res);
         document.getElementById("sanitizeCliPreview").textContent =
-          'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.2.tar.gz sophon-ooxml-sanitize "' + safeFile + '" --out "' + outFile + '" --preset ' + preset + ' --redline-mode ' + redlineMode + ' --fail-on-remaining';
+          'npx --yes --package=https://github.com/Sophon-LLC/sophon-mcp/archive/refs/tags/v1.14.3.tar.gz sophon-ooxml-sanitize "' + safeFile + '" --out "' + outFile + '" --preset ' + preset + ' --redline-mode ' + redlineMode + ' --fail-on-remaining';
         const pub = Object.assign({}, res);
         delete pub.sanitized_bytes;
         delete pub.sanitized_buffer;
@@ -3178,6 +3268,12 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
       }
 
       async function inspectAndRender(bytes, fileName, canary) {
+        lastReport = null;
+        lastQuality = null;
+        lastPii = null;
+        lastInj = null;
+        lastPrep = null;
+        lastRedline = null;
         lastBytes = bytes;
         lastFileName = fileName;
         piiBytes = bytes;
@@ -3732,6 +3828,31 @@ claude plugin marketplace add Sophon-LLC/agent-plugins</code></pre>
         } catch (_err) {
           btn.textContent = UI.clipboardUnavailable;
         }
+      });
+
+      document.getElementById("downloadOoxmlSarifBtn").addEventListener("click", function () {
+        triggerSarifDownload("ooxml", lastReport, { fileName: lastFileName }, "ooxml-audit");
+      });
+      document.getElementById("downloadQualitySarifBtn").addEventListener("click", function () {
+        triggerSarifDownload("verify", lastQuality, { fileName: lastFileName }, "quality-gate");
+      });
+      document.getElementById("downloadDiffSarifBtn").addEventListener("click", function () {
+        triggerSarifDownload("diff", lastDiff, { beforeFileName: diffBeforeName || undefined, afterFileName: diffAfterName || undefined }, "semantic-diff");
+      });
+      document.getElementById("downloadReconcileSarifBtn").addEventListener("click", function () {
+        triggerSarifDownload("reconcile", lastReconcile, { sourceFileName: reconcileSourceName || undefined, targetFileName: reconcileTargetName || undefined }, "reconcile");
+      });
+      document.getElementById("downloadPiiSarifBtn").addEventListener("click", function () {
+        triggerSarifDownload("pii", lastPii, { fileName: piiFileName || lastFileName }, "pii-scan");
+      });
+      document.getElementById("downloadRedlineSarifBtn").addEventListener("click", function () {
+        triggerSarifDownload("redline", lastRedline, { fileName: redlineFileName || lastFileName }, "redline-audit");
+      });
+      document.getElementById("downloadPrepSarifBtn").addEventListener("click", function () {
+        triggerSarifDownload("prepare", lastPrep, { fileName: prepFileName || lastFileName }, "safe-prepare");
+      });
+      document.getElementById("downloadInjSarifBtn").addEventListener("click", function () {
+        triggerSarifDownload("injection", lastInj, { fileName: injFileName || lastFileName }, "injection-scan");
       });
 
       dropzone.addEventListener("dragover", function (ev) {

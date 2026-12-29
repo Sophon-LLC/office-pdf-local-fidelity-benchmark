@@ -3,68 +3,111 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'self'; object-src 'none';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>Free Local PDF Redaction &amp; Hidden Metadata Checker (Zero Upload) — Cue Office</title>
   <meta name="description" content="Inspect PDF files locally in your browser RAM for fake black-box redaction leaks, hidden CropBox text, unflattened annotations, and XMP metadata. Zero server upload." />
   <link rel="canonical" href="https://cueoffice.ai/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="en" href="https://cueoffice.ai/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="ko" href="https://cueoffice.ai/ko/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="ja" href="https://cueoffice.ai/ja/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="pt-BR" href="https://cueoffice.ai/pt-br/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="es" href="https://cueoffice.ai/es/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="zh-TW" href="https://cueoffice.ai/zh-tw/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="de" href="https://cueoffice.ai/de/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="fr" href="https://cueoffice.ai/fr/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="it" href="https://cueoffice.ai/it/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="pl" href="https://cueoffice.ai/pl/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="vi" href="https://cueoffice.ai/vi/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="id" href="https://cueoffice.ai/id/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="th" href="https://cueoffice.ai/th/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="ar" href="https://cueoffice.ai/ar/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="zh-CN" href="https://cueoffice.ai/zh-cn/tools/pdf-redaction-checker" />
+  <link rel="alternate" hreflang="x-default" href="https://cueoffice.ai/tools/pdf-redaction-checker" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://cueoffice.ai/tools/pdf-redaction-checker" />
   <meta property="og:title" content="Local PDF Redaction &amp; Hidden Metadata Checker (Zero Upload) — Cue Office" />
   <meta property="og:description" content="Verify whether black-box PDF redactions still leak underlying text streams, CropBox regions, annotations, or XMP metadata—100% locally in browser RAM." />
   <meta property="og:image" content="https://cueoffice.ai/brand/og-image-v2.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Cue Office" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:image" content="https://cueoffice.ai/brand/og-image-v2.png" />
   <script type="application/ld+json">
   {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "WebApplication",
-        "@id": "https://cueoffice.ai/tools/pdf-redaction-checker#app",
-        "name": "Cue Office Local PDF Redaction & Hidden Metadata Checker",
-        "url": "https://cueoffice.ai/tools/pdf-redaction-checker",
-        "applicationCategory": "SecurityApplication",
-        "operatingSystem": "Web Browser (Client-Side)",
-        "isAccessibleForFree": true,
-        "description": "Zero-upload browser-local PDF inspector that detects fake black-box overlays over live text streams, CropBox vs MediaBox mismatches, unflattened annotations, AcroForm values, and XMP/Info metadata.",
-        "publisher": {
-          "@id": "https://sophoninc.com/#org"
-        },
-        "isRelatedTo": {
-          "@id": "https://cueoffice.ai/#software"
-        }
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebApplication",
+      "@id": "https://cueoffice.ai/tools/pdf-redaction-checker#app",
+      "name": "Cue Office Local PDF Redaction & Hidden Metadata Checker",
+      "url": "https://cueoffice.ai/tools/pdf-redaction-checker",
+      "applicationCategory": "SecurityApplication",
+      "operatingSystem": "Web Browser (Client-Side)",
+      "isAccessibleForFree": true,
+      "description": "Zero-upload browser-local PDF inspector that detects fake black-box overlays over live text streams, CropBox vs MediaBox mismatches, unflattened annotations, AcroForm values, and XMP/Info metadata.",
+      "publisher": {
+        "@id": "https://sophoninc.com/#org"
       },
-      {
-        "@type": "FAQPage",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "Why do black boxes over PDF text still leak confidential data?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Drawing a black rectangle annotation or shape over text leaves the original PDF text operators intact in the content stream, allowing anyone to copy-paste or extract the text with pdftotext."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Does this PDF redaction checker upload my document to a server?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "No. Inspection runs locally inside your browser memory using FileReader and native DecompressionStream with zero network upload calls."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "How can I permanently redact a PDF instead of drawing black boxes?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Use true redaction that removes the underlying PDF text objects, strips hidden metadata and unflattened annotations, and re-verify the exported file before sharing."
-            }
-          }
-        ]
+      "isRelatedTo": {
+        "@id": "https://cueoffice.ai/#software"
       }
-    ]
-  }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://cueoffice.ai/tools/pdf-redaction-checker#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Cue Office",
+          "item": "https://cueoffice.ai/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Security Tools",
+          "item": "https://cueoffice.ai/tools"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "Cue Office Local PDF Redaction & Hidden Metadata Checker",
+          "item": "https://cueoffice.ai/tools/pdf-redaction-checker"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Why do black boxes over PDF text still leak confidential data?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Drawing a black rectangle annotation or shape over text leaves the original PDF text operators intact in the content stream, allowing anyone to copy-paste or extract the text with pdftotext."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does this PDF redaction checker upload my document to a server?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Inspection runs locally inside your browser memory using FileReader and native DecompressionStream with zero network upload calls."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How can I permanently redact a PDF instead of drawing black boxes?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Use true redaction that removes the underlying PDF text objects, strips hidden metadata and unflattened annotations, and re-verify the exported file before sharing."
+          }
+        }
+      ]
+    }
+  ]
+}
   </script>
   <style>
     :root {
@@ -251,13 +294,52 @@
       font-size: 13px;
     }
     footer a { color: var(--accent-2); }
+    .top-nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 22px;
+      font-size: 13px;
+    }
+    .top-nav a {
+      color: var(--accent-2);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .top-nav a:hover { text-decoration: underline; }
+    .crumb-trail {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .crumb-sep { color: var(--muted); }
+    .nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
   </style>
 </head>
 <body>
   <main class="wrap">
+    <nav class="top-nav" aria-label="Tool navigation">
+      <div class="crumb-trail">
+        <a href="https://cueoffice.ai/">← Cue Office</a>
+        <span class="crumb-sep" aria-hidden="true">/</span>
+        <a href="https://cueoffice.ai/tools">Security Tools</a>
+      </div>
+      <div class="nav-links">
+        <a href="./ooxml-checker.html">OOXML Security Checker</a>
+        <a href="https://cueoffice.ai/docs">Developer Docs</a>
+        <a href="https://cueoffice.ai/docs/mcp">MCP Server</a>
+        <a href="https://cueoffice.ai/docs/security">Security</a>
+      </div>
+    </nav>
     <div class="badge-row">
       <span class="badge">100% Browser RAM · Zero Upload</span>
-      <span class="badge">Engine v2.1.0 · Strict CSP</span>
       <span class="badge">No Login Required</span>
       <span class="badge">MIT 25-Fixture Benchmark Companion</span>
     </div>
@@ -301,7 +383,10 @@
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
           <h3 style="margin:0;">Audit Findings</h3>
-          <button id="copyReportBtn" type="button">Copy Markdown Audit Report</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="copyReportBtn" type="button">Copy Markdown Audit Report</button>
+            <button id="downloadSarifBtn" type="button">Download SARIF 2.1.0</button>
+          </div>
         </div>
         <div id="findingsList"></div>
       </div>
@@ -315,36 +400,31 @@
     <section class="card">
       <h3>Transparent Scope &amp; Limitations</h3>
       <p style="margin:0;color:var(--muted);font-size:14px;">
-        Powered by the shared <code>v2.1.0</code> zero-upload engine (parity with <a href="https://cueoffice.ai/tools/pdf-redaction-checker" rel="noopener">cueoffice.ai/tools/pdf-redaction-checker</a> and <code>sophon-mcp</code> v1.14.2, including ISO 32000-1 <code>/ToUnicode</code> CMap decoding in the CLI/MCP engine). Inspects raw and streaming-capped <code>FlateDecode</code> content streams, CTM-aware literal &amp; hex (<code>&lt;...&gt;</code> / UTF-16BE / UTF-16LE) text spans under stateful dark fills (<code>0 g</code> / <code>0 0 0 rg</code> / <code>0 0 0 1 k</code> / <code>/IC</code> vs <code>/C</code> + CMYK + empty <code>/IC []</code> + balanced <code>/AP &lt;&lt;...&gt;&gt;</code> annotations, cross-stream overlays, ignoring axis-aligned &amp; rotated &lt;4pt thin rules), PDF 1.5+ compressed <code>/ObjStm</code> objects, incremental <code>%%EOF</code> revisions, <code>/CropBox</code> vs <code>/MediaBox</code> clipping, <code>/Annots</code> comments, <code>/AcroForm</code> values, <code>/OCProperties</code> layers, and <code>/Info</code> / XMP metadata. Password-encrypted PDFs, multi-stage filter chains, exotic custom CID encodings, or rasterized scans should also be verified with a dedicated desktop PDF inspector before external publication.
+        This client-side inspector checks uncompressed and standard <code>FlateDecode</code> PDF content streams, black-fill overlay patterns (<code>0 g</code> / <code>0 0 0 rg</code> / <code>0 0 0 1 k</code> + <code>re f</code> or polygon fills overlapping <code>BT ... ET</code> text blocks, ignoring thin &lt;4pt table rules), <code>/CropBox</code> vs <code>/MediaBox</code> mismatches, <code>/Annots</code> comments, <code>/AcroForm</code> values, and <code>/Info</code> / XMP metadata. Password-encrypted PDFs, multi-stage filter chains, custom font CMap tables, or rasterized scans should also be verified with a dedicated desktop PDF inspector before external publication.
       </p>
+    </section>
+
+    
+    <section id="cueOfficeNextStepCard" class="card" style="border-color:rgba(94,234,212,0.35);">
+      <h3 style="margin:0 0 6px;">Need True Pixel Redaction, Scanned PDF OCR, or Desktop Editing?</h3>
+      <p id="cueNextStepContext" class="hidden" style="margin:0 0 10px;padding:8px 10px;border-radius:8px;background:rgba(248,113,113,0.12);border:1px solid rgba(248,113,113,0.38);color:var(--text);font-size:13px;"></p>
+      <p style="margin:0 0 12px;color:var(--muted);font-size:14px;">This browser checker stays 100% offline in local RAM (connect-src 'none'). When a PDF has fake black-box overlays, scanned pages needing OCR, or requires desktop editing and export, continue in Cue Office.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <a id="cuePricingCta" href="https://cueoffice.ai/pricing?utm_source=pdf_checker&utm_medium=web_tool&utm_campaign=true_redaction" style="display:inline-flex;align-items:center;padding:8px 14px;border-radius:8px;background:linear-gradient(135deg,#0ea5e9,#14b8a6);color:#04101d;font-weight:700;font-size:13px;text-decoration:none;">View Cue Office Plans & Pricing</a>
+        <a id="cueDesktopCta" href="https://cueoffice.ai/?utm_source=pdf_checker&utm_medium=web_tool&utm_campaign=desktop_download" style="display:inline-flex;align-items:center;padding:8px 14px;border-radius:8px;border:1px solid var(--border);color:var(--text);font-weight:600;font-size:13px;text-decoration:none;">Explore Cue Office Desktop</a>
+      </div>
     </section>
 
     <footer>
       <p>
         Built as a companion to the open MIT 25-fixture suite:
         <a href="https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark" rel="noopener">Sophon-LLC/office-pdf-local-fidelity-benchmark</a>.
-        All zero-upload tools (15 locales): <a href="https://cueoffice.ai/tools" rel="noopener">cueoffice.ai/tools</a> ·
-        Canonical 15-locale live PDF checker: <a href="https://cueoffice.ai/tools/pdf-redaction-checker" rel="noopener">cueoffice.ai/tools/pdf-redaction-checker</a> ·
-        Live Zero-Upload OOXML (.docx/.xlsx/.pptx) &amp; PDF Safe Sanitizer, Redline Auditor, Safe LLM Prep, Prompt-Injection Firewall, PII Scanner &amp; Security Checker (Engine v1.12.0): <a href="./ooxml-checker.html">GitHub Pages Mirror</a> / <a href="https://cueoffice.ai/tools/ooxml-security-checker" rel="noopener">cueoffice.ai/tools/ooxml-security-checker</a>.
-        Need local desktop DOCX/XLSX/PPTX/PDF editing? Explore <a href="https://cueoffice.ai/" rel="noopener">Cue Office</a>
-        (<a href="https://cueoffice.ai/docs" rel="noopener">Agent &amp; Developer Docs</a> · <a href="https://cueoffice.ai/docs/security" rel="noopener">Security Architecture &amp; Benchmarks</a> · terms at <a href="https://cueoffice.ai/terms" rel="noopener">cueoffice.ai/terms</a>).
+        Also check Word/Excel/PowerPoint packages locally with our <a href="./ooxml-checker.html">Zero-Upload OOXML Security Checker</a>.
+        Need local desktop DOCX/XLSX/PPTX/PDF editing? Explore <a href="https://cueoffice.ai/">Cue Office</a>
+        (optional AI tier terms documented at <a href="https://cueoffice.ai/terms">cueoffice.ai/terms</a>).
       </p>
       <p>
-        Published by <strong>Sophon LLC</strong> (<a href="https://sophoninc.com/about" rel="noopener">sophoninc.com</a>) — independent desktop software publisher, unrelated to <code>manus.im</code>.
-      </p>
-
-    
-      <p style="margin-top:8px;">
-        Companion open resources by <a href="https://sophoninc.com/" rel="noopener">Sophon LLC</a>:
-        <a href="https://heycue.io/" rel="noopener">Cue by Sophon</a> (<a href="https://heycue.io/security" rel="noopener">signing &amp; security</a> · <a href="https://deepmind.google/models/gemma/gemmaverse/cue-ai/" rel="noopener">Google DeepMind Gemmaverse</a>) ·
-        <a href="https://sophoninc.com/pdf-ai" rel="noopener">PDF AI Digest</a> ·
-        <a href="https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/" rel="noopener">Read the Docs</a> ·
-        <a href="https://github.com/Sophon-LLC/sophon-mcp" rel="noopener">Sophon MCP Server v1.14.2 &amp; SARIF CLI (Node + Python + Cloudflare Worker)</a> (<a href="https://cueoffice.ai/docs/mcp" rel="noopener">MCP Docs</a> · <a href="https://cueoffice.ai/docs/security" rel="noopener">Security Architecture</a> · <a href="https://sophon-mcp.readthedocs.io/en/latest/" rel="noopener">Read the Docs</a> · <a href="https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp" rel="noopener">Glama Official</a>) ·
-        <a href="https://github.com/Sophon-LLC/agent-plugins" rel="noopener">MIT Agent Skills Marketplace v1.14.2 (16 Skills)</a> ·
-        <a href="https://sophon-llc.github.io/" rel="noopener">Sophon Engineering Hub</a> ·
-        <a href="https://huggingface.co/datasets/Sophon-LLC/office-pdf-local-fidelity-benchmark" rel="noopener">Hugging Face Dataset</a> ·
-        <a href="https://www.kaggle.com/datasets/stephenstovall/office-pdf-local-fidelity-benchmark" rel="noopener">Kaggle Dataset</a> ·
-        <a href="https://sophon-llc.github.io/voice-agent-benchmark-landscape/" rel="noopener">17 Voice-Agent Benchmarks Explorer</a>.
+        Published by <strong>Sophon LLC</strong> (<a href="https://sophoninc.com/about">sophoninc.com</a>) — independent desktop software publisher, unrelated to <code>manus.im</code>.
       </p>
     </footer>
   </main>
@@ -354,9 +434,8 @@
     (function () {
       "use strict";
 
-      function inspectPdfBytes(u8, fileName) {
-        return window.CuePdfRedactionEngine.inspectPdfBytes(u8, fileName);
-      }
+      const inspectPdfBytes = window.CuePdfRedactionEngine.inspectPdfBytes;
+      const buildPdfSarifReport = window.CuePdfRedactionEngine.buildPdfSarifReport;
 
       function buildSyntheticPdf(mode) {
         const isLeak = mode === "leak";
@@ -404,6 +483,27 @@
         return lines.join("\n");
       }
 
+      const PDF_NEXT_STEP_HINT = "High-risk redaction leak detected locally: visual black boxes do not remove underlying PDF text. Continue in Cue Office for permanent PDF redaction, OCR, or desktop editing.";
+      function updatePdfNextStepContext(kind) {
+        const safeKind = kind === "pdf_fake_redaction" ? "pdf_fake_redaction" : "";
+        const ctxEl = document.getElementById("cueNextStepContext");
+        for (const id of ["cuePricingCta", "cueDesktopCta"]) {
+          const a = document.getElementById(id);
+          if (!a) continue;
+          const base = a.getAttribute("data-base-href") || a.getAttribute("href") || "";
+          if (!a.getAttribute("data-base-href")) a.setAttribute("data-base-href", base);
+          a.href = safeKind ? base + "&utm_content=" + safeKind : base;
+        }
+        if (!ctxEl) return;
+        if (safeKind) {
+          ctxEl.textContent = PDF_NEXT_STEP_HINT;
+          ctxEl.classList.remove("hidden");
+        } else {
+          ctxEl.classList.add("hidden");
+          ctxEl.textContent = "";
+        }
+      }
+
       function renderReport(report) {
         lastReport = report;
         document.getElementById("results").classList.remove("hidden");
@@ -422,6 +522,7 @@
           verdictEl.className = "kpi-val status-ok";
         }
         document.getElementById("kpiHigh").textContent = String(highCount);
+        updatePdfNextStepContext(highCount > 0 ? "pdf_fake_redaction" : "");
         document.getElementById("kpiTokens").textContent = String(report.extractedTokens.length);
 
         const list = document.getElementById("findingsList");
@@ -447,6 +548,7 @@
 
       async function handleFile(file) {
         if (!file) return;
+        lastReport = null;
         const buf = await file.arrayBuffer();
         const report = await inspectPdfBytes(new Uint8Array(buf), file.name);
         renderReport(report);
@@ -493,6 +595,27 @@
         } catch (_err) {
           btn.textContent = "Clipboard Unavailable";
         }
+      });
+
+      document.getElementById("downloadSarifBtn").addEventListener("click", () => {
+        if (!lastReport || typeof buildPdfSarifReport !== "function") return;
+        const sarif = buildPdfSarifReport(lastReport);
+        const blob = new Blob([JSON.stringify(sarif, null, 2) + "\n"], { type: "application/sarif+json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        const cleanBase = String(lastReport.fileName || "document")
+          .replace(/^.*[\\/]/, "")
+          .replace(/\.[^.]+$/, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "-")
+          .replace(/^[._-]+|[._-]+$/g, "")
+          .slice(0, 64)
+          .replace(/[._-]+$/g, "") || "document";
+        a.download = cleanBase + "-pdf-audit.sarif";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
       });
 
       dropzone.addEventListener("dragover", (ev) => {

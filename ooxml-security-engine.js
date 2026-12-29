@@ -8,7 +8,7 @@
  * Quality & Excel Formula-Graph Verifier (14 SARIF 2.1.0 rules), Deterministic OOXML Lineage &
  * Impact Tracer, and Cross-Document OOXML Numeric & Chart Reconciler (browser RAM & Node.js 20+).
  *
- * Parity with Sophon-LLC/sophon-mcp v1.14.2 (src/pdf-cmap.mjs + src/ooxml-audit.mjs + src/ooxml-sanitize.mjs + src/ooxml-context.mjs + src/ooxml-diff.mjs + src/ooxml-verify.mjs + src/ooxml-trace.mjs + src/ooxml-reconcile.mjs + src/doc-pii.mjs + src/doc-injection.mjs + src/doc-prepare.mjs + src/doc-redline.mjs + src/pdf-audit.mjs + src/unicode-scan.mjs).
+ * Parity with Sophon-LLC/sophon-mcp v1.14.3 (src/pdf-cmap.mjs + src/ooxml-audit.mjs + src/ooxml-sanitize.mjs + src/ooxml-context.mjs + src/ooxml-diff.mjs + src/ooxml-verify.mjs + src/ooxml-trace.mjs + src/ooxml-reconcile.mjs + src/doc-pii.mjs + src/doc-injection.mjs + src/doc-prepare.mjs + src/doc-redline.mjs + src/pdf-audit.mjs + src/unicode-scan.mjs).
  *
  * MIT License — Sophon LLC (https://cueoffice.ai/tools/ooxml-security-checker)
  */
@@ -1486,23 +1486,342 @@ return {
     return Array.from(s).slice(0, maxLen).join("");
   }
 
+  const BEACON_SCHEME_LABEL_RE =
+    /^(?:https?|wss?|ftp|sftp|ssh|file|data|blob|javascript|vbscript|smb|dav|webdav|mailto|tel|ldaps?|postgresql|mysql|mongodb|redis)$/i;
+  const OPAQUE_SAFE_SCHEME_RE = /^(?:javascript|vbscript|data|blob|mailto|tel|urn|about|jar|mhtml|ms-[a-z0-9-]{1,20}):$/i;
+  const SAFE_URI_PROTOCOL_RE = /^[a-z][a-z0-9+.-]{0,24}:$/i;
+  const SAFE_IPV6_HOST_RE = /^\[[0-9A-Fa-f:.]{2,45}\]$/;
+  const SAFE_DNS_HOST_CHARS_RE = /^[A-Za-z0-9._-]+$/;
+  const WHATWG_SPECIAL_PROTO_RE = /^(?:https?|wss?|ftp|file):$/i;
+  const BIDI_BLK_RE = /[\u0590-\u08ff\ufbb2-\ufbc1\ufe73\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+  const BIDI_NON_RAL_RE =
+    /[\p{Mn}\u0606\u0607\u0609\u060a\u060c\u060e\u060f\u0660-\u066c\u06de\u06e9\u06f0-\u06f9\u07f6-\u07f9\u{1091f}\u{10b39}-\u{10b3f}\u{10d30}-\u{10d49}\u{10d6e}\u{10e60}-\u{10e7e}\u{10ed0}-\u{10ed8}\u{1eef0}\u{1eef1}]/u;
+  const BIDI_AN_RE = /[\u0660-\u0669\u066b\u066c\u{10d30}-\u{10d49}\u{10e60}-\u{10e7e}]/u;
+  const BIDI_LM_ON_RE = /[\u02b9\u02ba\u02c6-\u02cf\u02ec\u0374\u2e2f\ua67f\ua717-\ua71f\ua788]/;
+  const BIDI_U14_L_RE = /[\u061d\u0870-\u088e\u0898-\u089f\u08b5\u08c8-\u08d2\u0c3c\u0cbf\u0cc6\u0ece\u1810-\u1819\u1ac1-\u1ace\u1dfa\ufbc2\u{11a07}\u{11a08}\u{11c3f}]/u;
+
+  function isValidPunycodeBidi(body) {
+    const d = body.lastIndexOf("-");
+    const out = [];
+    for (let j = 0; j < d; j += 1) out.push(body.charCodeAt(j));
+    let n = 128, i = 0, bias = 72, idx = d > 0 ? d + 1 : 0;
+    while (idx < body.length) {
+      const oldi = i;
+      for (let w = 1, k = 36; ; k += 36) {
+        if (idx >= body.length) return false;
+        const c = body.charCodeAt(idx++);
+        const dig = c >= 48 && c <= 57 ? c - 22 : c >= 97 && c <= 122 ? c - 97 : -1;
+        if (dig < 0 || dig > Math.floor((0x7fffffff - i) / w)) return false;
+        i += dig * w;
+        const t = k <= bias ? 1 : k >= bias + 26 ? 26 : k - bias;
+        if (dig < t) break;
+        w *= 36 - t;
+      }
+      let dt = oldi === 0 ? Math.floor((i - oldi) / 700) : (i - oldi) >> 1;
+      dt += Math.floor(dt / (out.length + 1));
+      let k2 = 0;
+      while (dt > 455) { dt = Math.floor(dt / 35); k2 += 36; }
+      bias = k2 + Math.floor((36 * dt) / (dt + 38));
+      n += Math.floor(i / (out.length + 1));
+      if (n > 0x10ffff) return false;
+      i %= out.length + 1;
+      out.splice(i++, 0, n);
+    }
+    if (!out.length) return false;
+    let hasBidi = false, hasEn = false, hasAn = false, hasL = false, hasU14Rtl = false;
+    for (let k = 0; k < out.length; k += 1) {
+      const cp = out[k];
+      const ch = String.fromCodePoint(cp);
+      const inBlk = BIDI_BLK_RE.test(ch);
+      const isAn = inBlk && BIDI_AN_RE.test(ch);
+      const isU14 = BIDI_U14_L_RE.test(ch);
+      const isRal = inBlk && !isU14 && !BIDI_NON_RAL_RE.test(ch);
+      if (isRal || isAn) hasBidi = true;
+      if ((cp >= 0x10f70 && cp <= 0x10f81) || (cp >= 0x10f86 && cp <= 0x10f89)) hasU14Rtl = true;
+      if (isAn) hasAn = true;
+      if ((cp >= 48 && cp <= 57) || (cp >= 0x6f0 && cp <= 0x6f9) || (cp >= 0x102e1 && cp <= 0x102fb)) hasEn = true;
+      if (isU14 || (!inBlk && /[\p{L}\p{Mc}]/u.test(ch) && !BIDI_LM_ON_RE.test(ch))) hasL = true;
+    }
+    if (!hasBidi) return true;
+    if (hasL || (hasEn && hasAn)) return false;
+    const c0 = String.fromCodePoint(out[0]);
+    if (!(BIDI_BLK_RE.test(c0) && !BIDI_NON_RAL_RE.test(c0))) return false;
+    let e = out.length - 1;
+    while (e >= 0) {
+      const ch = String.fromCodePoint(out[e]);
+      if (!/[\p{Mn}\p{Me}]/u.test(ch) || BIDI_U14_L_RE.test(ch)) break;
+      e -= 1;
+    }
+    if (e < 0) return false;
+    const ec = out[e], ce = String.fromCodePoint(ec);
+    if (
+      !(
+        (BIDI_BLK_RE.test(ce) && !BIDI_NON_RAL_RE.test(ce)) ||
+        BIDI_AN_RE.test(ce) ||
+        (ec >= 48 && ec <= 57) ||
+        (ec >= 0x6f0 && ec <= 0x6f9) ||
+        (ec >= 0x102e1 && ec <= 0x102fb)
+      )
+    ) {
+      return false;
+    }
+    if (hasU14Rtl) {
+      const u = [];
+      for (let k = 0; k < out.length; k += 1) {
+        const cp = out[k];
+        if (cp === 0x200c || cp === 0x200d || cp === 0x2d || (cp >= 0x10f70 && cp <= 0x10f89)) continue;
+        const ch = String.fromCodePoint(cp);
+        if (/[\p{Mn}\p{Me}]/u.test(ch) && !BIDI_U14_L_RE.test(ch)) continue;
+        if (!u.includes(ch)) u.push(ch);
+      }
+      const pfx = hasAn ? "\u0627\u0660" : "\u0627";
+      for (let k = 0; k < u.length; k += 8) {
+        try {
+          new URL("https://" + pfx + u.slice(k, k + 8).join("") + "\u0627.com/");
+        } catch {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  const RE_BARE_JWT_HOST_TAG = /(?:^|\.)eyj[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}/i;
+  const RE_SECRET_HOST_PREFIX_TAG =
+    /^(?:sk-|gh[pousr]_|github_pat_|(?:akia|asia)[a-z0-9]{16}(?=$|-)|xox[abceprs]-|aiza[a-z0-9_-]{16,}|glpat-|npm_|pypi-|hf_|r8_|sq0[a-z]{3}-|pk_(?:live|test)_|rk_(?:live|test)_)|-(?:sk-(?:proj-|ant-|svcacct-|live|test|[a-z0-9]{16,})|(?:akia|asia)[a-z0-9]{16}(?=$|-)|xox[abceprs]-|aiza[a-z0-9_-]{16,}|glpat-)/i;
+  const RE_SECRET_SCHEME_TAG =
+    /(?:^|[+_.-])(?:sk-(?:proj-|ant-|svcacct-|live|test|[a-z0-9]{10,64})|gh[pousr]_[a-z0-9_]{12,64}|github_pat_[a-z0-9_]{12,96}|xox[abceprs]-|glpat-|sq0[a-z]{3}-|aiza[a-z0-9_-]{12,64}|eyj[a-z0-9_-]{8,128}\.eyj)|(?:^|[^a-z0-9])(?:akia[a-z0-9]{16}|asia(?=[a-z0-9]{0,15}[0-9])[a-z0-9]{16})(?![a-z0-9])|(?:akia[a-z0-9]{16}|asia(?=[a-z0-9]{0,15}[0-9])[a-z0-9]{16})(?=https?|wss?|ftp|sftp|ssh|mcp|file|-scheme|$)/i;
+  function splitTagSchemePrefix(raw) {
+    if (RE_SECRET_SCHEME_TAG.test(raw)) return ["", raw, true];
+    const uIdx = raw.lastIndexOf("_");
+    let k = uIdx >= 0 ? uIdx + 1 : 0;
+    while (k < raw.length && /[0-9+.-]/.test(raw[k])) k += 1;
+    if (raw.length - k < 2 || !/[A-Za-z]/.test(raw[k])) return null;
+    return [raw.slice(0, k), raw.slice(k), false];
+  }
+  function isTagQuotedUriStart(str, pos, urlStart, limit = str.length) {
+    if (pos >= limit) return -1;
+    const openQ = str[pos];
+    if (openQ !== "'" && openQ !== '"') return -1;
+    let qStart = pos;
+    while (qStart < limit && (str[qStart] === "'" || str[qStart] === '"')) qStart += 1;
+    if (qStart >= limit || " \t\n\r".includes(str[qStart])) return -1;
+    const c0 = str[qStart];
+    if (",;)]}!?>".includes(c0)) return -1;
+    if (c0 === "<") {
+      if (urlStart > 0 && str[urlStart - 1] === openQ && qStart === pos + 1) return -1;
+    } else if (c0 === ":" || c0 === ".") {
+      if (qStart + 1 >= limit || ' \t\n\r"\'<>.,;)]}!?'.includes(str[qStart + 1])) return -1;
+    }
+    return qStart;
+  }
+  function scanTagQuotedUriEnd(str, afterIdx, urlStart, qCache) {
+    const qStart = isTagQuotedUriStart(str, afterIdx, urlStart);
+    if (qStart < 0) return -1;
+    const openQ = str[afterIdx];
+    if (qStart >= qCache.end) {
+      let q = qStart;
+      while (q < str.length && !" \t\n\r<>".includes(str[q])) q += 1;
+      qCache.end = q;
+      qCache.lastAt = rfindTagChar(str, 64, qStart, qCache.end);
+      qCache.df = { c: -1, p: -1, t: -1, cl: -1 };
+    }
+    let qEnd = qStart;
+    while (qEnd < qCache.end && str[qEnd] !== "'" && str[qEnd] !== '"') qEnd += 1;
+    qEnd = splitBalancedTagUrlEnd(str, qStart, qEnd, Math.min(qCache.lastAt, qEnd - 1), null);
+    if (qEnd <= qStart) return -1;
+    let cq = qEnd;
+    while (cq < qCache.end && (str[cq] === "'" || str[cq] === '"')) cq += 1;
+    if (cq > qEnd && cq < qCache.end && hasTagCommentOrPipeDelimAfter(str, cq, qCache.end, qCache.df, true)) {
+      const extEnd = splitBalancedTagUrlEnd(str, cq, qCache.end, qCache.lastAt, null);
+      if (extEnd > cq) qEnd = extEnd;
+    } else if (cq > qEnd && !(urlStart > 0 && str[urlStart - 1] === openQ)) {
+      qEnd = cq;
+    }
+    return qEnd;
+  }
+  function isTagQuotedCredOrPath(qRest, allowBslash = false) {
+    if (qRest.includes("@") || qRest.includes("/") || (allowBslash && qRest.includes("\\"))) return true;
+    const ci = qRest.indexOf(":");
+    if (ci >= 0 && ci + 1 < qRest.length) {
+      const afterC = qRest.slice(ci + 1).replace(/['"]+$/, "");
+      if (afterC && !/^\d{1,5}$/.test(afterC)) return true;
+    }
+    return false;
+  }
+  function isTagCommentCloseGt(s, gt, floor) {
+    let k = gt;
+    if (k > floor && s[k - 1] === "!") k -= 1;
+    let d = 0;
+    while (k > floor && s[k - 1] === "-") { k -= 1; d += 1; }
+    return d >= 2;
+  }
+  function hasTagCommentOrPipeDelimAfter(s, pos, stop, failBox, allowTilde = false) {
+    if (pos >= stop) return false;
+    let p = pos;
+    if (")]}".includes(s[p])) {
+      if (p < (failBox.clOk || 0)) return true;
+      if (p < (failBox.cl || 0)) return false;
+      while (p < stop && ")]}".includes(s[p])) p += 1;
+      if (p >= stop) {
+        if (p > (failBox.cl || 0)) failBox.cl = p;
+        return false;
+      }
+    }
+    const ch = s[p];
+    if (ch === "-") {
+      if (p < (failBox.cOk || 0)) {
+        if (p > pos && p > (failBox.clOk || 0)) failBox.clOk = p;
+        return true;
+      }
+      if (p >= failBox.c) {
+        let k = p;
+        while (k < stop && s[k] === "-") k += 1;
+        const dEnd = k;
+        if (dEnd - p >= 2) {
+          if (k < stop && s[k] === "!") k += 1;
+          if (k < stop && (s[k] === ">" || s[k] === "~")) {
+            while (k < stop && (s[k] === ">" || s[k] === "~")) k += 1;
+            if (k < stop && !RE_TAG_AFTER_DELIM_SCHEME.test(s.slice(k, Math.min(stop, k + 13)))) {
+              if (dEnd - 1 > (failBox.cOk || 0)) failBox.cOk = dEnd - 1;
+              if (p > pos && p > (failBox.clOk || 0)) failBox.clOk = p;
+              return true;
+            }
+          }
+        }
+        if (k > failBox.c) failBox.c = k;
+      }
+      if (p > pos && p > (failBox.cl || 0)) failBox.cl = p;
+      return false;
+    }
+    if (ch === "|") {
+      if (p < (failBox.pOk || 0)) {
+        if (p > pos && p > (failBox.clOk || 0)) failBox.clOk = p;
+        return true;
+      }
+      if (p >= failBox.p) {
+        let k = p;
+        while (k < stop && s[k] === "|") k += 1;
+        const pEnd = k;
+        if (k < stop && (s[k] === ">" || s[k] === "~")) {
+          while (k < stop && (s[k] === ">" || s[k] === "~")) k += 1;
+          if (k < stop && !RE_TAG_AFTER_DELIM_SCHEME.test(s.slice(k, Math.min(stop, k + 13)))) {
+            if (pEnd > (failBox.pOk || 0)) failBox.pOk = pEnd;
+            if (p > pos && p > (failBox.clOk || 0)) failBox.clOk = p;
+            return true;
+          }
+        }
+        if (k > failBox.p) failBox.p = k;
+      }
+      if (p > pos && p > (failBox.cl || 0)) failBox.cl = p;
+      return false;
+    }
+    if (allowTilde && ch === "~") {
+      if (p < (failBox.tOk || 0)) {
+        if (p > pos && p > (failBox.clOk || 0)) failBox.clOk = p;
+        return true;
+      }
+      if (p >= failBox.t) {
+        let k = p;
+        while (k < stop && s[k] === "~") k += 1;
+        const tEnd = k;
+        if (tEnd - p >= 2 && k < stop && !RE_TAG_AFTER_DELIM_SCHEME.test(s.slice(k, Math.min(stop, k + 13)))) {
+          if (tEnd - 1 > (failBox.tOk || 0)) failBox.tOk = tEnd - 1;
+          if (p > pos && p > (failBox.clOk || 0)) failBox.clOk = p;
+          return true;
+        }
+        if (k > failBox.t) failBox.t = k;
+      }
+      if (p > pos && p > (failBox.cl || 0)) failBox.cl = p;
+      return false;
+    }
+    if (p > pos && p > (failBox.cl || 0)) failBox.cl = p;
+    return false;
+  }
+
+  function classifyRedactedHostname(host, checkBidi = true) {
+    if (!host) return "invalid";
+    if (host.startsWith("[")) return SAFE_IPV6_HOST_RE.test(host) ? "ok" : "invalid";
+    if (!SAFE_DNS_HOST_CHARS_RE.test(host)) return "invalid";
+    const labels = host.split(".");
+    for (let i = 0; i < labels.length; i += 1) {
+      const lbl = labels[i];
+      if (lbl.startsWith("xn--")) {
+        if (lbl.length <= 4 || lbl.endsWith("-")) return "invalid";
+        if (checkBidi && !isValidPunycodeBidi(lbl.slice(4))) return "invalid";
+      }
+    }
+    if (host.length > 253 || RE_BARE_JWT_HOST_TAG.test(host)) return "oversized";
+    for (let i = 0; i < labels.length; i += 1) {
+      const lbl = labels[i];
+      if (
+        lbl.length > 63 ||
+        RE_SECRET_HOST_PREFIX_TAG.test(lbl) ||
+        (lbl.includes("_") && lbl !== "sophon_untrusted_document" && lbl !== "_fence_")
+      ) {
+        return "oversized";
+      }
+    }
+    return "ok";
+  }
+
+  const RE_BEACON_TRIM = /^[\s\x85\ufeff]+|[\s\x85\ufeff]+$/g;
+
   function redactSingleTarget(raw) {
     const s = String(raw || "")
       .replace(/[\x00-\x1f\x7f]/g, "")
-      .trim();
+      .replace(RE_BEACON_TRIM, "");
     if (!s) return "[redacted]";
+    if (s === "[redacted]" || s === "[redacted-target]") return s;
+    const canonRedM = /^([A-Za-z][A-Za-z0-9+.-]{0,24}):\/\/\[redacted\]$/i.exec(s);
+    if (canonRedM) {
+      const sch = canonRedM[1];
+      if (/^unc$/i.test(sch)) return "UNC://[redacted]";
+      const lowSch = sch.toLowerCase();
+      return SAFE_URI_PROTOCOL_RE.test(lowSch + ":") && !RE_SECRET_SCHEME_TAG.test(lowSch) ? lowSch + "://[redacted]" : "[redacted-target]";
+    }
     if (s.startsWith("\\\\") || s.startsWith("//")) return "UNC://[redacted]";
-    const norm = /^(?:(?:https?|wss?|ftp|file):[\\/]+|[A-Za-z][A-Za-z0-9+.-]{1,24}:[\\/]{2,})/i.test(s)
-      ? s.replace(/\\/g, "/").replace(/^([A-Za-z][A-Za-z0-9+.-]{1,24}):\/+/, "$1://")
-      : s;
+    const norm = /^(?:https?|wss?|ftp|sftp|ssh|mcp|file):/i.test(s)
+      ? s.replace(/\\/g, "/").replace(/^([A-Za-z][A-Za-z0-9+.-]{1,24}):\/*/, "$1://")
+      : /^[A-Za-z][A-Za-z0-9+.-]{1,24}:[\\/]{2,}/i.test(s)
+        ? s.replace(/\\/g, "/").replace(/^([A-Za-z][A-Za-z0-9+.-]{1,24}):\/+/, "$1://")
+        : s;
     if (/^file:/i.test(norm)) return "file://[redacted]";
     if (/^data:/i.test(norm)) return "data:[redacted]";
-    try {
-      const u = new URL(norm);
-      if (u.protocol && u.hostname) {
-        return u.protocol + "//" + u.hostname + (u.port ? ":" + u.port : "");
+    let parseNorm = norm;
+    const schSep = norm.indexOf("://");
+    if (schSep > 0) {
+      const authStart = schSep + 3;
+      let authEnd = norm.length;
+      for (let i = authStart; i < norm.length; i += 1) {
+        const ch = norm[i];
+        if (ch === "/" || ch === "?" || ch === "#") {
+          authEnd = i;
+          break;
+        }
       }
-      if (u.protocol) return u.protocol + "[redacted]";
+      const lastAt = norm.lastIndexOf("@", authEnd - 1);
+      const hostStart = lastAt >= authStart ? lastAt + 1 : authStart;
+      let hostPortRaw = norm.slice(hostStart, authEnd);
+      if (!hostPortRaw || /[^\x21-\x7e]|%/.test(hostPortRaw)) return "[redacted-target]";
+      if (hostPortRaw.endsWith(":") && (!hostPortRaw.startsWith("[") || hostPortRaw.endsWith("]:"))) {
+        hostPortRaw = hostPortRaw.slice(0, -1);
+      }
+      if (!hostPortRaw || hostPortRaw.startsWith(":")) return "[redacted-target]";
+      parseNorm = norm.slice(0, authStart) + hostPortRaw + norm.slice(authEnd);
+    }
+    try {
+      const u = new URL(parseNorm);
+      if (u.protocol && u.hostname) {
+        if (!SAFE_URI_PROTOCOL_RE.test(u.protocol) || RE_SECRET_SCHEME_TAG.test(u.protocol.slice(0, -1))) return "[redacted-target]";
+        const hostLower = u.hostname.toLowerCase();
+        const hc = classifyRedactedHostname(hostLower, WHATWG_SPECIAL_PROTO_RE.test(u.protocol));
+        if (hc === "invalid") return "[redacted-target]";
+        if (hc === "oversized") return u.protocol + "//[redacted]";
+        const safeHost = hostLower.replace(/SOPHON_UNTRUSTED_DOCUMENT/gi, "_fence_");
+        return u.protocol + "//" + safeHost + (u.port ? ":" + u.port : "");
+      }
+      if (u.protocol && OPAQUE_SAFE_SCHEME_RE.test(u.protocol)) return u.protocol + "[redacted]";
     } catch {
       // fall through
     }
@@ -1512,16 +1831,23 @@ return {
   function redactBeaconTarget(raw) {
     const s = String(raw || "")
       .replace(/[\x00-\x1f\x7f]/g, "")
-      .trim();
+      .replace(RE_BEACON_TRIM, "");
+    const labelMatch = /^([A-Za-z0-9_.-]{1,64}):\s+(.+)$/.exec(s);
+    if (labelMatch && !BEACON_SCHEME_LABEL_RE.test(labelMatch[1])) {
+      const safeLabel = labelMatch[1].replace(/SOPHON_UNTRUSTED_DOCUMENT/gi, "_FENCE_");
+      return safeLabel + ": " + redactSingleTarget(labelMatch[2]);
+    }
     const arrowIdx = s.indexOf(" -> ");
     if (arrowIdx !== -1) {
-      const part = sliceCodepoints(s.slice(0, arrowIdx).trim(), 120);
-      const target = s.slice(arrowIdx + 4).trim();
-      return part + " -> " + redactSingleTarget(target);
-    }
-    const labelMatch = /^([A-Za-z0-9_.-]{1,64}):\s+(.+)$/.exec(s);
-    if (labelMatch && !/^(?:https?|ftp|file|data|smb|dav|webdav|mailto|tel)$/i.test(labelMatch[1])) {
-      return labelMatch[1] + ": " + redactSingleTarget(labelMatch[2]);
+      const lhs = s.slice(0, arrowIdx).replace(RE_BEACON_TRIM, "");
+      if (lhs && !lhs.includes(":") && !lhs.startsWith("//") && !lhs.startsWith("\\\\")) {
+        const part = sliceCodepoints(lhs, 120)
+          .replace(/</g, "(")
+          .replace(/>/g, ")")
+          .replace(/SOPHON_UNTRUSTED_DOCUMENT/gi, "_FENCE_");
+        const target = s.slice(arrowIdx + 4).replace(RE_BEACON_TRIM, "");
+        return part + " -> " + redactSingleTarget(target);
+      }
     }
     return redactSingleTarget(s);
   }
@@ -1530,79 +1856,2102 @@ return {
     /[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufe00-\ufe0f]|[\udb40][\udc00-\udc7f]/g;
 
   function stripInvisibleForDisplay(raw) {
-    return String(raw !== undefined && raw !== null ? raw : "").replace(INVISIBLE_DISPLAY_RE, "");
+    const s = String(raw !== undefined && raw !== null ? raw : "");
+    const wf = typeof s.toWellFormed === "function" ? s.toWellFormed() : s;
+    return wf.replace(INVISIBLE_DISPLAY_RE, "");
   }
 
+  const DEFANG_SEG_EXACT = {
+    https: "hxxps", hxxps: "hxxps", http: "hxxp", hxxp: "hxxp", ftp: "fxp", fxp: "fxp",
+    file: "fxle", fxle: "fxle", ws: "wxs", wxs: "wxs", wss: "wxss", wxss: "wxss",
+    sftp: "sxtp", sxtp: "sxtp", ssh: "sxh", sxh: "sxh", mcp: "mxp", mxp: "mxp",
+  };
   function defangSchemeName(scheme) {
     const low = String(scheme || "").toLowerCase();
-    if (low === "https") return "hxxps";
-    if (low === "http") return "hxxp";
-    if (low === "ftp") return "fxp";
-    if (low === "file") return "fxle";
-    if (low === "ws") return "wxs";
-    if (low === "wss") return "wxss";
-    const swapped = low.replace(/[aeiou]/g, "x");
-    if (swapped !== low) return swapped;
-    return low.length >= 2 ? low[0] + "x" + low.slice(2) : "x";
+    if (low === "unc") return "UNC";
+    if (Object.prototype.hasOwnProperty.call(DEFANG_SEG_EXACT, low)) return DEFANG_SEG_EXACT[low];
+    if (low === "file-scheme" || low === "redacted-scheme") return low;
+    if ((low.length > 25 && !(low.endsWith("-scheme") && low.length <= 32)) || RE_SECRET_SCHEME_TAG.test(low)) return "redacted-scheme";
+    if (low.endsWith("-scheme")) return low;
+    const parts = low.split(/([+.-])/);
+    const defSeg = (seg) => {
+      if (!seg) return "";
+      if (seg === "unc") return "unc";
+      if (Object.prototype.hasOwnProperty.call(DEFANG_SEG_EXACT, seg)) return DEFANG_SEG_EXACT[seg];
+      let o = seg.replace(/[aeiou]/g, "x");
+      if (o.length >= 2 && o[1] !== "x") o = o[0] + "x" + o.slice(2);
+      else if (parts.length === 1 && o.length === 1) o = "x";
+      return o;
+    };
+    return parts.length > 1 ? parts.map((p, i) => (i % 2 === 1 ? p : defSeg(p))).join("") : defSeg(low);
+  }
+
+  const RE_TAG_URL_PREFIX =
+    /(?<![A-Za-z0-9_+.-])([A-Za-z0-9_+.-]+):([\\/]{2,})|(?<![A-Za-z])(?:(https?|wss?|ftp|sftp|ssh|mcp|file):([\\/])(?![\\/])|(file):(?=[A-Za-z]:[\\/])|(https?|wss?|ftp|sftp|ssh|mcp|file):(?![\\/]))/gi;
+  const RE_TAG_ZERO_SLASH_OK =
+    /^(?:(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?:[:/?#\\,;)\]}([{|]|$)|(?:\d{1,3}\.){3}\d{1,3}(?:[:/?#\\,;)\]}([{|]|$)|localhost(?:[:/?#\\,;)\]}([{|]|$)|(?!(?:javascript|vbscript|data|blob):)[^\s"'<>/?#:]{0,256}:[^\s"'<>/?#]+(?:[/\\]|[?#][^\s"'])|(?!(?:javascript|vbscript|data|blob):)(?:[^\s"'<>/?#:~][^\s"'<>/?#:]{0,255})?:[^\s"'<>/?#]+~|[^\s"'<>/?#:~]{0,256}~[^\s"'<>/?#]*(?:[/\\]|[?#][^\s"'])|(?!(?:javascript|vbscript|data|blob):)[^\s"'<>/?#:]{1,256}:[/\\]|\[[0-9A-Fa-f:.]{2,45}\])/i;
+  function cpLenSliceTag(s, a, b) {
+    let c = 0;
+    for (let i = a; i < b; i += 1) {
+      const u = s.charCodeAt(i);
+      if (u >= 0xd800 && u <= 0xdbff && i + 1 < b && s.charCodeAt(i + 1) >= 0xdc00 && s.charCodeAt(i + 1) <= 0xdfff) i += 1;
+      c += 1;
+    }
+    return c;
+  }
+  function getTagZeroSlashLastCue(str, afterIdx, runEnd, zState) {
+    if (zState.runEnd !== runEnd) {
+      zState.runEnd = runEnd;
+      let lc = -1;
+      let lt = -1;
+      for (let k = runEnd - 1; k >= afterIdx; k -= 1) {
+        const c = str[k];
+        if (lt === -1 && c === "~") lt = k;
+        if (lc === -1 && (c === "/" || c === "\\" || ((c === "?" || c === "#") && k + 1 < runEnd && str[k + 1] !== '"' && str[k + 1] !== "'"))) { lc = k; }
+        if (lc !== -1 && lt !== -1) break;
+      }
+      zState.lastCue = lc;
+      zState.lastTilde = lt;
+      zState.nextStop = -2;
+      zState.nextCol = -2;
+      zState.nextTilde = -2;
+      zState.nextNonHost = -2;
+    }
+    return zState.lastCue;
+  }
+  function hasTagLongZeroSlashCredOrTilde(str, afterIdx, runEnd, zState) {
+    const st = zState || { runEnd: -1, lastCue: -1, lastTilde: -1, nextStop: -2, nextCol: -2, nextTilde: -2, nextNonHost: -2 };
+    const lc = getTagZeroSlashLastCue(str, afterIdx, runEnd, st);
+    const lt = st.lastTilde;
+    if (lc <= afterIdx && lt <= afterIdx) return false;
+    if (st.nextStop !== -1 && st.nextStop < afterIdx) {
+      let sp = runEnd;
+      for (let k = afterIdx; k < runEnd; k += 1) {
+        const c = str[k];
+        if (c === "/" || c === "\\" || c === "?" || c === "#") { sp = k; break; }
+      }
+      st.nextStop = sp;
+    }
+    if (st.nextCol !== -1 && st.nextCol < afterIdx) {
+      const ci = str.indexOf(":", afterIdx);
+      st.nextCol = ci !== -1 && ci < runEnd ? ci : -1;
+    }
+    if (st.nextTilde !== -1 && st.nextTilde < afterIdx) {
+      const ti = str.indexOf("~", afterIdx);
+      st.nextTilde = ti !== -1 && ti < runEnd ? ti : -1;
+    }
+    const stop = st.nextStop;
+    const col = st.nextCol;
+    const tilde = st.nextTilde;
+    if (col !== -1 && col < stop) {
+      if (col > afterIdx && col - afterIdx <= 10 && /^(?:javascript|vbscript|data|blob)$/i.test(str.slice(afterIdx, col))) {
+        return false;
+      }
+      if (lc > col + 1 || (col + 1 < runEnd && (str[col + 1] === "/" || str[col + 1] === "\\"))) return true;
+      if (str[afterIdx] !== "~" && lt > col + 1) return true;
+    }
+    if (tilde !== -1 && tilde < stop && lc > tilde) return true;
+    if (stop > afterIdx && stop < runEnd && (str[stop] === "/" || str[stop] === "\\")) {
+      if (st.nextNonHost !== -1 && st.nextNonHost < afterIdx) {
+        let nh = runEnd;
+        for (let k = afterIdx; k < runEnd; k += 1) {
+          const cc = str.charCodeAt(k);
+          if (!((cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || (cc >= 48 && cc <= 57) || cc === 45 || cc === 46)) { nh = k; break; }
+        }
+        st.nextNonHost = nh;
+      }
+      if (st.nextNonHost >= stop && /\.[A-Za-z]{2,}\.?$/.test(str.slice(Math.max(afterIdx, stop - 64), stop))) return true;
+    }
+    return false;
+  }
+  function hasTagPrecedingSpecialSchemeToken(str, idx) {
+    let k = idx - 1;
+    const lim = Math.max(0, idx - 260);
+    while (k >= lim) {
+      const ch = str[k];
+      if (ch === ":") return /(?<![A-Za-z])(?:https?|wss?|ftp|sftp|ssh|mcp|file)$/i.test(str.slice(Math.max(0, k - 8), k));
+      if ("/\\?#\"'<>)]}|".includes(ch) || /\s/.test(ch)) return false;
+      k -= 1;
+    }
+    return false;
+  }
+  const RE_TAG_RAW_SCHEME_TRUNC =
+    /(?<![A-Za-z])(?:(?:https?|wss?|ftp|sftp|ssh|mcp|file|javascript|vbscript|data|blob):|[A-Za-z][A-Za-z0-9+.-]+:\/\/)/i;
+  const RE_TAG_INNER_SCHEME = /^(?:(?:https?|wss?|ftp|sftp|ssh|mcp|file):|[A-Za-z][A-Za-z0-9+.-]+:[\\/]{2,}[^\s"'<>])/i;
+  const RE_TAG_AFTER_DELIM_SCHEME = /^(?:https?|wss?|ftp|sftp|ssh|mcp|file|mailto):/i;
+  const RE_TAG_INNER_ANGLE_URL =
+    /^(?:<*(?:(?:!--|--)\|*|\|+))?(?:\/\/|\\\\|(?:https?|wss?|ftp|sftp|ssh|mcp|file):[\\/]|(?:jxvxscrxpt|vxscrxpt|dxtx|bxxb):|(?:javascript|vbscript|data|blob)(?:&#0*58;?|&#x0*3a;?|&colon;|:)|\[redacted-(?:target|url)\]|[A-Za-z][A-Za-z0-9+.-]+:[\\/]{2})/i;
+  const RE_TAG_SAFE_HTML_AT = /^(?:<(?:br|hr)\s*\/?>|<\/(?:p|div|span|a|td|th|li|code|pre|h[1-6])>)/i;
+  const RE_TAG_CHAIN_COLON_CONT = /^(\d{1,5}|\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+)\])(?=[<>])/i;
+  function isTagInnerAngleUrl(s, o, lim) {
+    if (RE_TAG_INNER_ANGLE_URL.test(s.slice(o, Math.min(lim, o + 70)))) return true;
+    if (o + 70 >= lim) return false;
+    let p = o;
+    while (p < lim && s[p] === "<") p += 1;
+    if (p + 2 < lim && s[p] === "!" && s[p + 1] === "-" && s[p + 2] === "-") p += 3;
+    else if (p + 1 < lim && s[p] === "-" && s[p + 1] === "-") p += 2;
+    while (p < lim && s[p] === "|") p += 1;
+    if (p >= lim) return false;
+    if (RE_TAG_INNER_ANGLE_URL.test(s.slice(p, Math.min(lim, p + 70)))) return true;
+    if (!((s[p] >= "A" && s[p] <= "Z") || (s[p] >= "a" && s[p] <= "z"))) return false;
+    let q = p + 1;
+    while (q < lim && /[A-Za-z0-9+.-]/.test(s[q])) q += 1;
+    return q > p + 1 && q + 2 < lim && s[q] === ":" && (s[q + 1] === "/" || s[q + 1] === "\\") && (s[q + 2] === "/" || s[q + 2] === "\\");
+  }
+  const RE_TAG_OUTER_URL_BEFORE_ANGLE =
+    /(?:(?<![A-Za-z0-9_+.-])([A-Za-z0-9_+.-]+):[\\/]{2,}|(?<![A-Za-z])(?:(?:https?|wss?|ftp|sftp|ssh|mcp|file):[\\/]*|(?:javascript|vbscript|data|blob)(?:&#0*58;?|&#x0*3a;?|&colon;|:))|(?<![A-Za-z0-9/\\])[\\/]{2,})/gi;
+  const RE_TAG_PROTO_REL = /(?<![A-Za-z0-9/\\])(?:\/+[\\/][\\/]*|\\+\/[\\/]*)/g;
+  const RE_TAG_UNC_PREFIX = /(?<![A-Za-z0-9/\\])\\{2,}/g;
+  const RE_TAG_DANGEROUS =
+    /(?<![A-Za-z])(javascript|vbscript|data|blob)(?:[ \t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]|&#0*58;?|&#x0*3a;?|&colon;)*(?::|&#0*58;?|&#x0*3a;?|&colon;)/gi;
+  const RE_TAG_PLAIN_HOST =
+    /^(?:(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,63}|(?:\d{1,3}\.){3}\d{1,3}|localhost|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]{1,44}\])(?::\d{1,5})?$/i;
+  const RE_TAG_PLACEHOLDER_HOST =
+    /^(?:\[REDACTED:SOPHON-[A-Z0-9-]{2,24}#\d+\]|\[STRIPPED_INJECTION:[A-Z0-9_-]{2,32}#\d+\]|\[(?:redacted|local-path|defanged-uri:[a-z0-9+.-]+)\])$/i;
+  const RE_TAG_ALREADY_DEF_PREFIX =
+    /(?:^|[^A-Za-z0-9])(?:(?:hxxps?|wxss?|fxp|fxle|sxtp|sxh|mxp|UNC|redacted-scheme|[a-z][a-z0-9+.-]{0,24}-scheme):\/\/|(?:javascript|vbscript|data|blob|jxvxscrxpt|vxscrxpt|dxtx|bxxb):)$/i;
+  const RE_TAG_DEF_HOST_DELIM =
+    /^(?:(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,63}|(?:\d{1,3}\.){3}\d{1,3}|localhost)(?::\d{1,5})?[)\]}|]$/i;
+  const RE_TAG_DATA_SCHEME = /^(?:data|javascript|vbscript|blob)(?:&#0*58;?|&#x0*3a;?|&colon;|:)$/i;
+  const RE_TAG_STOP_SCAN = /[ \t\n\r"'<>]/g;
+
+  function isTagAtHostStart(s, idx, stop) {
+    if (idx >= stop) return false;
+    const ch = s[idx];
+    const cp = ch.charCodeAt(0);
+    if ((cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp === 95) return true;
+    if (ch === "%") return idx + 2 < stop && /[0-9A-Fa-f]{2}/.test(s.slice(idx + 1, idx + 3));
+    if (ch === "[") return idx + 1 < stop && /[0-9A-Fa-f:]/.test(s[idx + 1]);
+    if (ch === "/" || ch === "\\" || ((ch === "?" || ch === "#") && idx + 1 < stop) || (ch === ":" && idx + 1 < stop && s[idx + 1] >= "0" && s[idx + 1] <= "9")) return true;
+    return cp >= 0xa0 && !/\s/.test(ch);
+  }
+
+  const RE_TAG_EMAIL_DOMAIN_ONLY = /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
+  const RE_TAG_AT_HOST_PREFIX =
+    /^(?:\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]{1,44}(?:%[A-Za-z0-9._~-]{1,32})?\](?::\d{1,16})?|(?:%[0-9A-Fa-f]{2}|[A-Za-z0-9_\p{L}\p{M}\p{N}])(?:%[0-9A-Fa-f]{2}|[A-Za-z0-9_.\-\p{L}\p{M}\p{N}]){0,252}(?::\d{1,16})?)/u;
+
+  const RE_TAG_TRUNC_EMAIL_OK = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/;
+  const RE_TAG_TRUNC_EMAIL_BAD = /\.\.|[A-Za-z0-9-]{64}|^0x[0-9a-f]+$/i;
+
+  function hasTagAlphaSchemeRunBefore(str, idx) {
+    if (idx <= 0 || !/[A-Za-z0-9+.-]/.test(str[idx - 1])) return false;
+    let k = idx - 1;
+    while (k >= 0 && /[A-Za-z0-9+.-]/.test(str[k])) {
+      const c = str.charCodeAt(k);
+      if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) return true;
+      k -= 1;
+    }
+    return false;
+  }
+
+  function hasTagProtoRelHeadBefore(str, idx) {
+    return idx > 0 && /[+.-]/.test(str[idx - 1]) && hasTagAlphaSchemeRunBefore(str, idx);
+  }
+
+  function hasTagSchemeBeforeColon(str, colonIdx) {
+    let k = colonIdx - 1;
+    let firstAlpha = -1;
+    while (k >= 0 && /[A-Za-z0-9+.-]/.test(str[k])) {
+      const c = str.charCodeAt(k);
+      if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) firstAlpha = k;
+      k -= 1;
+    }
+    return firstAlpha >= 0 && colonIdx - firstAlpha >= 2;
+  }
+
+  function isTagInAlphaSchemePrefix(str, idx) {
+    if (idx <= 0) return false;
+    const prev = str[idx - 1];
+    if (prev < "0" || prev > "9") return false;
+    let k = idx - 1;
+    while (k >= 0 && /[A-Za-z0-9+.-]/.test(str[k])) k -= 1;
+    const head = str[k + 1];
+    return (head >= "A" && head <= "Z") || (head >= "a" && head <= "z");
+  }
+
+  function isTagNonEmailAtHost(s, atIdx, stop) {
+    const start = atIdx + 1;
+    if (start >= stop) return false;
+    const m = RE_TAG_AT_HOST_PREFIX.exec(s.slice(start, Math.min(stop, start + 780)));
+    if (!m) return false;
+    const h = m[0];
+    const atEnd = start + h.length;
+    if (
+      atEnd < stop &&
+      s[atEnd] === "\u2026" &&
+      RE_TAG_TRUNC_EMAIL_OK.test(h) &&
+      /[A-Za-z]/.test(h) &&
+      !RE_TAG_TRUNC_EMAIL_BAD.test(h)
+    ) {
+      return false;
+    }
+    if (h[0] === "[") return true;
+    const checkDom = h.endsWith(".") ? h.slice(0, -1) : h;
+    if (RE_TAG_EMAIL_DOMAIN_ONLY.test(checkDom)) return false;
+    return /[^\x00-\x7f]/.test(h) || h.length >= 2;
+  }
+
+  function continuesTagCredAuthority(s, fromIdx, stop, memo = null) {
+    if (fromIdx >= stop) return false;
+    if (RE_TAG_AFTER_DELIM_SCHEME.test(s.slice(fromIdx, Math.min(stop, fromIdx + 12)))) return false;
+    if (memo && memo.start !== -1 && memo.start <= fromIdx && fromIdx < memo.stop && memo.stop <= stop) {
+      return memo.pos >= fromIdx && (memo.lastColonBeforeAt >= fromIdx || memo.hasTail || memo.lastNonEmailAt >= fromIdx);
+    }
+    let lastAt = -1;
+    let lastColon = -1;
+    let lastColonBeforeAt = -1;
+    let lastNonEmailAt = -1;
+    let bDepth = 0;
+    let k = fromIdx;
+    for (; k < stop; k += 1) {
+      const ck = s[k];
+      if (ck === "/" || ck === "\\" || ck === "?") break;
+      if (ck === "#") {
+        if (bDepth === 0 && lastAt >= fromIdx) break;
+        continue;
+      }
+      if (ck === "]" && k + 1 < stop && s[k + 1] === "(") break;
+      if (lastAt >= fromIdx && ",;()[]{}|".includes(ck) && (RE_TAG_AFTER_DELIM_SCHEME.test(s.slice(k + 1, Math.min(stop, k + 13))) || RE_TAG_INNER_SCHEME.test(s.slice(k + 1, Math.min(stop, k + 70))))) break;
+      if (ck === "[") bDepth += 1;
+      else if (ck === "]") { if (bDepth > 0) bDepth -= 1; }
+      else if (ck === ":") lastColon = k;
+      else if (ck === "@" && isTagAtHostStart(s, k + 1, stop)) {
+        lastAt = k;
+        lastColonBeforeAt = lastColon;
+        if (isTagNonEmailAtHost(s, k, stop)) lastNonEmailAt = k;
+      }
+    }
+    const hasTail = k < stop && (s[k] === "/" || s[k] === "\\" || ((s[k] === "?" || s[k] === "#") && k + 1 < stop));
+    if (memo) {
+      memo.start = fromIdx;
+      memo.stop = k;
+      memo.pos = lastAt;
+      memo.lastColonBeforeAt = lastColonBeforeAt;
+      memo.hasTail = hasTail;
+      memo.lastNonEmailAt = lastNonEmailAt;
+    }
+    return lastAt >= fromIdx && (lastColonBeforeAt >= fromIdx || hasTail || lastNonEmailAt >= fromIdx);
+  }
+
+  function rfindTagChar(s, code, start, end) {
+    for (let k = end - 1; k >= start; k -= 1) {
+      if (s.charCodeAt(k) === code) return k;
+    }
+    return -1;
+  }
+
+  function skipTagCloserChainEnd(s, start, lim, failBox = null, allowTilde = false, allowPunc = false) {
+    if (failBox) {
+      if (failBox.fLim !== lim || failBox.fPunc !== allowPunc) {
+        failBox.f = -1;
+        failBox.fLim = lim;
+        failBox.fPunc = allowPunc;
+      }
+      if (start < failBox.f) return -1;
+    }
+    let pt = start;
+    while (pt < lim) {
+      const prev = pt;
+      while (pt < lim && (")]|}".includes(s[pt]) || (allowTilde && s[pt] === "~") || (allowPunc && ",;.!".includes(s[pt])))) {
+        if (s[pt] === "]" && pt + 1 < lim && s[pt + 1] === "(") {
+          if (failBox && pt > failBox.f) failBox.f = pt;
+          return -1;
+        }
+        pt += 1;
+      }
+      if (pt < lim && s[pt] === "[") {
+        if (s.startsWith("[DEFANGED_DELIMITER]", pt)) { pt += 20; continue; }
+        if (s.startsWith("[img:DEFANGED_DELIMITER]", pt)) { pt += 24; continue; }
+      }
+      if (pt < lim && s[pt] === ">") {
+        while (pt < lim && s[pt] === ">") pt += 1;
+        continue;
+      }
+      if (pt < lim && s[pt] === "<") {
+        let g = pt + 1;
+        while (g < lim && s[g] !== ">" && s[g] !== "<" && s[g] !== '"' && s[g] !== "'" && !"/\\?#".includes(s[g])) {
+          g += 1;
+        }
+        if (g < lim && s[g] === ">") {
+          pt = g + 1;
+          continue;
+        }
+        if (g < lim && s[g] === "<") {
+          let cm = failBox ? failBox.cm : null;
+          if (!failBox || !cm || failBox.cmLim !== lim || pt < failBox.cmBase) {
+            const base = failBox && failBox.base !== undefined && failBox.base <= pt ? failBox.base : pt;
+            cm = new Map();
+            const stk = [];
+            for (let p = base; p < lim; p += 1) {
+              const pc = s[p];
+              if (pc === '"' || pc === "'" || "/\\?#".includes(pc)) {
+                stk.length = 0;
+              } else if (pc === "<") {
+                stk.push(p);
+              } else if (pc === ">" && stk.length > 0) {
+                cm.set(stk.pop(), p + 1);
+              }
+            }
+            if (failBox) {
+              failBox.cm = cm;
+              failBox.cmLim = lim;
+              failBox.cmBase = base;
+            }
+          }
+          const closeAfter = cm.get(pt);
+          if (closeAfter !== undefined) {
+            pt = closeAfter;
+            continue;
+          }
+        }
+        if (failBox && pt > failBox.f) failBox.f = pt;
+        return -1;
+      }
+      if (pt === prev) break;
+    }
+    if (pt < lim && ("/\\".includes(s[pt]) || ("?#".includes(s[pt]) && pt + 1 < lim))) return pt;
+    if (failBox && pt > failBox.f) failBox.f = pt;
+    return -1;
+  }
+
+  function pipeTagGtCloserTailEnd(s, afterGt, lim, failBox = null) {
+    return skipTagCloserChainEnd(s, afterGt, lim, failBox, true);
+  }
+
+  function pipeTagGtPathEndCached(s, pipeIdx, lim, failBox) {
+    if (failBox.pfLim !== lim) {
+      failBox.pf = -1;
+      failBox.pfLim = lim;
+    }
+    if (pipeIdx < failBox.pf) return -1;
+    let k = pipeIdx;
+    while (k < lim && s[k] === "|") k += 1;
+    if (k >= lim || s[k] !== ">") { if (k > failBox.pf) failBox.pf = k; return -1; }
+    while (k < lim && s[k] === ">") k += 1;
+    const r = skipTagCloserChainEnd(s, k, lim, failBox, true);
+    if (r === -1 && failBox.f > failBox.pf) failBox.pf = failBox.f;
+    return r;
+  }
+
+  function neutralizeTagEmbeddedAngles(s) {
+    if (!s.includes("<") && !s.includes(">")) return s;
+    const n = s.length;
+    let out = "";
+    let cur = 0;
+    let i = 0;
+    let nextUrlStart = -2;
+    let nextUrlEnd = -2;
+    let nextLt = -2;
+    let nextGt = -2;
+    const credMemo = { start: -1, stop: -1, pos: -1, lastColonBeforeAt: -1, hasTail: false, lastNonEmailAt: -1 };
+    while (i < n) {
+      while (i < n && (s[i] === " " || s[i] === "\t" || s[i] === "\n" || s[i] === "\r")) i += 1;
+      const rStart = i;
+      while (i < n && s[i] !== " " && s[i] !== "\t" && s[i] !== "\n" && s[i] !== "\r") i += 1;
+      const rEnd = i;
+      if (rEnd - rStart < 4) continue;
+      let leadEnd = rStart;
+      while (leadEnd < rEnd && s[leadEnd] === "<") leadEnd += 1;
+      let urlSearchStart = rStart;
+      let outerUrlStart = -1;
+      let outerUrlEnd = -2;
+      let outerHasLeadLt = false;
+      let outerClosePos = rStart;
+      let outerInAuth = true;
+      let outerClosed = false;
+      let ob = 0, op = 0, oc = 0;
+      let oHostStart = rStart;
+      let oHostDirty = false;
+      let oFirstColon = -1;
+      let oSawAt = false;
+      let oCloserOkEnd = -1;
+      let oDefangOkEnd = -1;
+      let oNcPos = -1;
+      let oPmPos = -1;
+      let oPmOk = false;
+      let oEmptyAuthEnd = -2;
+      let runLastAt = -2;
+      let runNextAt = -2;
+      let runNextOrphanCol = -2;
+      let runLastPathCue = -2;
+      const pipeFailBox = { f: -1, base: rStart };
+      credMemo.start = -1;
+      let pos = Math.max(rStart + 1, leadEnd);
+      if (nextLt !== -1 && nextLt < pos) nextLt = s.indexOf("<", pos);
+      if (nextGt !== -1 && nextGt < pos) nextGt = s.indexOf(">", pos);
+      const seekNextUrl = (from) => {
+        if (nextUrlStart !== -1 && nextUrlStart < from) {
+          RE_TAG_OUTER_URL_BEFORE_ANGLE.lastIndex = from;
+          let um;
+          let ns = -1;
+          while ((um = RE_TAG_OUTER_URL_BEFORE_ANGLE.exec(s)) !== null) {
+            if (um[1]) {
+              const sp = splitTagSchemePrefix(um[1]);
+              if (!sp) { RE_TAG_OUTER_URL_BEFORE_ANGLE.lastIndex = um.index + um[1].length + 1; continue; }
+              ns = um.index + sp[0].length;
+              break;
+            }
+            if (RE_TAG_DATA_SCHEME.test(um[0]) && isTagInAlphaSchemePrefix(s, um.index)) continue;
+            ns = um.index;
+            break;
+          }
+          nextUrlStart = um ? ns : -1;
+          nextUrlEnd = um ? um.index + um[0].length : -1;
+        }
+      };
+      const initOuter = (uStart, uEnd) => {
+        outerUrlStart = uStart;
+        outerUrlEnd = uEnd;
+        outerHasLeadLt = uStart > rStart && s[uStart - 1] === "<";
+        outerClosePos = uEnd;
+        outerInAuth = !RE_TAG_DATA_SCHEME.test(s.slice(uStart, uEnd));
+        outerClosed = false;
+        ob = 0; op = 0; oc = 0;
+        oHostStart = uEnd;
+        oHostDirty = false;
+        oFirstColon = -1;
+        oSawAt = false;
+        oCloserOkEnd = -1;
+        oDefangOkEnd = -1;
+        oNcPos = -1;
+        oPmPos = -1;
+        oPmOk = false;
+        oEmptyAuthEnd = -2;
+        oUpc = -1;
+        oUpcEnd = -1;
+        oCmtOkEnd = -1;
+      };
+      const getOuterEmptyAuthEnd = () => {
+        if (oEmptyAuthEnd === -2) {
+          if (outerUrlEnd > rStart && (s[outerUrlEnd - 1] === "/" || s[outerUrlEnd - 1] === "\\")) {
+            const ek = pipeTagGtCloserTailEnd(s, outerUrlEnd, rEnd, pipeFailBox);
+            oEmptyAuthEnd = ek > outerUrlEnd ? ek : -1;
+          } else {
+            oEmptyAuthEnd = -1;
+          }
+        }
+        return oEmptyAuthEnd;
+      };
+      const isOuterHostDone = (idx) => {
+        if (oHostDirty || idx <= oHostStart || idx - oHostStart > 260) return false;
+        const pre = s.slice(oHostStart, idx);
+        if (
+          oHostStart === outerUrlEnd &&
+          pre === "[redacted]" &&
+          RE_TAG_ALREADY_DEF_PREFIX.test(s.slice(Math.max(rStart, outerUrlEnd - 16), outerUrlEnd))
+        ) {
+          return true;
+        }
+        return RE_TAG_PLAIN_HOST.test(pre) || RE_TAG_PLACEHOLDER_HOST.test(pre);
+      };
+      const canContAuthDelim = (posIdx) => {
+        if (!outerInAuth) return false;
+        if (posIdx < getOuterEmptyAuthEnd()) return true;
+        if (runLastAt === -2) runLastAt = rfindTagChar(s, 64, rStart, rEnd);
+        if (runLastAt <= posIdx) return false;
+        return !(isOuterHostDone(posIdx) && !continuesTagCredAuthority(s, posIdx + 1, rEnd, credMemo));
+      };
+      const canOuterOrphanCloser = (posIdx) => {
+        if (posIdx < oCloserOkEnd) return true;
+        if (!outerInAuth || oFirstColon === -1 || isOuterHostDone(posIdx)) return false;
+        if (
+          !oHostDirty &&
+          oFirstColon > oHostStart &&
+          oFirstColon - oHostStart <= 63 &&
+          posIdx - oFirstColon <= 6 &&
+          /^[0-9]{1,5}$/.test(s.slice(oFirstColon + 1, posIdx)) &&
+          /^[A-Za-z0-9-]+$/.test(s.slice(oHostStart, oFirstColon))
+        ) {
+          return false;
+        }
+        const ek = skipTagCloserChainEnd(s, posIdx, rEnd, pipeFailBox, true, true);
+        if (ek !== -1) { oCloserOkEnd = ek; return true; }
+        return false;
+      };
+      const outerHasMisTail = (posIdx) => {
+        if (!(ob || op || oc) || posIdx + 1 >= rEnd) return false;
+        if (oNcPos <= posIdx) { oNcPos = posIdx + 1; while (oNcPos < rEnd && ")]}".includes(s[oNcPos])) oNcPos += 1; }
+        if (oNcPos >= rEnd) return false;
+        const nc = s[oNcPos];
+        if (nc === "?") return oNcPos + 1 < rEnd && !'"\''.includes(s[oNcPos + 1]);
+        if (nc === "|") return pipeTagGtPathEndCached(s, oNcPos, rEnd, pipeFailBox) !== -1;
+        if (nc === "<" || nc === ">") return skipTagCloserChainEnd(s, oNcPos, rEnd, pipeFailBox, true) !== -1;
+        if (",;.!".includes(nc)) {
+          if (oPmPos !== oNcPos) {
+            oPmPos = oNcPos;
+            let pk = oNcPos;
+            while (pk < rEnd && ",;.!".includes(s[pk])) pk += 1;
+            oPmOk =
+              pk < rEnd &&
+              ("/\\".includes(s[pk]) ||
+                ("?#".includes(s[pk]) && pk + 1 < rEnd && !'"\''.includes(s[pk + 1])) ||
+                (s[pk] === "|" && pipeTagGtPathEndCached(s, pk, rEnd, pipeFailBox) !== -1) ||
+                ((s[pk] === "<" ||
+                  s[pk] === ">" ||
+                  (s[pk] === "[" && (s.startsWith("[DEFANGED_DELIMITER]", pk) || s.startsWith("[img:DEFANGED_DELIMITER]", pk)))) &&
+                  skipTagCloserChainEnd(s, pk, rEnd, pipeFailBox, true) !== -1));
+          }
+          return oPmOk;
+        }
+        return !'"\''.includes(nc) && !RE_TAG_AFTER_DELIM_SCHEME.test(s.slice(oNcPos, Math.min(rEnd, oNcPos + 13)));
+      };
+      const oDelimFail = { c: -1, p: -1, t: -1, cl: -1 };
+      let oUpc = -1;
+      let oUpcEnd = -1;
+      let oCmtOkEnd = -1;
+      const isOuterOrphanComment = (posIdx) => {
+        if (posIdx < oUpcEnd || posIdx < oCmtOkEnd) return true;
+        if (posIdx + 1 < (oDelimFail.cl || 0)) return false;
+        let pk = posIdx + 1;
+        while (pk < rEnd && ")]}".includes(s[pk])) pk += 1;
+        const nextPipe = pk < rEnd && s[pk] === "|";
+        if (!oSawAt && !(nextPipe && !outerInAuth)) {
+          if (!outerInAuth || oFirstColon === -1 || isOuterHostDone(posIdx)) return false;
+          if (
+            !oHostDirty &&
+            oFirstColon > oHostStart &&
+            oFirstColon - oHostStart <= 63 &&
+            posIdx - oFirstColon <= 6 &&
+            /^[0-9]{1,5}$/.test(s.slice(oFirstColon + 1, posIdx)) &&
+            /^[A-Za-z0-9-]+$/.test(s.slice(oHostStart, oFirstColon))
+          ) {
+            return false;
+          }
+        }
+        if (!hasTagCommentOrPipeDelimAfter(s, pk, rEnd, oDelimFail, false)) {
+          if (pk > posIdx + 1 && pk > oDelimFail.cl) oDelimFail.cl = pk;
+          return false;
+        }
+        if (nextPipe) {
+          oUpc = posIdx;
+          oUpcEnd = pk;
+        } else if (pk > oCmtOkEnd) {
+          oCmtOkEnd = pk;
+        }
+        return true;
+      };
+      let oPipeEnd = -1;
+      const isOuterOrphanPipeGt = (posIdx) => {
+        if (outerInAuth && !oSawAt) {
+          if (oFirstColon === -1 || isOuterHostDone(posIdx)) return false;
+          if (
+            !oHostDirty &&
+            oFirstColon > oHostStart &&
+            oFirstColon - oHostStart <= 63 &&
+            posIdx - oFirstColon <= 6 &&
+            /^[0-9]{1,5}$/.test(s.slice(oFirstColon + 1, posIdx)) &&
+            /^[A-Za-z0-9-]+$/.test(s.slice(oHostStart, oFirstColon))
+          ) {
+            return false;
+          }
+        }
+        if (posIdx >= oPipeEnd) {
+          let pk = posIdx;
+          while (pk < rEnd && s[pk] === "|") pk += 1;
+          oPipeEnd = pk;
+        }
+        return (
+          oPipeEnd < rEnd &&
+          s[oPipeEnd] === ">" &&
+          oPipeEnd + 1 < rEnd &&
+          !RE_TAG_AFTER_DELIM_SCHEME.test(s.slice(oPipeEnd + 1, Math.min(rEnd, oPipeEnd + 14)))
+        );
+      };
+      const advanceOuterClose = (limit) => {
+        while (outerClosePos < limit && !outerClosed) {
+          const ch = s[outerClosePos];
+          if (ch === '"' || ch === "'") {
+            if (outerClosePos === outerUrlEnd) {
+              const qk = isTagQuotedUriStart(s, outerClosePos, outerUrlStart, rEnd);
+              if (qk > outerClosePos) {
+                outerClosePos = qk;
+                oHostDirty = true;
+                continue;
+              }
+            } else if (hasTagCommentOrPipeDelimAfter(s, outerClosePos + 1, rEnd, oDelimFail, false)) {
+              oHostDirty = true;
+              outerClosePos += 1;
+              continue;
+            }
+            outerClosed = true;
+            break;
+          }
+          if (outerInAuth) {
+            if (ch === "@") {
+              oHostStart = outerClosePos + 1;
+              oHostDirty = false;
+              oFirstColon = -1;
+              oSawAt = true;
+            } else if (ch === ":") {
+              if (oFirstColon === -1) oFirstColon = outerClosePos;
+            } else if (ch === "/" || ch === "\\" || ch === "?") {
+              if (
+                oFirstColon !== -1 &&
+                !isOuterHostDone(outerClosePos) &&
+                !(!oHostDirty && oFirstColon > oHostStart && oFirstColon - oHostStart <= 63 && outerClosePos - oFirstColon <= 6 && /^[0-9]{1,5}$/.test(s.slice(oFirstColon + 1, outerClosePos)) && /^[A-Za-z0-9-]+$/.test(s.slice(oHostStart, oFirstColon)))
+              ) {
+                oSawAt = true;
+              }
+              outerInAuth = false;
+            } else if (ch === "#" && ob === 0) {
+              if (!canContAuthDelim(outerClosePos)) {
+                if (
+                  oFirstColon !== -1 &&
+                  !isOuterHostDone(outerClosePos) &&
+                  !(!oHostDirty && oFirstColon > oHostStart && oFirstColon - oHostStart <= 63 && outerClosePos - oFirstColon <= 6 && /^[0-9]{1,5}$/.test(s.slice(oFirstColon + 1, outerClosePos)) && /^[A-Za-z0-9-]+$/.test(s.slice(oHostStart, oFirstColon)))
+                ) {
+                  oSawAt = true;
+                }
+                outerInAuth = false;
+              } else oHostDirty = true;
+            }
+          }
+          if (ch === "[") {
+            const dLen = s.startsWith("[DEFANGED_DELIMITER]", outerClosePos)
+              ? 20
+              : s.startsWith("[img:DEFANGED_DELIMITER]", outerClosePos)
+                ? 24
+                : 0;
+            if (dLen > 0) {
+              const tokEnd = outerClosePos + dLen;
+              if (tokEnd >= oDefangOkEnd) {
+                const ek = skipTagCloserChainEnd(s, tokEnd, rEnd, pipeFailBox, true);
+                if (ek > oDefangOkEnd) oDefangOkEnd = ek;
+              }
+              outerClosePos = tokEnd;
+              oHostDirty = true;
+              continue;
+            }
+            ob += 1;
+          } else if (ch === "]") {
+            if (ob > 0) ob -= 1;
+            else if (
+              (outerClosePos + 1 < rEnd && s[outerClosePos + 1] === "(") ||
+              !(outerClosePos < oDefangOkEnd || canContAuthDelim(outerClosePos) || outerHasMisTail(outerClosePos) || canOuterOrphanCloser(outerClosePos) || isOuterOrphanComment(outerClosePos))
+            ) {
+              outerClosed = true;
+              break;
+            } else oHostDirty = true;
+          } else if (ch === "(") op += 1;
+          else if (ch === ")") {
+            if (op > 0) op -= 1;
+            else if (!(outerClosePos < oDefangOkEnd || canContAuthDelim(outerClosePos) || outerHasMisTail(outerClosePos) || canOuterOrphanCloser(outerClosePos) || isOuterOrphanComment(outerClosePos))) {
+              outerClosed = true;
+              break;
+            } else oHostDirty = true;
+          } else if (ch === "{") oc += 1;
+          else if (ch === "}") {
+            if (oc > 0) oc -= 1;
+            else if (!(outerClosePos < oDefangOkEnd || canContAuthDelim(outerClosePos) || outerHasMisTail(outerClosePos) || canOuterOrphanCloser(outerClosePos) || isOuterOrphanComment(outerClosePos))) {
+              outerClosed = true;
+              break;
+            } else oHostDirty = true;
+          } else if (ch === "|" && !ob && !op && !oc) {
+            if (
+              outerClosePos >= oDefangOkEnd &&
+              !canContAuthDelim(outerClosePos) &&
+              pipeTagGtPathEndCached(s, outerClosePos, rEnd, pipeFailBox) === -1 &&
+              !isOuterOrphanPipeGt(outerClosePos)
+            ) {
+              outerClosed = true;
+              break;
+            }
+            oHostDirty = true;
+          }
+          outerClosePos += 1;
+        }
+      };
+      const ensureOuterUrl = (targetIdx) => {
+        if (outerUrlEnd === -2) {
+          seekNextUrl(urlSearchStart);
+          if (nextUrlStart !== -1 && nextUrlEnd <= rEnd) initOuter(nextUrlStart, nextUrlEnd);
+          else outerUrlEnd = -1;
+        }
+        while (outerUrlEnd !== -1 && outerUrlEnd <= targetIdx) {
+          seekNextUrl(outerClosePos);
+          const cap = nextUrlStart !== -1 && nextUrlStart < targetIdx ? nextUrlStart : targetIdx;
+          advanceOuterClose(cap);
+          if (outerClosed) {
+            seekNextUrl(outerClosePos + 1);
+            if (nextUrlStart !== -1 && nextUrlEnd <= targetIdx) {
+              initOuter(nextUrlStart, nextUrlEnd);
+              continue;
+            }
+            break;
+          }
+          if (nextUrlStart !== -1 && nextUrlStart < targetIdx) {
+            if (outerInAuth && nextUrlEnd <= targetIdx) {
+              initOuter(nextUrlStart, nextUrlEnd);
+              continue;
+            }
+            seekNextUrl(nextUrlEnd);
+            advanceOuterClose(targetIdx);
+            if (outerClosed) continue;
+          }
+          break;
+        }
+      };
+      const RE_TAG_CHAIN_TOK = /^(?:\(\/?_INST_\)|\(\(\/?_SYS_\)\)|\[DEFANGED_DELIMITER\]|\[defanged-uri:[a-z0-9+.-]+\]|[\[(<]\s*(?:\/\s*)?INST\s*[\])>]|<{2,}\s*(?:\/\s*)?SYS\s*>{2,})/i;
+      const RE_TAG_DIR_EXEMPT = /^(?:\d{1,5}(?:[)\]}|<>"']|$)|\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+)\](?:[)\]}|<>"']|$))/i;
+      const RE_TAG_IN_EXEMPT = /^\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+)\](?:[)\]}|<>"']|$)/i;
+      const hasDirectCol = (pIdx) =>
+        pIdx < rEnd &&
+        s[pIdx] === ":" &&
+        pIdx + 1 < rEnd &&
+        !"/\\?#)]}|".includes(s[pIdx + 1]) &&
+        !RE_TAG_DIR_EXEMPT.test(s.slice(pIdx + 1, Math.min(rEnd, pIdx + 48)));
+      let oaS = -1, oaE = -1, oaHit = -1, oaHnt = -1, oaAll = -1, oaUncl = false, oaUs = -1, oaNg = -2, oaNl = -2, oaNgF = -1, oaNlF = -1;
+      const hasOrphanColAfter = (pIdx, allowNoTail = false) => {
+        if (pIdx >= rEnd || !"<>([:".includes(s[pIdx])) return false;
+        if (oaS !== -1 && oaS <= pIdx && pIdx < oaE) {
+          const effH = allowNoTail ? Math.max(oaHit, oaHnt) : oaHit;
+          if (!oaUncl || pIdx < oaUs) return effH >= pIdx;
+          if (oaAll < pIdx) return false;
+          if (effH >= pIdx) return true;
+        }
+        let k = pIdx;
+        let hit = -1;
+        let hitNoTail = -1;
+        let hitAll = -1;
+        let endedUncl = false;
+        let unclStart = -1;
+        while (k < rEnd) {
+          const ch = s[k];
+          if (ch === ">") {
+            while (k < rEnd && s[k] === ">") k += 1;
+            continue;
+          }
+          if (ch === ":") {
+            if (hasDirectCol(k)) {
+              hit = k;
+              if (k > hitAll) hitAll = k;
+              break;
+            }
+            const cm = RE_TAG_CHAIN_COLON_CONT.exec(s.slice(k + 1, Math.min(rEnd, k + 48)));
+            if (cm) {
+              k += 1 + cm[1].length;
+              continue;
+            }
+            break;
+          }
+          if (ch === "(" || ch === "[" || ch === "<") {
+            const dm = RE_TAG_CHAIN_TOK.exec(s.slice(k, Math.min(rEnd, k + 32)));
+            if (dm) {
+              k += dm[0].length;
+              continue;
+            }
+          }
+          if (ch !== "<") break;
+          let o = k;
+          while (o < rEnd && s[o] === "<") o += 1;
+          if (o < rEnd && isTagInnerAngleUrl(s, o, rEnd)) {
+            if (oaNg === -2 || o < oaNgF || (oaNg !== -1 && o > oaNg)) { oaNgF = o; oaNg = s.indexOf(">", o); }
+            if (oaNl === -2 || o < oaNlF || (oaNl !== -1 && o > oaNl)) { oaNlF = o; oaNl = s.indexOf("<", o); }
+            const gt = oaNg;
+            const lt = oaNl;
+            if (gt !== -1 && gt < rEnd && (lt === -1 || lt >= rEnd || gt < lt)) {
+              let ge = gt;
+              while (ge < rEnd && s[ge] === ">") ge += 1;
+              k = ge;
+              continue;
+            }
+            if (gt === -1 || gt >= rEnd) break;
+          }
+          let d = 1;
+          let m = k + 1;
+          let seenDelim = false;
+          let sawNestedClose = false;
+          let hitBeforeDelim = -1;
+          let hitAny = -1;
+          while (m < rEnd && d > 0) {
+            const mc = s[m];
+            if (mc === "<") {
+              d += 1;
+              m += 1;
+              continue;
+            }
+            if (mc === ">") {
+              if (d >= 2) sawNestedClose = true;
+              d -= 1;
+              m += 1;
+              continue;
+            }
+            if (mc === ":") {
+              if (
+                m + 1 < rEnd &&
+                !"/\\?#)]}|>".includes(s[m + 1]) &&
+                (s[m + 1] === "<" || !RE_TAG_IN_EXEMPT.test(s.slice(m + 1, Math.min(rEnd, m + 48))))
+              ) {
+                hitAny = m;
+                if (!seenDelim || d >= 2 || sawNestedClose) hitBeforeDelim = m;
+              }
+            } else if (d === 1 && "/\\?#)]}|".includes(mc)) {
+              seenDelim = true;
+            }
+            m += 1;
+          }
+          if (hitAny > hitAll) hitAll = hitAny;
+          if (d === 0) {
+            if (hitAny > hit) hit = hitAny;
+            k = m;
+            continue;
+          }
+          if (hitBeforeDelim > hit) hit = hitBeforeDelim;
+          endedUncl = true;
+          unclStart = k;
+          k = m;
+          break;
+        }
+        if (!endedUncl && k < rEnd) {
+          let tailAuthCol = false;
+          let tailAuthColNoTail = false;
+          if (k > pIdx && !isTagInnerAngleUrl(s, k, rEnd) && !RE_TAG_AFTER_DELIM_SCHEME.test(s.slice(k, Math.min(rEnd, k + 13)))) {
+            let t = k;
+            let hasC = false;
+            while (
+              t < rEnd &&
+              !"/\\?#)]}|<>@\"'".includes(s[t]) &&
+              !(s[t] === "[" && (s.startsWith("[DEFANGED_DELIMITER]", t) || s.startsWith("[img:DEFANGED_DELIMITER]", t)))
+            ) {
+              if (s[t] === ":") hasC = true;
+              t += 1;
+            }
+            if (hasC) {
+              const hasPathTail =
+                t < rEnd &&
+                ("/\\".includes(s[t]) ||
+                  ("?#".includes(s[t]) && t + 1 < rEnd) ||
+                  (s[t] === "|" && pipeTagGtPathEndCached(s, t, rEnd, pipeFailBox) !== -1) ||
+                  ((s[t] === ">" || s[t] === "<" || s[t] === "[") && skipTagCloserChainEnd(s, t, rEnd, pipeFailBox, true) !== -1));
+              let se = t;
+              for (let c = t - 1; c >= k; c -= 1) {
+                if (s[c] === ":") {
+                  const sg = s.slice(c + 1, se);
+                  if (sg && !/^\d{1,5}$/.test(sg) && !RE_TAG_IN_EXEMPT.test(s.slice(c + 1, Math.min(rEnd, c + 48)))) {
+                    if (hasPathTail) tailAuthCol = true;
+                    else tailAuthColNoTail = true;
+                    break;
+                  }
+                  se = c;
+                }
+              }
+            }
+          }
+          if (tailAuthColNoTail) hitNoTail = k;
+          if (
+            hasDirectCol(k) ||
+            tailAuthCol ||
+            (k > pIdx &&
+              (s[k] === "/" ||
+                s[k] === "\\" ||
+                ((s[k] === "?" || s[k] === "#") && k + 1 < rEnd) ||
+                (s[k] === "|" && pipeTagGtPathEndCached(s, k, rEnd, pipeFailBox) !== -1)))
+          ) {
+            hit = k;
+            if (k > hitAll) hitAll = k;
+          }
+        }
+        if (k > oaE || oaS === -1 || (oaUncl && (!endedUncl || unclStart > oaUs))) {
+          oaS = pIdx;
+          oaE = k;
+          oaHit = hit;
+          oaHnt = hitNoTail;
+          oaAll = hitAll;
+          oaUncl = endedUncl;
+          oaUs = unclStart;
+        }
+        const effHit = allowNoTail ? Math.max(hit, hitNoTail) : hit;
+        return effHit >= pIdx;
+      };
+      let runCloseMap = null;
+      let runGtEndMap = null;
+      const getRunCloseGt = (ltPos) => {
+        if (runCloseMap === null) {
+          runCloseMap = new Map();
+          runGtEndMap = new Map();
+          const stk = [];
+          for (let p = rStart; p < rEnd; ) {
+            const pc = s.charCodeAt(p);
+            if (pc === 60) { stk.push(p); p += 1; }
+            else if (pc === 62) {
+              let ge = p;
+              while (ge < rEnd && s.charCodeAt(ge) === 62) ge += 1;
+              for (let q = p; q < ge && stk.length > 0; q += 1) {
+                runCloseMap.set(stk.pop(), q);
+                runGtEndMap.set(q, ge);
+              }
+              p = ge;
+            } else p += 1;
+          }
+        }
+        return runCloseMap.has(ltPos) ? runCloseMap.get(ltPos) : -1;
+      };
+      const hasSplitPathAfter = (pIdx) =>
+        pIdx < rEnd &&
+        (s[pIdx] === "/" ||
+          s[pIdx] === "\\" ||
+          ((s[pIdx] === "?" || s[pIdx] === "#") && pIdx + 1 < rEnd) ||
+          (s[pIdx] === "|" && pipeTagGtPathEndCached(s, pIdx, rEnd, pipeFailBox) !== -1));
+      let ocS = -1, ocE = -1, ocLastBad = -1;
+      const hasOrphanColInAuth = (fromP) => {
+        if (fromP >= rEnd) return false;
+        if (ocS !== -1 && ocS <= fromP && fromP < ocE) return ocLastBad >= fromP;
+        let k = fromP;
+        while (k < rEnd && !"/\\?#)]}|<>@\"'".includes(s[k])) k += 1;
+        let segEnd = k;
+        let lastBad = -1;
+        for (let c = k - 1; c >= fromP; c -= 1) {
+          if (s[c] === ":") {
+            const seg = s.slice(c + 1, segEnd);
+            const isPh = RE_TAG_IN_EXEMPT.test(s.slice(c + 1, Math.min(rEnd, c + 48)));
+            const isPort = /^\d{1,5}$/.test(seg) && !(segEnd === k && k < rEnd && "/\\?#".includes(s[k]));
+            if (seg && !isPh && !isPort) {
+              lastBad = c;
+              break;
+            }
+            segEnd = c;
+          }
+        }
+        ocS = fromP; ocE = k; ocLastBad = lastBad;
+        return lastBad >= fromP;
+      };
+      while ((nextLt !== -1 && nextLt < rEnd) || (nextGt !== -1 && nextGt < rEnd)) {
+        const hasLt = nextLt !== -1 && nextLt < rEnd;
+        const hasGt = nextGt !== -1 && nextGt < rEnd;
+        if (hasGt && (!hasLt || nextGt < nextLt)) {
+          const gt = nextGt;
+          let gEnd = gt;
+          while (gEnd < rEnd && s[gEnd] === ">") gEnd += 1;
+          ensureOuterUrl(gt);
+          const hasOuterUrl = outerUrlEnd !== -1 && outerUrlEnd <= gt && !outerClosed;
+          let neutralizedGt = false;
+          if (hasOuterUrl) {
+            const isPipeGt = gt > rStart && s[gt - 1] === "|";
+            const rawPTailGt = gEnd < rEnd && (isPipeGt || !outerHasLeadLt || ob || op || oc) ? pipeTagGtCloserTailEnd(s, gEnd, rEnd, pipeFailBox) : -1;
+            const pTailGt = rawPTailGt !== -1 && (rawPTailGt > gEnd || isPipeGt) ? rawPTailGt : -1;
+            if (pTailGt !== -1) {
+              let pStart = gt;
+              if (isPipeGt) {
+                const pFloor = Math.max(cur, outerUrlEnd);
+                while (pStart > pFloor && s[pStart - 1] === "|") pStart -= 1;
+                if (oUpc >= pFloor && oUpcEnd === pStart) pStart = oUpc;
+              }
+              out += s.slice(cur, pStart) + "~".repeat(cpLenSliceTag(s, pStart, pTailGt));
+              cur = pTailGt;
+              outerClosePos = pTailGt;
+              outerInAuth = false;
+              gEnd = pTailGt;
+              neutralizedGt = true;
+            } else if (outerInAuth) {
+              if (!isTagInnerAngleUrl(s, gEnd, rEnd) || hasOrphanColAfter(gEnd)) {
+                const orphanAfterGt = hasOrphanColAfter(gEnd) || hasSplitPathAfter(gEnd);
+                const noContGt = gEnd === rEnd || (!continuesTagCredAuthority(s, gEnd, rEnd, credMemo) && !orphanAfterGt);
+                const alreadyDefExempt =
+                  noContGt &&
+                  RE_TAG_ALREADY_DEF_PREFIX.test(s.slice(Math.max(rStart, outerUrlEnd - 16), outerUrlEnd)) &&
+                  (s.slice(outerUrlEnd, gt) === "[redacted]" ||
+                    (gt > outerUrlEnd &&
+                      !s.slice(outerUrlEnd, gt).includes("@") &&
+                      RE_TAG_DEF_HOST_DELIM.test(s.slice(outerUrlEnd, gt))));
+                if (!alreadyDefExempt) {
+                  if (runLastAt === -2) runLastAt = rfindTagChar(s, 64, rStart, rEnd);
+                  const tailLen = gt - outerUrlEnd;
+                  const tailStr = tailLen > 0 && tailLen <= 260 ? s.slice(outerUrlEnd, gt) : "";
+                  const isPlainBefore = Boolean(tailStr) && (RE_TAG_PLAIN_HOST.test(tailStr) || RE_TAG_PLACEHOLDER_HOST.test(tailStr));
+                  const isCommentCloseGt = isTagCommentCloseGt(s, gt, outerUrlEnd);
+                  const orphanGt =
+                    (!outerHasLeadLt || isCommentCloseGt || isPipeGt) &&
+                    gEnd < rEnd &&
+                    (orphanAfterGt || (!isPlainBefore && (oSawAt || oFirstColon !== -1 || tailStr.includes(":") || hasOrphanColInAuth(gEnd))));
+                  if (orphanGt || (runLastAt > gt && !(isPlainBefore && noContGt))) {
+                    let pStart = gt;
+                    if (isPipeGt) {
+                      const pFloor = Math.max(cur, outerUrlEnd);
+                      while (pStart > pFloor && s[pStart - 1] === "|") pStart -= 1;
+                      if (oUpc >= pFloor && oUpcEnd === pStart) pStart = oUpc;
+                    }
+                    out += s.slice(cur, pStart) + "~".repeat(gEnd - pStart);
+                    cur = gEnd;
+                    outerClosePos = gEnd;
+                    neutralizedGt = true;
+                  }
+                }
+              }
+            } else if ((!outerHasLeadLt || isTagCommentCloseGt(s, gt, outerUrlEnd) || isPipeGt) && gEnd < rEnd) {
+              let pStart = gt;
+              if (isPipeGt) {
+                const pFloor = Math.max(cur, outerUrlEnd);
+                while (pStart > pFloor && s[pStart - 1] === "|") pStart -= 1;
+                if (oUpc >= pFloor && oUpcEnd === pStart) pStart = oUpc;
+              }
+              out += s.slice(cur, pStart) + "~".repeat(gEnd - pStart);
+              cur = gEnd;
+              outerClosePos = gEnd;
+              neutralizedGt = true;
+            }
+          }
+          if (!neutralizedGt && outerUrlEnd !== -1 && outerUrlEnd <= gEnd) {
+            urlSearchStart = gEnd;
+            outerUrlEnd = -2;
+          }
+          pos = gEnd;
+          if (nextLt !== -1 && nextLt < pos) nextLt = s.indexOf("<", pos);
+          if (nextGt !== -1 && nextGt < pos) nextGt = s.indexOf(">", pos);
+          continue;
+        }
+        const j = nextLt;
+        let openEnd = j;
+        while (openEnd < rEnd && s[openEnd] === "<") openEnd += 1;
+        ensureOuterUrl(j);
+        const hasOuterUrl = outerUrlEnd !== -1 && outerUrlEnd <= j && !outerClosed;
+        const inOuterPath = hasOuterUrl && !outerInAuth;
+        nextLt = s.indexOf("<", openEnd);
+        if (nextGt !== -1 && nextGt < openEnd) nextGt = s.indexOf(">", openEnd);
+        let nestedClosedGt = -1;
+        if (nextGt !== -1 && nextGt < rEnd && (openEnd > j + 1 || (nextLt !== -1 && nextLt < nextGt))) {
+          nestedClosedGt = getRunCloseGt(j);
+        }
+        if (nestedClosedGt === -1 && (nextGt === -1 || nextGt >= rEnd || (nextLt !== -1 && nextLt < nextGt))) {
+          let neutralizedLt = false;
+          if (
+            hasOuterUrl &&
+            openEnd < rEnd &&
+            (inOuterPath || !isTagInnerAngleUrl(s, openEnd, rEnd))
+          ) {
+            if (runLastAt === -2) runLastAt = rfindTagChar(s, 64, rStart, rEnd);
+            if (runLastPathCue === -2) {
+              runLastPathCue = -1;
+              for (let k = rEnd - 1; k >= rStart; k -= 1) {
+                const c = s[k];
+                if (c === "/" || c === "\\" || ((c === "?" || c === "#") && k + 1 < rEnd)) { runLastPathCue = k; break; }
+              }
+            }
+            const tailLen = j - outerUrlEnd;
+            const tailStr = tailLen > 0 && tailLen <= 260 ? s.slice(outerUrlEnd, j) : "";
+            const isPlainBefore =
+              Boolean(tailStr) &&
+              (RE_TAG_PLAIN_HOST.test(tailStr) ||
+                RE_TAG_PLACEHOLDER_HOST.test(tailStr) ||
+                (tailStr === "[redacted]" && RE_TAG_ALREADY_DEF_PREFIX.test(s.slice(Math.max(rStart, outerUrlEnd - 16), outerUrlEnd))));
+            if (
+              inOuterPath ||
+              runLastAt >= openEnd ||
+              runLastPathCue >= openEnd ||
+              hasOrphanColAfter(j) ||
+              (!isPlainBefore && ((nextGt !== -1 && nextGt < rEnd) || oFirstColon !== -1 || tailStr.includes(":") || hasOrphanColInAuth(openEnd)))
+            ) {
+              if (nextLt !== -1 && nextLt < rEnd) {
+                let repU = "";
+                for (let k = j; k < nextLt; k += 1) {
+                  const c = s[k];
+                  if (outerInAuth && (c === "/" || c === "\\" || c === "?" || (c === "#" && runLastAt <= k))) {
+                    outerInAuth = false;
+                  }
+                  repU += '<>/\\?#()[]{}|"\''.includes(c) ? "~" : c;
+                }
+                out += s.slice(cur, j) + repU;
+                cur = nextLt;
+                outerClosePos = nextLt;
+                pos = nextLt;
+                neutralizedLt = true;
+              } else {
+                let qLim = rEnd;
+                while (qLim > openEnd && "'\" )]}|".includes(s[qLim - 1]) && s[qLim - 1] !== " ") qLim -= 1;
+                let needSan = false, ub = 0, up = 0, uc = 0;
+                for (let k = openEnd; k < qLim; k += 1) {
+                  const c = s[k];
+                  if (c === '"' || c === "'" || c === "|") { needSan = true; break; }
+                  if (c === "[") ub += 1;
+                  else if (c === "]") { if (ub > 0) ub -= 1; else { needSan = true; break; } }
+                  else if (c === "(") up += 1;
+                  else if (c === ")") { if (up > 0) up -= 1; else { needSan = true; break; } }
+                  else if (c === "{") uc += 1;
+                  else if (c === "}") { if (uc > 0) uc -= 1; else { needSan = true; break; } }
+                }
+                if (needSan) {
+                  let repQ = "~".repeat(openEnd - j);
+                  ub = up = uc = 0;
+                  for (let k = openEnd; k < qLim; k += 1) {
+                    const c = s[k];
+                    if (c === "<" || c === ">" || c === '"' || c === "'" || c === "|") repQ += "~";
+                    else if (c === "[") { ub += 1; repQ += c; }
+                    else if (c === "]") { if (ub > 0) { ub -= 1; repQ += c; } else repQ += "~"; }
+                    else if (c === "(") { up += 1; repQ += c; }
+                    else if (c === ")") { if (up > 0) { up -= 1; repQ += c; } else repQ += "~"; }
+                    else if (c === "{") { uc += 1; repQ += c; }
+                    else if (c === "}") { if (uc > 0) { uc -= 1; repQ += c; } else repQ += "~"; }
+                    else repQ += c;
+                  }
+                  out += s.slice(cur, j) + repQ;
+                  cur = qLim;
+                  outerClosePos = qLim;
+                  pos = qLim;
+                } else {
+                  out += s.slice(cur, j) + "~".repeat(openEnd - j);
+                  cur = openEnd;
+                  outerClosePos = openEnd;
+                  pos = openEnd;
+                }
+                neutralizedLt = true;
+              }
+            }
+          }
+          if (!neutralizedLt) {
+            if (outerUrlEnd !== -1 && outerUrlEnd <= openEnd) {
+              urlSearchStart = openEnd;
+              outerUrlEnd = -2;
+            }
+            pos = openEnd;
+          }
+          continue;
+        }
+        const closeGt = nestedClosedGt !== -1 ? nestedClosedGt : nextGt;
+        let gEnd;
+        if (nestedClosedGt !== -1) {
+          gEnd = runGtEndMap.get(closeGt);
+        } else {
+          gEnd = closeGt;
+          while (gEnd < rEnd && s[gEnd] === ">") gEnd += 1;
+        }
+        const isInnerUrl = isTagInnerAngleUrl(s, openEnd, closeGt);
+        if (hasOuterUrl) {
+          let hasInnerAt = false;
+          if (closeGt > openEnd) {
+            if (runLastAt === -2) runLastAt = rfindTagChar(s, 64, rStart, rEnd);
+            if (runLastAt >= openEnd) {
+              if (runNextAt !== -1 && runNextAt < openEnd) runNextAt = s.indexOf("@", openEnd);
+              hasInnerAt = runNextAt !== -1 && runNextAt < closeGt;
+            }
+          }
+          const tailLen = j - outerUrlEnd;
+          const tailStr = tailLen > 0 && tailLen <= 260 ? s.slice(outerUrlEnd, j) : "";
+          const isPlainBefore =
+            Boolean(tailStr) &&
+            (RE_TAG_PLAIN_HOST.test(tailStr) ||
+              RE_TAG_PLACEHOLDER_HOST.test(tailStr) ||
+              (tailStr === "[redacted]" && RE_TAG_ALREADY_DEF_PREFIX.test(s.slice(Math.max(rStart, outerUrlEnd - 16), outerUrlEnd))));
+          let hasPipeGtPath = false;
+          let pipeGtTail = -1;
+          if (!isInnerUrl && gEnd < rEnd) {
+            const rawPgt = pipeTagGtCloserTailEnd(s, gEnd, rEnd, pipeFailBox);
+            const isTagPipeGt = closeGt > openEnd && s[closeGt - 1] === "|";
+            if (rawPgt !== -1 && (rawPgt > gEnd || isTagPipeGt)) pipeGtTail = rawPgt;
+            if (isTagPipeGt) {
+              if (runLastPathCue === -2) {
+                runLastPathCue = -1;
+                for (let k = rEnd - 1; k >= rStart; k -= 1) {
+                  const c = s[k];
+                  if (c === "/" || c === "\\" || ((c === "?" || c === "#") && k + 1 < rEnd)) { runLastPathCue = k; break; }
+                }
+              }
+              hasPipeGtPath = pipeGtTail !== -1 || runLastPathCue >= openEnd;
+            } else {
+              hasPipeGtPath = pipeGtTail !== -1;
+            }
+          }
+          let hasInnerOrphanCol = false;
+          if (!isInnerUrl && !inOuterPath && closeGt > openEnd) {
+            if (runNextOrphanCol !== -1 && runNextOrphanCol < openEnd) {
+              let ic = s.indexOf(":", openEnd);
+              runNextOrphanCol = -1;
+              while (ic !== -1 && ic < rEnd) {
+                if (
+                  ic + 1 < rEnd &&
+                  !"/\\?#)]}|>".includes(s[ic + 1]) &&
+                  !RE_TAG_IN_EXEMPT.test(s.slice(ic + 1, Math.min(rEnd, ic + 48)))
+                ) {
+                  runNextOrphanCol = ic;
+                  break;
+                }
+                ic = s.indexOf(":", ic + 1);
+              }
+            }
+            hasInnerOrphanCol = runNextOrphanCol !== -1 && runNextOrphanCol + 1 < closeGt;
+          }
+          const isSafeHtml = nestedClosedGt === -1 && RE_TAG_SAFE_HTML_AT.test(s.slice(j, Math.min(gEnd, j + 16)));
+          const noCont =
+            gEnd === rEnd ||
+            (!continuesTagCredAuthority(s, gEnd, rEnd, credMemo) &&
+              (inOuterPath || (!hasSplitPathAfter(gEnd) && !hasOrphanColAfter(gEnd, !isSafeHtml) && (isSafeHtml || !hasOrphanColInAuth(gEnd)))));
+          const innerUrlStandAlone =
+            isInnerUrl && !inOuterPath && (isPlainBefore || !hasInnerAt) && noCont;
+          const hasCredCol = !inOuterPath && !isPlainBefore && (oFirstColon !== -1 || tailStr.includes(":"));
+          if (
+            !innerUrlStandAlone &&
+            (inOuterPath || gEnd < rEnd || hasInnerAt || hasCredCol || hasInnerOrphanCol || hasPipeGtPath) &&
+            !(!inOuterPath && isPlainBefore && !hasInnerAt && !hasInnerOrphanCol && !hasPipeGtPath && noCont)
+          ) {
+            const effGEnd = pipeGtTail !== -1 ? pipeGtTail : gEnd;
+            const innerAt = hasInnerAt ? rfindTagChar(s, 64, openEnd, closeGt) : -1;
+            let rep = "";
+            if (hasInnerAt) {
+              for (let k = j; k < innerAt; k += 1) {
+                const c = s[k];
+                rep += '<>/\\?#()[]{}|:"\''.includes(c) ? "~" : c;
+              }
+              for (let k = innerAt; k < closeGt; k += 1) {
+                const c = s[k];
+                if (outerInAuth && k > innerAt && (c === "/" || c === "\\" || c === "?" || (c === "#" && runLastAt <= k))) {
+                  outerInAuth = false;
+                }
+                rep += '<>()[]{}|"\''.includes(c) ? "~" : c;
+              }
+              for (let k = closeGt; k < effGEnd; k += 1) rep += "~";
+            } else {
+              for (let k = j; k < effGEnd; k += 1) {
+                const c = s[k];
+                if (
+                  outerInAuth &&
+                  k >= openEnd &&
+                  k < closeGt &&
+                  (c === "\\" || c === "?" || (c === "/" && k + 1 < closeGt) || (c === "#" && runLastAt <= k))
+                ) {
+                  outerInAuth = false;
+                }
+                rep += '<>/\\?#()[]{}|:"\''.includes(c) ? "~" : c;
+              }
+            }
+            if (pipeGtTail !== -1) outerInAuth = false;
+            out += s.slice(cur, j) + rep;
+            cur = effGEnd;
+            outerClosePos = effGEnd;
+            pos = effGEnd;
+          } else {
+            const adv = innerUrlStandAlone || nestedClosedGt !== -1 ? openEnd : gEnd;
+            urlSearchStart = adv;
+            outerUrlEnd = -2;
+            pos = adv;
+          }
+        } else {
+          pos = isInnerUrl || nestedClosedGt !== -1 ? openEnd : gEnd;
+        }
+        if (nextLt !== -1 && nextLt < pos) nextLt = s.indexOf("<", pos);
+        if (nextGt !== -1 && nextGt < pos) nextGt = s.indexOf(">", pos);
+      }
+    }
+    return cur ? out + s.slice(cur) : s;
+  }
+
+  function splitBalancedTagUrlEnd(s, start, stop, runLastAt = -1, authAtMemo = null) {
+    let b = 0, p = 0, c = 0;
+    let inAuth = true;
+    let authAtChecked = false;
+    let authAtPos = -1;
+    let hostStart = start;
+    let hostDirty = false;
+    let firstColonInAuth = -1;
+    let sawAt = false;
+    let closerOkEnd = -1;
+    let defangOkEnd = -1;
+    let tildeFail = -1;
+    let emptyAuthEnd = -2;
+    let ncPos = -1;
+    let pmPos = -1;
+    let pmOk = false;
+    const pipeFailBox = { f: -1, base: start };
+    const getEmptyAuthEnd = () => {
+      if (emptyAuthEnd === -2) {
+        if (start > 0 && (s[start - 1] === "/" || s[start - 1] === "\\")) {
+          const ek = skipTagCloserChainEnd(s, start, stop, pipeFailBox, true);
+          emptyAuthEnd = ek > start ? ek : -1;
+        } else {
+          emptyAuthEnd = -1;
+        }
+      }
+      return emptyAuthEnd;
+    };
+    const isHostDone = (idx) => {
+      if (hostDirty || idx <= hostStart || idx - hostStart > 260) return false;
+      const pre = s.slice(hostStart, idx);
+      if (hostStart === start && pre === "[redacted]" && RE_TAG_ALREADY_DEF_PREFIX.test(s.slice(Math.max(0, start - 16), start))) {
+        return true;
+      }
+      return RE_TAG_PLAIN_HOST.test(pre);
+    };
+    const findAuthAt = (fromIdx) => {
+      if (RE_TAG_AFTER_DELIM_SCHEME.test(s.slice(fromIdx, Math.min(stop, fromIdx + 12)))) return -1;
+      if (authAtMemo && authAtMemo.start !== -1 && authAtMemo.start <= fromIdx && fromIdx < authAtMemo.stop && authAtMemo.stop <= stop) {
+        return authAtMemo.pos >= fromIdx ? authAtMemo.pos : -1;
+      }
+      let last = -1;
+      let lastColon = -1;
+      let lastColonBeforeAt = -1;
+      let lastNonEmailAt = -1;
+      let bDepth = 0;
+      let k = fromIdx;
+      for (; k < stop; k += 1) {
+        const ck = s[k];
+        if (ck === "/" || ck === "\\" || ck === "?") break;
+        if (ck === "#") {
+          if (bDepth === 0 && last >= fromIdx) break;
+          continue;
+        }
+        if (ck === "]" && k + 1 < stop && s[k + 1] === "(") break;
+        if (last >= fromIdx && ",;()[]{}|".includes(ck) && (RE_TAG_AFTER_DELIM_SCHEME.test(s.slice(k + 1, Math.min(stop, k + 13))) || RE_TAG_INNER_SCHEME.test(s.slice(k + 1, Math.min(stop, k + 70))))) break;
+        if (ck === "[") bDepth += 1;
+        else if (ck === "]") { if (bDepth > 0) bDepth -= 1; }
+        else if (ck === ":") lastColon = k;
+        else if (ck === "@" && isTagAtHostStart(s, k + 1, stop)) {
+          last = k;
+          lastColonBeforeAt = lastColon;
+          if (isTagNonEmailAtHost(s, k, stop)) lastNonEmailAt = k;
+        }
+      }
+      if (authAtMemo) {
+        authAtMemo.start = fromIdx;
+        authAtMemo.stop = k;
+        authAtMemo.pos = last;
+        authAtMemo.lastColonBeforeAt = lastColonBeforeAt;
+        authAtMemo.hasTail = k < stop && (s[k] === "/" || s[k] === "\\" || ((s[k] === "?" || s[k] === "#") && k + 1 < stop));
+        authAtMemo.lastNonEmailAt = lastNonEmailAt;
+      }
+      return last;
+    };
+    const canContinueDelim = (i) => {
+      if (!inAuth || runLastAt <= i) return false;
+      if (!isHostDone(i)) {
+        if (!authAtChecked) { authAtChecked = true; authAtPos = findAuthAt(i + 1); }
+        return i < authAtPos;
+      }
+      return continuesTagCredAuthority(s, i + 1, stop, authAtMemo);
+    };
+    const canOrphanCloserTail = (i) => {
+      if (i < closerOkEnd) return true;
+      if (!inAuth || firstColonInAuth === -1 || isHostDone(i)) return false;
+      if (
+        !hostDirty &&
+        firstColonInAuth > hostStart &&
+        firstColonInAuth - hostStart <= 63 &&
+        i - firstColonInAuth <= 6 &&
+        /^[0-9]{1,5}$/.test(s.slice(firstColonInAuth + 1, i)) &&
+        /^[A-Za-z0-9-]+$/.test(s.slice(hostStart, firstColonInAuth))
+      ) {
+        return false;
+      }
+      const ek = skipTagCloserChainEnd(s, i, stop, pipeFailBox, true, true);
+      if (ek !== -1) { closerOkEnd = ek; return true; }
+      return false;
+    };
+    const hasMisTail = (i) => {
+      if (!(b || p || c) || i + 1 >= stop) return false;
+      if (ncPos <= i) { ncPos = i + 1; while (ncPos < stop && ")]}".includes(s[ncPos])) ncPos += 1; }
+      if (ncPos >= stop) return false;
+      const nc = s[ncPos];
+      if (nc === "?") return ncPos + 1 < stop && !'"\''.includes(s[ncPos + 1]);
+      if (",;.!".includes(nc)) {
+        if (pmPos !== ncPos) {
+          pmPos = ncPos;
+          let pk = ncPos;
+          while (pk < stop && ",;.!".includes(s[pk])) pk += 1;
+          let ok =
+            pk < stop &&
+            ("/\\".includes(s[pk]) ||
+              ("?#".includes(s[pk]) && pk + 1 < stop && !'"\''.includes(s[pk + 1])) ||
+              (s[pk] === "|" && pipeTagGtPathEndCached(s, pk, stop, pipeFailBox) !== -1) ||
+              ((s[pk] === "<" ||
+                s[pk] === ">" ||
+                (s[pk] === "[" && (s.startsWith("[DEFANGED_DELIMITER]", pk) || s.startsWith("[img:DEFANGED_DELIMITER]", pk)))) &&
+                skipTagCloserChainEnd(s, pk, stop, pipeFailBox, true) !== -1));
+          if (!ok && pk < stop && s[pk] === "~" && pk >= tildeFail) {
+            let tk = pk;
+            while (tk < stop && !'"\'/\\?#'.includes(s[tk])) tk += 1;
+            if (tk > pk && s[tk - 1] === "~" && tk < stop && ("/\\".includes(s[tk]) || ("?#".includes(s[tk]) && tk + 1 < stop && !'"\''.includes(s[tk + 1])))) {
+              ok = true;
+            } else if (tk > tildeFail) {
+              tildeFail = tk;
+            }
+          }
+          pmOk = ok;
+        }
+        return pmOk;
+      }
+      return !RE_TAG_AFTER_DELIM_SCHEME.test(s.slice(ncPos, Math.min(stop, ncPos + 13)));
+    };
+    const delimFail = { c: -1, p: -1, t: -1 };
+    const isOrphanCommentClose = (i) => {
+      if (!sawAt) {
+        if (!inAuth || firstColonInAuth === -1 || isHostDone(i)) return false;
+        if (
+          !hostDirty &&
+          firstColonInAuth > hostStart &&
+          firstColonInAuth - hostStart <= 63 &&
+          i - firstColonInAuth <= 6 &&
+          /^[0-9]{1,5}$/.test(s.slice(firstColonInAuth + 1, i)) &&
+          /^[A-Za-z0-9-]+$/.test(s.slice(hostStart, firstColonInAuth))
+        ) {
+          return false;
+        }
+      }
+      return hasTagCommentOrPipeDelimAfter(s, i + 1, stop, delimFail, true);
+    };
+    const contPathAt = (i) => !inAuth && runLastAt > i && i + 1 < stop && s[i + 1] === "@" && findAuthAt(i + 1) > i && Boolean(authAtMemo && authAtMemo.hasTail);
+    for (let i = start; i < stop; i += 1) {
+      const ch = s[i];
+      if (inAuth) {
+        if (ch === "@") { hostStart = i + 1; hostDirty = false; firstColonInAuth = -1; sawAt = true; }
+        else if (ch === ":") { if (firstColonInAuth === -1) firstColonInAuth = i; }
+        else if (ch === "/" || ch === "\\" || ch === "?") {
+          if (firstColonInAuth !== -1 && !isHostDone(i) && !(!hostDirty && firstColonInAuth > hostStart && firstColonInAuth - hostStart <= 63 && i - firstColonInAuth <= 6 && /^[0-9]{1,5}$/.test(s.slice(firstColonInAuth + 1, i)) && /^[A-Za-z0-9-]+$/.test(s.slice(hostStart, firstColonInAuth)))) sawAt = true;
+          inAuth = false;
+        } else if (ch === "#" && b === 0) {
+          if (!canContinueDelim(i)) {
+            if (firstColonInAuth !== -1 && !isHostDone(i) && !(!hostDirty && firstColonInAuth > hostStart && firstColonInAuth - hostStart <= 63 && i - firstColonInAuth <= 6 && /^[0-9]{1,5}$/.test(s.slice(firstColonInAuth + 1, i)) && /^[A-Za-z0-9-]+$/.test(s.slice(hostStart, firstColonInAuth)))) sawAt = true;
+            inAuth = false;
+          } else hostDirty = true;
+        }
+      }
+      if (ch === "[") {
+        const dLen = s.startsWith("[DEFANGED_DELIMITER]", i) ? 20 : s.startsWith("[img:DEFANGED_DELIMITER]", i) ? 24 : 0;
+        if (dLen > 0) {
+          const tokEnd = i + dLen;
+          if (tokEnd >= defangOkEnd) {
+            const pt = skipTagCloserChainEnd(s, tokEnd, stop, pipeFailBox, true);
+            if (pt > defangOkEnd) defangOkEnd = pt;
+          }
+        }
+        b += 1;
+      } else if (ch === "]") {
+        if (b > 0) { b -= 1; }
+        else if (!(i + 1 < stop && s[i + 1] === "(") && (canContinueDelim(i) || (inAuth && i < getEmptyAuthEnd()) || i < defangOkEnd || hasMisTail(i) || canOrphanCloserTail(i) || isOrphanCommentClose(i) || contPathAt(i))) {
+          hostDirty = true; continue;
+        } else { return i; }
+      } else if (ch === "(") { p += 1; }
+      else if (ch === ")") {
+        if (p > 0) { p -= 1; }
+        else if (canContinueDelim(i) || (inAuth && i < getEmptyAuthEnd()) || i < defangOkEnd || hasMisTail(i) || canOrphanCloserTail(i) || isOrphanCommentClose(i) || contPathAt(i)) {
+          hostDirty = true; continue;
+        } else { return i; }
+      } else if (ch === "{") { c += 1; }
+      else if (ch === "}") {
+        if (c > 0) { c -= 1; }
+        else if (canContinueDelim(i) || (inAuth && i < getEmptyAuthEnd()) || i < defangOkEnd || hasMisTail(i) || canOrphanCloserTail(i) || isOrphanCommentClose(i) || contPathAt(i)) {
+          hostDirty = true; continue;
+        } else { return i; }
+      } else if (ch === "|" && !b && !p && !c) {
+        if (canContinueDelim(i) || (inAuth && i < getEmptyAuthEnd()) || i < defangOkEnd || contPathAt(i)) {
+          hostDirty = true; continue;
+        }
+        if (
+          (sawAt ||
+            (inAuth &&
+              firstColonInAuth !== -1 &&
+              !isHostDone(i) &&
+              !(!hostDirty && firstColonInAuth > hostStart && firstColonInAuth - hostStart <= 63 && i - firstColonInAuth <= 6 && /^[0-9]{1,5}$/.test(s.slice(firstColonInAuth + 1, i)) && /^[A-Za-z0-9-]+$/.test(s.slice(hostStart, firstColonInAuth))))) &&
+          hasTagCommentOrPipeDelimAfter(s, i, stop, delimFail, false)
+        ) {
+          hostDirty = true; continue;
+        }
+        const pGtEnd = pipeTagGtPathEndCached(s, i, stop, pipeFailBox);
+        if (pGtEnd !== -1) {
+          i = pGtEnd - 1;
+          hostDirty = true;
+          continue;
+        }
+        return i;
+      }
+    }
+    return stop;
+  }
+
+  function replaceTagBalanced(s, re, fn, needAt = false) {
+    re.lastIndex = 0;
+    let out = "", cur = 0, m;
+    let runEnd = -1;
+    let runLastAt = -1;
+    const authAtMemo = { start: -1, stop: -1, pos: -1, lastColonBeforeAt: -1, hasTail: false, lastNonEmailAt: -1 };
+    while ((m = re.exec(s)) !== null) {
+      const afterIdx = m.index + m[0].length;
+      if (afterIdx >= runEnd) {
+        RE_TAG_STOP_SCAN.lastIndex = afterIdx;
+        const sm = RE_TAG_STOP_SCAN.exec(s);
+        runEnd = sm ? sm.index : s.length;
+        runLastAt = needAt && runEnd > afterIdx ? rfindTagChar(s, 64, afterIdx, runEnd) : -1;
+        authAtMemo.start = -1;
+      }
+      const res = fn(s, m, afterIdx, runEnd, runLastAt, authAtMemo);
+      if (res !== null) {
+        const [rep, end] = res;
+        out += s.slice(cur, m.index) + rep;
+        cur = re.lastIndex = end;
+      } else {
+        re.lastIndex = afterIdx;
+      }
+    }
+    return cur ? out + s.slice(cur) : s;
   }
 
   function defangSummaryTagPayload(raw, maxLen) {
     const cap = maxLen === undefined ? 200 : maxLen;
     let s = stripInvisibleForDisplay(raw).replace(/\s+/g, " ").trim();
     if (!s) return "";
+    for (let pass = 0; pass < 3; pass += 1) {
+      const prev = s;
+      s = s.replace(/[\[(<]\s*(?:\/\s*)?INST\s*[\])>]/gi, (m) => (m.includes("/") ? "(/_INST_)" : "(_INST_)"));
+      s = neutralizeTagEmbeddedAngles(s);
+      const runTagUrlPass = (inp) => {
+      let noAtUntil = -1;
+      let zBarrierEnd = -1;
+      const qCache = { end: -1, lastAt: -1, df: { c: -1, p: -1, t: -1, cl: -1 } };
+      const zState = { runEnd: -1, lastCue: -1, lastTilde: -1, nextStop: -2, nextCol: -2, nextTilde: -2, nextNonHost: -2 };
+      const zEndState = { runEnd: -1, lastCue: -1, lastTilde: -1, nextStop: -2, nextCol: -2, nextTilde: -2, nextNonHost: -2 };
+      const zBarFailBox = { f: -1, base: -1 };
+      return replaceTagBalanced(
+        inp,
+        RE_TAG_URL_PREFIX,
+        (str, m, afterIdx, runEnd, runLastAt, authAtMemo) => {
+          let lead = "";
+          let scheme = "";
+          let isSecSch = false;
+          if (m[1]) {
+            const sp = splitTagSchemePrefix(m[1]);
+            if (!sp) return null;
+            lead = sp[0];
+            scheme = sp[1];
+            isSecSch = sp[2];
+          } else {
+            scheme = m[3] || m[5] || m[6];
+          }
+          const urlStart = m.index + lead.length;
+          const isZeroSlash = Boolean(m[6]);
+          const isFileDrive = Boolean(m[5]);
+          const sepPrefix = !m[1] && (hasTagAlphaSchemeRunBefore(str, urlStart) || hasTagPrecedingSpecialSchemeToken(str, urlStart)) ? " " : "";
+          if (runEnd <= afterIdx && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+            const qEnd = scanTagQuotedUriEnd(str, afterIdx, urlStart, qCache);
+            if (qEnd > afterIdx) {
+              const qRest = str.slice(afterIdx, qEnd);
+              if (!isZeroSlash || /^file$/i.test(scheme) || isTagQuotedCredOrPath(qRest, true)) {
+                const trailSepQ = qEnd < str.length && (str[qEnd] === "<" || str[qEnd] === ">") ? " " : "";
+                return [lead + sepPrefix + "[redacted-target]" + trailSepQ, qEnd];
+              }
+            }
+          }
+          if (runEnd <= afterIdx) {
+            if (isSecSch && m[1]) {
+              const trailSepS = afterIdx < str.length && (str[afterIdx] === "<" || str[afterIdx] === ">") ? " " : "";
+              return [lead + sepPrefix + "[redacted-target]" + trailSepS, afterIdx];
+            }
+            if (afterIdx < str.length && (str[afterIdx] === "<" || str[afterIdx] === ">")) {
+              if (isZeroSlash) return [lead + str.slice(urlStart, afterIdx) + " ", afterIdx];
+              return [lead + sepPrefix + defangSchemeName(scheme) + "://[redacted] ", afterIdx];
+            }
+            return null;
+          }
+          if (isZeroSlash) {
+            const useZBar = afterIdx < zBarrierEnd && runLastAt < afterIdx;
+            const zLim = useZBar ? zBarrierEnd : runEnd;
+            const curZSt = useZBar ? zEndState : zState;
+            if (str[afterIdx] === "~" && runLastAt < afterIdx && getTagZeroSlashLastCue(str, afterIdx, zLim, curZSt) <= afterIdx) return null;
+            if (RE_TAG_INNER_SCHEME.test(str.slice(afterIdx, Math.min(zLim, afterIdx + 32)))) return null;
+            if ((runLastAt < afterIdx || urlStart < noAtUntil) && !RE_TAG_ZERO_SLASH_OK.test(str.slice(afterIdx, Math.min(zLim, afterIdx + 260))) && !(zLim > afterIdx + 260 && hasTagLongZeroSlashCredOrTilde(str, afterIdx, zLim, curZSt))) return null;
+          }
+          const end = splitBalancedTagUrlEnd(str, afterIdx, runEnd, runLastAt, authAtMemo);
+          if (end <= afterIdx) {
+            if (isSecSch && m[1]) return [lead + sepPrefix + "[redacted-target]", afterIdx];
+            return null;
+          }
+          const rest = str.slice(afterIdx, end);
+          const trailSep =
+            end < str.length &&
+            (/[\/\\?#]/.test(rest) || rest.endsWith(":")) &&
+            (str[end] === "<" ||
+              str[end] === ">" ||
+              (end < runEnd && ")]}|".includes(str[end]) && (runLastAt > end || (runEnd < str.length && (str[runEnd] === "<" || str[runEnd] === ">")))))
+              ? " "
+              : "";
+          if (isFileDrive) return [lead + sepPrefix + "fxle://[redacted]" + trailSep, end];
+          if (/^unc$/i.test(scheme)) {
+            return [lead + sepPrefix + "UNC://[redacted]" + trailSep, end];
+          }
+          const isAlreadyDef = defangSchemeName(scheme) === scheme.toLowerCase() && !isSecSch && !RE_SECRET_SCHEME_TAG.test(scheme);
+          if (
+            isAlreadyDef &&
+            (rest === "[redacted]" ||
+              (!rest.includes("@") && !/[\/\\?#]/.test(rest) && RE_TAG_PLAIN_HOST.test(rest) && classifyRedactedHostname(rest.toLowerCase()) === "ok"))
+          ) {
+            return null;
+          }
+          if (isZeroSlash) {
+            const hasAt = rest.includes("@");
+            if (!hasAt && end > noAtUntil) noAtUntil = end;
+            let zeroOk = hasAt || RE_TAG_ZERO_SLASH_OK.test(rest.length > 260 ? rest.slice(0, 260) : rest);
+            if (!zeroOk && rest.length > 260) zeroOk = hasTagLongZeroSlashCredOrTilde(str, afterIdx, end, zEndState);
+            if (!zeroOk && end < runEnd && (getTagZeroSlashLastCue(str, afterIdx, runEnd, zState) >= end || runLastAt >= end)) {
+              const cIdx = rest.indexOf(":");
+              if (cIdx >= 0 && cIdx <= 256 && cIdx + 1 < rest.length && !/[\/\\?#]/.test(rest.slice(0, cIdx)) && !(cIdx > 0 && /^(?:javascript|vbscript|data|blob)$/i.test(rest.slice(0, cIdx))) && !/^[0-9]{1,5}$/.test(rest.slice(cIdx + 1))) zeroOk = true;
+            }
+            if (!zeroOk) {
+              if (
+                end < runEnd &&
+                runLastAt < afterIdx &&
+                !str.startsWith("--~", end + 1) &&
+                skipTagCloserChainEnd(str, end, runEnd, zBarFailBox, true, true) === -1 &&
+                end > zBarrierEnd
+              ) {
+                zBarrierEnd = end;
+              }
+              return null;
+            }
+          }
+          const u = isZeroSlash ? scheme + "://" + rest : str.slice(urlStart, end);
+          const red = redactSingleTarget(u);
+          const def = defangSchemeName(scheme);
+          let outTok = red;
+          if (/^file:\/\//i.test(red)) outTok = "fxle://" + red.slice(7);
+          else if (scheme.length <= 25 && red.length > scheme.length && red[scheme.length] === ":" && red.slice(0, scheme.length).toLowerCase() === scheme.toLowerCase()) {
+            outTok = def + red.slice(scheme.length);
+          }
+          const gtSep =
+            !trailSep &&
+            !(urlStart > 0 && str[urlStart - 1] === "<") &&
+            end < str.length &&
+            str[end] === ">" &&
+            (Boolean(m[2] || m[4]) || /[\/\\?#]/.test(rest)) &&
+            !outTok.includes("/")
+              ? " "
+              : "";
+          return [lead + sepPrefix + outTok + trailSep + gtSep, end];
+        },
+        true
+      );
+    };
+    s = runTagUrlPass(s);
+    const tagProtoQCache = { end: -1, lastAt: -1, df: { c: -1, p: -1, t: -1, cl: -1 } };
+    s = replaceTagBalanced(
+      s,
+      RE_TAG_PROTO_REL,
+      (str, m, afterIdx, runEnd, runLastAt, authAtMemo) => {
+        if (m.index > 0 && str[m.index - 1] === ":" && hasTagSchemeBeforeColon(str, m.index - 1)) return null;
+        const leadSep = m.index > 0 && (str[m.index - 1] === "@" || str[m.index - 1] === ":") ? " " : "";
+        if (runEnd <= afterIdx) {
+          if (afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+            const qEnd = scanTagQuotedUriEnd(str, afterIdx, m.index, tagProtoQCache);
+            if (qEnd > afterIdx && isTagQuotedCredOrPath(str.slice(afterIdx, qEnd), false)) {
+              const trailSepQ = qEnd < str.length && (str[qEnd] === "<" || str[qEnd] === ">") ? " " : "";
+              return [leadSep + "[redacted-url]" + trailSepQ, qEnd];
+            }
+            return null;
+          }
+          return afterIdx < str.length && (str[afterIdx] === "<" || str[afterIdx] === ">") ? [leadSep + "[redacted-url] ", afterIdx] : null;
+        }
+        const end = splitBalancedTagUrlEnd(str, afterIdx, runEnd, runLastAt, authAtMemo);
+        if (end <= afterIdx) return null;
+        const trailSep = end < str.length && (str[end] === "<" || str[end] === ">") ? " " : "";
+        return [leadSep + "[redacted-url]" + trailSep, end];
+      },
+      true
+    );
+    const beforeDanger = s;
+    let tagDangerWsEnd = -1;
+    const tagDangerQCache = { end: -1, lastAt: -1, df: { c: -1, p: -1, t: -1, cl: -1 } };
+    s = replaceTagBalanced(
+      s,
+      RE_TAG_DANGEROUS,
+      (str, m, afterIdx, runEnd, runLastAt, authAtMemo) => {
+        if (isTagInAlphaSchemePrefix(str, m.index)) return null;
+        if (/\s/.test(m[0]) && m.index >= 3 && str.slice(m.index - 3, m.index) === "://") return null;
+        if (runEnd <= afterIdx && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+          const qEnd = scanTagQuotedUriEnd(str, afterIdx, m.index, tagDangerQCache);
+          if (qEnd > afterIdx) {
+            const sepQ = qEnd < str.length && (str[qEnd] === "<" || str[qEnd] === ">") ? " " : "";
+            return [defangSchemeName(m[1]) + ":[redacted]" + sepQ, qEnd];
+          }
+        }
+        let effEnd = runEnd;
+        if (!(m.index > 0 && str[m.index - 1] === "<") && runEnd < str.length && (str[runEnd] === "<" || str[runEnd] === ">")) {
+          if (tagDangerWsEnd <= runEnd) {
+            let p = runEnd;
+            while (p < str.length && !' \t\n\r"\''.includes(str[p])) p += 1;
+            tagDangerWsEnd = p;
+          }
+          effEnd = tagDangerWsEnd;
+        }
+        const end = splitBalancedTagUrlEnd(str, afterIdx, effEnd, runLastAt, authAtMemo);
+        const sep = end < str.length && (str[end] === "<" || str[end] === ">") ? " " : "";
+        return [defangSchemeName(m[1]) + ":[redacted]" + sep, end];
+      },
+      true
+    );
+    if (s !== beforeDanger) {
+      s = runTagUrlPass(s);
+    }
+    if (s.includes("\\\\")) {
+      const tagUncQCache = { end: -1, lastAt: -1, df: { c: -1, p: -1, t: -1, cl: -1 } };
+      s = replaceTagBalanced(
+        s,
+        RE_TAG_UNC_PREFIX,
+        (str, m, afterIdx, runEnd, runLastAt, authAtMemo) => {
+          if (m.index > 0 && str[m.index - 1] === ":" && hasTagSchemeBeforeColon(str, m.index - 1)) return null;
+          if (runEnd <= afterIdx) {
+            if (afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+              const qEnd = scanTagQuotedUriEnd(str, afterIdx, m.index, tagUncQCache);
+              if (qEnd > afterIdx && isTagQuotedCredOrPath(str.slice(afterIdx, qEnd), true)) {
+                const leadSepQ = m.index > 0 && (str[m.index - 1] === "@" || hasTagProtoRelHeadBefore(str, m.index)) ? " " : "";
+                const trailSepQ = qEnd < str.length && (str[qEnd] === "<" || str[qEnd] === ">") ? " " : "";
+                return [leadSepQ + "UNC://[redacted]" + trailSepQ, qEnd];
+              }
+            }
+            return null;
+          }
+          let b = 0, p = 0, c = 0, ok = false, okPos = -1, atPos = -1, colPos = -1, scanEnd = runEnd;
+          const nonPortCol = (endIdx) =>
+            colPos >= afterIdx &&
+            colPos + 1 < endIdx &&
+            !/^(?:\d{1,5}$|\[(?:local-path|redacted|defanged-uri:))/.test(str.slice(colPos + 1, endIdx));
+          for (let i = afterIdx; i < runEnd; i += 1) {
+            const ch = str[i];
+            if (ch === "/") { if (i === afterIdx) return null; ok = true; okPos = i; break; }
+            if (ch === "\\") { if (i === afterIdx) return null; ok = true; okPos = i; break; }
+            if (ch === "@" && i > afterIdx) { ok = true; okPos = atPos = i; break; }
+            if (ch === ":" && colPos < 0) colPos = i;
+            else if (ch === "[") b += 1;
+            else if (ch === "]") { if (b) b -= 1; else if (runLastAt <= i && !p && !c) { scanEnd = i; break; } }
+            else if (ch === "(") p += 1;
+            else if (ch === ")") { if (p) p -= 1; else if (runLastAt <= i && !b && !c) { scanEnd = i; break; } }
+            else if (ch === "{") c += 1;
+            else if (ch === "}") { if (c) c -= 1; else if (runLastAt <= i && !b && !p) { scanEnd = i; break; } }
+            else if (ch === "|" && !b && !p && !c && runLastAt <= i) { scanEnd = i; break; }
+          }
+          if (!ok && nonPortCol(scanEnd)) { ok = true; okPos = colPos; }
+          if (!ok) return null;
+          const end = splitBalancedTagUrlEnd(str, afterIdx, runEnd, runLastAt, authAtMemo);
+          if (end <= afterIdx || okPos >= end || (atPos >= 0 && atPos + 1 >= end && !nonPortCol(atPos))) return null;
+          const leadSep = m.index > 0 && (str[m.index - 1] === "@" || hasTagProtoRelHeadBefore(str, m.index)) ? " " : "";
+          const trailSep =
+            end < str.length && (str[end] === "<" || str[end] === ">" || (end < runEnd && ")]}|".includes(str[end]) && runLastAt > end))
+              ? " "
+              : "";
+          return [leadSep + "UNC://[redacted]" + trailSep, end];
+        },
+        true
+      );
+    }
+    s = s
+      .replace(/(?<![A-Za-z0-9])[A-Za-z]:[\\/](?![\\/])(?:(?:[^\\/\s"'<>|):]|:(?![\\/]{2}))+[\\/])+((?:[^\\/\s"'<>|):]|:(?![\\/]{2}))+)/g, "[local-path]/$1")
+      .replace(/(?<![A-Za-z0-9._-])\/(?:Users|home|root|private\/var|var\/folders|etc)\/(?:[^\s"'<>|):]|:(?!\/\/))+/gi, (m) => {
+        let base = m.split(/[\\/]+/).filter(Boolean).pop() || "redacted";
+        if (base.length > 64) {
+          let cut = 64;
+          const lb = base.lastIndexOf("[", cut - 1);
+          if (lb !== -1) {
+            const rb = base.indexOf("]", lb);
+            if (rb >= cut) cut = rb - lb <= 24 ? rb + 1 : lb;
+          }
+          base = base.slice(0, cut) || "redacted";
+        }
+        return "[local-path]/" + base;
+      });
     s = s
       .replace(/<\|/g, "< |")
       .replace(/\|>/g, "| >")
       .replace(/<<\s*(\/?\s*SYS)\s*>>/gi, "< <$1> >")
       .replace(/\[\s*(\/?\s*INST)\s*\]/gi, "[ $1 ]")
       .replace(
-        /<\s*(\/?)\s*(system|assistant|user|developer|tool_call|tool_response|function_call|untrusted_document_data|instructions?)/gi,
+        /<\s*(\/?)\s*(sophon_untrusted_document|untrusted_document_data|untrusted_document_context|system-reminder|system_prompt|prompt_injection|system|assistant|user|developer|tool_call|tool_result|tool_response|function_calls?|invoke|instructions?)/gi,
         "< $1$2"
-      );
-    s = s
-      .replace(
-        /(?<![A-Za-z0-9])(?:(https?|wss?|ftp|file):[\\/]+|([A-Za-z][A-Za-z0-9+.-]{1,24}):[\\/]{2,})[^\s"'<>|)]+/gi,
-        (u, spScheme, genScheme) => {
-          const scheme = spScheme || genScheme;
-          const red = redactSingleTarget(u);
-          const def = defangSchemeName(scheme);
-          if (/^file:\/\//i.test(red)) return "fxle://" + red.slice(7);
-          const prefixRe = new RegExp("^" + scheme.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ":(\\/\\/)?", "i");
-          if (prefixRe.test(red)) return red.replace(prefixRe, (_, sl) => def + ":" + (sl || ""));
-          return red;
-        }
       )
-      .replace(/(?<![A-Za-z0-9:/\\])\/\/[^\s"'<>|)]+/g, "[redacted-url]")
-      .replace(/(?<![A-Za-z0-9])(javascript|vbscript|data|blob):[^\s"'<>|)]*/gi, (_, sch) => defangSchemeName(sch) + ":[redacted]")
-      .replace(/(?<![A-Za-z0-9:/\\])\\\\(?:[^\s\\/"'<>|)]*@[^\s"'<>|)]+|[^\s\\/"'<>|)]+\\[^\s"'<>|)]*)/g, "UNC://[redacted]")
-      .replace(/(?<![A-Za-z0-9])[A-Za-z]:[\\/](?![\\/])(?:[^\\/\s"'<>|)]+[\\/])+([^\\/\s"'<>|)]+)/g, "[local-path]/$1")
-      .replace(/(?<![A-Za-z0-9._-])\/(?:Users|home|root|private\/var|var\/folders|etc)\/[^\s"'<>|)]+/gi, (m) => {
-        const base = m.split("/").filter(Boolean).pop() || "redacted";
-        return "[local-path]/" + base.slice(0, 64);
-      });
-    return sliceCodepoints(s, cap);
+      .replace(/\s+/g, " ")
+      .trim();
+    if (s === prev) break;
+    }
+    const chars = Array.from(s);
+    if (chars.length <= cap) return s;
+    const sliced = chars.slice(0, cap).join("");
+    if (chars[cap] !== " ") {
+      const lastSp = sliced.lastIndexOf(" ");
+      if (lastSp > 0) {
+        const tailTok = sliced.slice(lastSp + 1);
+        if (
+          tailTok.includes("://") ||
+          (tailTok.includes("[") && !tailTok.includes("]")) ||
+          (tailTok.includes("<") && !tailTok.includes(">")) ||
+          RE_TAG_RAW_SCHEME_TRUNC.test(tailTok)
+        ) {
+          return sliced.slice(0, lastSp).trimEnd();
+        }
+      } else {
+        const rawM = RE_TAG_RAW_SCHEME_TRUNC.exec(sliced);
+        if (rawM) return sliced.slice(0, rawM.index).trimEnd();
+      }
+    }
+    return sliced.trimEnd();
   }
 
   function redactFieldOrFormulaSnippet(raw, maxLen) {
     const cap = maxLen === undefined ? 160 : maxLen;
     let s = stripInvisibleForDisplay(raw).replace(/\s+/g, " ").trim();
     if (!s) return "";
+    for (let pass = 0; pass < 3; pass += 1) {
+      const prev = s;
+      s = s.replace(/[\[(<]\s*(?:\/\s*)?INST\s*[\])>]/gi, (m) => (m.includes("/") ? "(/_INST_)" : "(_INST_)"));
+      s = neutralizeTagEmbeddedAngles(s);
+      const runFieldUrlPass = (inp) => {
+      let noAtUntil = -1;
+      let zBarrierEnd = -1;
+      const qCache = { end: -1, lastAt: -1, df: { c: -1, p: -1, t: -1, cl: -1 } };
+      const zState = { runEnd: -1, lastCue: -1, lastTilde: -1, nextStop: -2, nextCol: -2, nextTilde: -2, nextNonHost: -2 };
+      const zEndState = { runEnd: -1, lastCue: -1, lastTilde: -1, nextStop: -2, nextCol: -2, nextTilde: -2, nextNonHost: -2 };
+      const zBarFailBox = { f: -1, base: -1 };
+      return replaceTagBalanced(
+        inp,
+        RE_TAG_URL_PREFIX,
+        (str, m, afterIdx, runEnd, runLastAt, authAtMemo) => {
+          let lead = "";
+          let scheme = "";
+          let isSecSch = false;
+          if (m[1]) {
+            const sp = splitTagSchemePrefix(m[1]);
+            if (!sp) return null;
+            lead = sp[0];
+            scheme = sp[1];
+            isSecSch = sp[2];
+          } else {
+            scheme = m[3] || m[5] || m[6];
+          }
+          const urlStart = m.index + lead.length;
+          const isZeroSlash = Boolean(m[6]);
+          const isFileDrive = Boolean(m[5]);
+          const sepPrefix = !m[1] && (hasTagAlphaSchemeRunBefore(str, urlStart) || hasTagPrecedingSpecialSchemeToken(str, urlStart)) ? " " : "";
+          if (runEnd <= afterIdx && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+            const qEnd = scanTagQuotedUriEnd(str, afterIdx, urlStart, qCache);
+            if (qEnd > afterIdx) {
+              const qRest = str.slice(afterIdx, qEnd);
+              if (!isZeroSlash || /^file$/i.test(scheme) || isTagQuotedCredOrPath(qRest, true)) {
+                const sepQ = qEnd < str.length && (str[qEnd] === "<" || (str[qEnd] === ">" && !(urlStart > 0 && str[urlStart - 1] === "<"))) ? " " : "";
+                return [lead + sepPrefix + "[redacted-target]" + sepQ, qEnd];
+              }
+            }
+          }
+          if (runEnd <= afterIdx) {
+            if (isSecSch && m[1]) {
+              const sepS = afterIdx < str.length && (str[afterIdx] === "<" || (str[afterIdx] === ">" && !(urlStart > 0 && str[urlStart - 1] === "<"))) ? " " : "";
+              return [lead + sepPrefix + "[redacted-target]" + sepS, afterIdx];
+            }
+            if (afterIdx < str.length && (str[afterIdx] === "<" || str[afterIdx] === ">")) {
+              if (isZeroSlash) return [lead + str.slice(urlStart, afterIdx) + " ", afterIdx];
+              const sch0 = scheme.toLowerCase();
+              return [lead + sepPrefix + (sch0 === "file" ? "file://[redacted] " : sch0 === "unc" ? "UNC://[redacted] " : "[redacted-target] "), afterIdx];
+            }
+            return null;
+          }
+          if (isZeroSlash) {
+            const useZBar = afterIdx < zBarrierEnd && runLastAt < afterIdx;
+            const zLim = useZBar ? zBarrierEnd : runEnd;
+            const curZSt = useZBar ? zEndState : zState;
+            if (str[afterIdx] === "~" && runLastAt < afterIdx && getTagZeroSlashLastCue(str, afterIdx, zLim, curZSt) <= afterIdx) return null;
+            if (RE_TAG_INNER_SCHEME.test(str.slice(afterIdx, Math.min(zLim, afterIdx + 32)))) return null;
+            if ((runLastAt < afterIdx || urlStart < noAtUntil) && !RE_TAG_ZERO_SLASH_OK.test(str.slice(afterIdx, Math.min(zLim, afterIdx + 260))) && !(zLim > afterIdx + 260 && hasTagLongZeroSlashCredOrTilde(str, afterIdx, zLim, curZSt))) return null;
+          }
+          const end = splitBalancedTagUrlEnd(str, afterIdx, runEnd, runLastAt, authAtMemo);
+          if (end <= afterIdx) {
+            if (isSecSch && m[1]) return [lead + sepPrefix + "[redacted-target]", afterIdx];
+            return null;
+          }
+          const rest = str.slice(afterIdx, end);
+          const trailSep =
+            end < str.length &&
+            (str[end] === "<" ||
+              str[end] === ">" ||
+              (end < runEnd && ")]}|".includes(str[end]) && (/[\/\\?#]/.test(rest) || rest.endsWith(":")) && (runLastAt > end || (runEnd < str.length && (str[runEnd] === "<" || str[runEnd] === ">")))))
+              ? " "
+              : "";
+          if (isFileDrive) return [lead + sepPrefix + "file://[redacted]" + trailSep, end];
+          if (/^unc$/i.test(scheme)) return [lead + sepPrefix + "UNC://[redacted]" + trailSep, end];
+          if (rest === "[redacted]" && !isZeroSlash) {
+            const sep0 = trailSep && !(urlStart > 0 && str[urlStart - 1] === "<" && str[end] === ">") ? " " : "";
+            const lowS = scheme.toLowerCase();
+            return [lead + sepPrefix + (SAFE_URI_PROTOCOL_RE.test(lowS + ":") && !isSecSch && !RE_SECRET_SCHEME_TAG.test(lowS) ? lowS + "://[redacted]" : "[redacted-target]") + sep0, end];
+          }
+          if (isZeroSlash) {
+            const hasAt = rest.includes("@");
+            if (!hasAt && end > noAtUntil) noAtUntil = end;
+            let zeroOk = hasAt || RE_TAG_ZERO_SLASH_OK.test(rest.length > 260 ? rest.slice(0, 260) : rest);
+            if (!zeroOk && rest.length > 260) zeroOk = hasTagLongZeroSlashCredOrTilde(str, afterIdx, end, zEndState);
+            if (!zeroOk && end < runEnd && (getTagZeroSlashLastCue(str, afterIdx, runEnd, zState) >= end || runLastAt >= end)) {
+              const cIdx = rest.indexOf(":");
+              if (cIdx >= 0 && cIdx <= 256 && cIdx + 1 < rest.length && !/[\/\\?#]/.test(rest.slice(0, cIdx)) && !(cIdx > 0 && /^(?:javascript|vbscript|data|blob)$/i.test(rest.slice(0, cIdx))) && !/^[0-9]{1,5}$/.test(rest.slice(cIdx + 1))) zeroOk = true;
+            }
+            if (!zeroOk) {
+              if (
+                end < runEnd &&
+                runLastAt < afterIdx &&
+                !str.startsWith("--~", end + 1) &&
+                skipTagCloserChainEnd(str, end, runEnd, zBarFailBox, true, true) === -1 &&
+                end > zBarrierEnd
+              ) {
+                zBarrierEnd = end;
+              }
+              return null;
+            }
+          }
+          const u = isZeroSlash ? scheme + "://" + rest : str.slice(urlStart, end);
+          const outTok = redactSingleTarget(u);
+          const sep = trailSep && !(urlStart > 0 && str[urlStart - 1] === "<" && str[end] === ">") ? " " : "";
+          return [lead + sepPrefix + outTok + sep, end];
+        },
+        true
+      );
+    };
+    s = runFieldUrlPass(s);
+    const fldProtoQCache = { end: -1, lastAt: -1, df: { c: -1, p: -1, t: -1, cl: -1 } };
+    s = replaceTagBalanced(
+      s,
+      RE_TAG_PROTO_REL,
+      (str, m, afterIdx, runEnd, runLastAt, authAtMemo) => {
+        if (m.index > 0 && str[m.index - 1] === ":" && hasTagSchemeBeforeColon(str, m.index - 1)) return null;
+        const leadSep = m.index > 0 && (str[m.index - 1] === "@" || str[m.index - 1] === ":" || hasTagProtoRelHeadBefore(str, m.index)) ? " " : "";
+        if (runEnd <= afterIdx) {
+          if (afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+            const qEnd = scanTagQuotedUriEnd(str, afterIdx, m.index, fldProtoQCache);
+            if (qEnd > afterIdx && isTagQuotedCredOrPath(str.slice(afterIdx, qEnd), false)) {
+              const sepQ = qEnd < str.length && (str[qEnd] === "<" || str[qEnd] === ">") ? " " : "";
+              return [leadSep + "UNC://[redacted]" + sepQ, qEnd];
+            }
+            return null;
+          }
+          return afterIdx < str.length && (str[afterIdx] === "<" || str[afterIdx] === ">") ? [leadSep + "UNC://[redacted] ", afterIdx] : null;
+        }
+        const end = splitBalancedTagUrlEnd(str, afterIdx, runEnd, runLastAt, authAtMemo);
+        if (end <= afterIdx) return null;
+        const sep = end < str.length && (str[end] === "<" || str[end] === ">" || (end < runEnd && ")]}|".includes(str[end]) && runLastAt > end)) ? " " : "";
+        return [leadSep + "UNC://[redacted]" + sep, end];
+      },
+      true
+    );
+    const beforeDanger = s;
+    let fieldDangerWsEnd = -1;
+    const fldDangerQCache = { end: -1, lastAt: -1, df: { c: -1, p: -1, t: -1, cl: -1 } };
+    s = replaceTagBalanced(
+      s,
+      RE_TAG_DANGEROUS,
+      (str, m, afterIdx, runEnd, runLastAt, authAtMemo) => {
+        if (isTagInAlphaSchemePrefix(str, m.index)) return null;
+        if (/\s/.test(m[0]) && m.index >= 3 && str.slice(m.index - 3, m.index) === "://") return null;
+        if (runEnd <= afterIdx && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+          const qEnd = scanTagQuotedUriEnd(str, afterIdx, m.index, fldDangerQCache);
+          if (qEnd > afterIdx) {
+            const sepQ = qEnd < str.length && (str[qEnd] === "<" || str[qEnd] === ">") ? " " : "";
+            return [m[1].toLowerCase() + ":[redacted]" + sepQ, qEnd];
+          }
+        }
+        let effEnd = runEnd;
+        if (!(m.index > 0 && str[m.index - 1] === "<") && runEnd < str.length && (str[runEnd] === "<" || str[runEnd] === ">")) {
+          if (fieldDangerWsEnd <= runEnd) {
+            let p = runEnd;
+            while (p < str.length && !' \t\n\r"\''.includes(str[p])) p += 1;
+            fieldDangerWsEnd = p;
+          }
+          effEnd = fieldDangerWsEnd;
+        }
+        if (
+          str.startsWith("[redacted]", afterIdx) &&
+          (afterIdx + 10 >= effEnd || ")]}|".includes(str[afterIdx + 10]))
+        ) return null;
+        const end = splitBalancedTagUrlEnd(str, afterIdx, effEnd, runLastAt, authAtMemo);
+        const sep = end < str.length && (str[end] === "<" || str[end] === ">") ? " " : "";
+        return [m[1].toLowerCase() + ":[redacted]" + sep, end];
+      },
+      true
+    );
+    if (s !== beforeDanger) {
+      s = runFieldUrlPass(s);
+    }
+    if (s.includes("\\\\")) {
+      const fldUncQCache = { end: -1, lastAt: -1, df: { c: -1, p: -1, t: -1, cl: -1 } };
+      s = replaceTagBalanced(
+        s,
+        RE_TAG_UNC_PREFIX,
+        (str, m, afterIdx, runEnd, runLastAt, authAtMemo) => {
+          if (m.index > 0 && str[m.index - 1] === ":" && hasTagSchemeBeforeColon(str, m.index - 1)) return null;
+          if (runEnd <= afterIdx) {
+            if (afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+              const qEnd = scanTagQuotedUriEnd(str, afterIdx, m.index, fldUncQCache);
+              if (qEnd > afterIdx && isTagQuotedCredOrPath(str.slice(afterIdx, qEnd), true)) {
+                const leadSepQ = m.index > 0 && (str[m.index - 1] === "@" || hasTagProtoRelHeadBefore(str, m.index)) ? " " : "";
+                const sepQ = qEnd < str.length && (str[qEnd] === "<" || str[qEnd] === ">") ? " " : "";
+                return [leadSepQ + "UNC://[redacted]" + sepQ, qEnd];
+              }
+            }
+            return null;
+          }
+          let b = 0, p = 0, c = 0, ok = false, okPos = -1, atPos = -1, colPos = -1, scanEnd = runEnd;
+          const nonPortCol = (endIdx) =>
+            colPos >= afterIdx &&
+            colPos + 1 < endIdx &&
+            !/^(?:\d{1,5}$|\[(?:local-path|redacted|defanged-uri:))/.test(str.slice(colPos + 1, endIdx));
+          for (let i = afterIdx; i < runEnd; i += 1) {
+            const ch = str[i];
+            if (ch === "/") { if (i === afterIdx) return null; ok = true; okPos = i; break; }
+            if (ch === "\\") { if (i === afterIdx) return null; ok = true; okPos = i; break; }
+            if (ch === "@" && i > afterIdx) { ok = true; okPos = atPos = i; break; }
+            if (ch === ":" && colPos < 0) colPos = i;
+            else if (ch === "[") b += 1;
+            else if (ch === "]") { if (b) b -= 1; else if (runLastAt <= i && !p && !c) { scanEnd = i; break; } }
+            else if (ch === "(") p += 1;
+            else if (ch === ")") { if (p) p -= 1; else if (runLastAt <= i && !b && !c) { scanEnd = i; break; } }
+            else if (ch === "{") c += 1;
+            else if (ch === "}") { if (c) c -= 1; else if (runLastAt <= i && !b && !p) { scanEnd = i; break; } }
+            else if (ch === "|" && !b && !p && !c && runLastAt <= i) { scanEnd = i; break; }
+          }
+          if (!ok && nonPortCol(scanEnd)) { ok = true; okPos = colPos; }
+          if (!ok) return null;
+          const end = splitBalancedTagUrlEnd(str, afterIdx, runEnd, runLastAt, authAtMemo);
+          if (end <= afterIdx || okPos >= end || (atPos >= 0 && atPos + 1 >= end && !nonPortCol(atPos))) return null;
+          const leadSep = m.index > 0 && (str[m.index - 1] === "@" || hasTagProtoRelHeadBefore(str, m.index)) ? " " : "";
+          const sep = end < str.length && (str[end] === "<" || str[end] === ">" || (end < runEnd && ")]}|".includes(str[end]) && runLastAt > end)) ? " " : "";
+          return [leadSep + "UNC://[redacted]" + sep, end];
+        },
+        true
+      );
+    }
     s = s
-      .replace(
-        /(?<![A-Za-z0-9])(?:(?:https?|wss?|ftp|file):[\\/]+|[A-Za-z][A-Za-z0-9+.-]{1,24}:[\\/]{2,})[^\s"'<>|)]+/gi,
-        (u) => redactSingleTarget(u)
-      )
-      .replace(
-        /(?<![A-Za-z0-9:/\\])\/\/(?:[^\s/?#"'<>|)\\]*@(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(?::\d+)?(?:[/?#\\][^\s"'<>|)]*)?|[A-Za-z0-9._-]+\/[^\s"'<>|)]+)/g,
-        "UNC://[redacted]"
-      )
-      .replace(/(?<![A-Za-z0-9:/\\])\\\\(?:[^\s\\/"'<>|)]*@[^\s"'<>|)]+|[^\s\\/"'<>|)]+\\[^\s"'<>|)]*)/g, "UNC://[redacted]")
-      .replace(/(?<![A-Za-z0-9])[A-Za-z]:[\\/](?![\\/])(?:[^\\/\s"'<>|)]+[\\/])+([^\\/\s"'<>|)]+)/g, "[local-path]/$1")
-      .replace(/(?<![A-Za-z0-9._-])\/(?:Users|home|root|private\/var|var\/folders|etc)\/[^\s"'<>|)]+/gi, (m) => {
-        const base = m.split("/").filter(Boolean).pop() || "redacted";
-        return "[local-path]/" + base.slice(0, 64);
+      .replace(/(?<![A-Za-z0-9])[A-Za-z]:[\\/](?![\\/])(?:(?:[^\\/\s"'<>|):]|:(?![\\/]{2}))+[\\/])+((?:[^\\/\s"'<>|):]|:(?![\\/]{2}))+)/g, "[local-path]/$1")
+      .replace(/(?<![A-Za-z0-9._-])\/(?:Users|home|root|private\/var|var\/folders|etc)\/(?:[^\s"'<>|):]|:(?!\/\/))+/gi, (m) => {
+        let base = m.split(/[\\/]+/).filter(Boolean).pop() || "redacted";
+        if (base.length > 64) {
+          let cut = 64;
+          const lb = base.lastIndexOf("[", cut - 1);
+          if (lb !== -1) {
+            const rb = base.indexOf("]", lb);
+            if (rb >= cut) cut = rb - lb <= 24 ? rb + 1 : lb;
+          }
+          base = base.slice(0, cut) || "redacted";
+        }
+        return "[local-path]/" + base;
       });
-    return sliceCodepoints(s, cap);
+    s = s
+      .replace(/<\|/g, "< |")
+      .replace(/\|>/g, "| >")
+      .replace(/<<\s*(\/?\s*SYS)\s*>>/gi, "< <$1> >")
+      .replace(/\[\s*(\/?\s*INST)\s*\]/gi, "[ $1 ]")
+      .replace(
+        /<\s*(\/?)\s*(sophon_untrusted_document|untrusted_document_data|untrusted_document_context|system-reminder|system_prompt|prompt_injection|system|assistant|user|developer|tool_call|tool_result|tool_response|function_calls?|invoke|instructions?)/gi,
+        "< $1$2"
+      )
+      .replace(/\s+/g, " ")
+      .trim();
+    if (s === prev) break;
+    }
+    const chars = Array.from(s);
+    if (chars.length <= cap) return s;
+    const sliced = chars.slice(0, cap).join("");
+    if (chars[cap] !== " ") {
+      const lastSp = sliced.lastIndexOf(" ");
+      if (lastSp > 0) {
+        const tailTok = sliced.slice(lastSp + 1);
+        if (
+          tailTok.includes("://") ||
+          (tailTok.includes("[") && !tailTok.includes("]")) ||
+          (tailTok.includes("<") && !tailTok.includes(">")) ||
+          RE_TAG_RAW_SCHEME_TRUNC.test(tailTok)
+        ) {
+          return sliced.slice(0, lastSp).trimEnd();
+        }
+      } else {
+        const rawM = RE_TAG_RAW_SCHEME_TRUNC.exec(sliced);
+        if (rawM) return sliced.slice(0, rawM.index).trimEnd();
+      }
+    }
+    return sliced.trimEnd();
   }
 
   function maskMetaIdentity(raw) {
@@ -2710,7 +5059,9 @@ return {
             ) {
               externalHyperlinksCount += 1;
             } else if (externalBeaconTargets.length < MAX_BEACON_LIST) {
-              externalBeaconTargets.push((relTypeShort || "external") + ": " + normalizedUriTarget.slice(0, 200));
+              const rawSafeType = (relTypeShort || "external").replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64);
+              const safeRelType = rawSafeType && !BEACON_SCHEME_LABEL_RE.test(rawSafeType) ? rawSafeType : "external";
+              externalBeaconTargets.push(safeRelType + ": " + redactSingleTarget(normalizedUriTarget));
             }
           } else if (target) {
             const { resolved, escapesRoot } = resolveInternalRelTarget(partName, target);
@@ -10911,18 +13262,202 @@ return {
   const PII_RE_B64_CHUNK = /^[A-Za-z0-9+/=]{8,}/;
   const PII_RE_AWS = /(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])/g;
   const PII_RE_GH = /(?<![A-Za-z0-9_])(?:(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,82})(?![A-Za-z0-9_])/g;
-  const PII_RE_ANTHROPIC = /(?<![A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{20,160}(?![A-Za-z0-9_-])/g;
-  const PII_RE_OPENAI = /(?<![A-Za-z0-9_-])sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{24,256}(?![A-Za-z0-9_-])/g;
+  const PII_RE_ANTHROPIC = /(?<![A-Za-z0-9_])sk-ant-[A-Za-z0-9_-]{20,160}(?![A-Za-z0-9_-])/g;
+  const PII_RE_OPENAI = /(?<![A-Za-z0-9_])sk-(?:proj|svcacct)-[A-Za-z0-9_-]{24,256}(?![A-Za-z0-9_-])|(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{24,256}(?![A-Za-z0-9_-])/g;
   const PII_RE_STRIPE = /(?<![A-Za-z0-9_])(?:sk|rk)_live_[A-Za-z0-9]{16,140}(?![A-Za-z0-9_])/g;
-  const PII_RE_SLACK = /(?<![A-Za-z0-9_-])(?:xox[baprs]-[0-9]{10,13}-[0-9A-Za-z-]{10,64}|xoxe(?:\.xox[bp])?-[0-9]+-[A-Za-z0-9_-]{16,256})(?![A-Za-z0-9_-])/g;
-  const PII_RE_GOOGLE_KEY = /(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])/g;
+  const PII_RE_SLACK = /(?<![A-Za-z0-9_])(?:xox[baprs]-[0-9]{10,13}-[0-9A-Za-z-]{10,64}|xoxe(?:\.xox[bp])?-[0-9]+-[A-Za-z0-9_-]{16,256})(?![A-Za-z0-9_-])/g;
+  const PII_RE_GOOGLE_KEY = /(?<![A-Za-z0-9_])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])/g;
+  function piiHasSchemeBefore2Slash(src, colonIdx) {
+    if (colonIdx < 2 || src[colonIdx] !== ":") return false;
+    let k = colonIdx - 1;
+    let firstLetter = -1;
+    while (k >= 0 && /[A-Za-z0-9+.-]/.test(src[k])) {
+      const c = src.charCodeAt(k);
+      if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) firstLetter = k;
+      k -= 1;
+    }
+    return firstLetter !== -1 && colonIdx - firstLetter >= 2;
+  }
+
   const PII_RE_URI_SCHEME =
-    /(?<![A-Za-z0-9+.-])(https?|wss?|ftp|file):[\\/]+|(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]{1,24}):[\\/]{2,}/gi;
-  const PII_RE_PROTO_REL_OR_UNC = /(?<![A-Za-z0-9:/\\])(\/\/|\\\\)/g;
-  const PII_RE_HOST_PORT_PREFIX =
-    /^(\[[0-9A-Fa-f:.]{2,64}\]|[A-Za-z0-9_-]{1,63}(?:\.[A-Za-z0-9_-]{1,63})*)(:[0-9]{1,5})?(?=$|[^A-Za-z0-9_-])/;
+    /(?<![A-Za-z0-9_+.-])([A-Za-z0-9_+.-]+):[\\/]{2,}|(?<![A-Za-z])(https?|wss?|ftp|sftp|ssh|mcp|file):[\\/](?![\\/])|(?<![A-Za-z])(https?|wss?|ftp|sftp|ssh|mcp|file|javascript|vbscript|data|blob):(?![\\/])/gi;
+  const PII_RE_SECRET_SCHEME =
+    /(?:^|[+_.-])(?:sk-(?:proj-|ant-|svcacct-|live|test|[a-z0-9]{10,64})|gh[pousr]_[a-z0-9_]{12,64}|github_pat_[a-z0-9_]{12,96}|xox[abceprs]-|glpat-|sq0[a-z]{3}-|aiza[a-z0-9_-]{12,64}|eyj[a-z0-9_-]{8,128}\.eyj)|(?:^|[^a-z0-9])(?:akia[a-z0-9]{16}|asia(?=[a-z0-9]{0,15}[0-9])[a-z0-9]{16})(?![a-z0-9])|(?:akia[a-z0-9]{16}|asia(?=[a-z0-9]{0,15}[0-9])[a-z0-9]{16})(?=https?|wss?|ftp|sftp|ssh|mcp|file|-scheme|$)/i;
+  function splitPiiSchemePrefix(raw) {
+    if (PII_RE_SECRET_SCHEME.test(raw)) return [0, raw, true];
+    const uIdx = raw.lastIndexOf("_");
+    let k = uIdx >= 0 ? uIdx + 1 : 0;
+    while (k < raw.length && /[0-9+.-]/.test(raw[k])) k += 1;
+    if (raw.length - k < 2 || !/[A-Za-z]/.test(raw[k])) return null;
+    return [k, raw.slice(k), false];
+  }
+  function isPiiQuotedStart(src, pos, urlStart, limit = src.length) {
+    if (pos >= limit) return -1;
+    const openQ = src[pos];
+    if (openQ !== "'" && openQ !== '"') return -1;
+    let qk = pos;
+    while (qk < limit && (src[qk] === "'" || src[qk] === '"')) qk += 1;
+    if (qk >= limit || /\s/.test(src[qk])) return -1;
+    const c0 = src[qk];
+    if (",;)]}!?>".includes(c0)) return -1;
+    if (c0 === "<") {
+      if (urlStart > 0 && src[urlStart - 1] === openQ && qk === pos + 1) return -1;
+    } else if (c0 === ":" || c0 === ".") {
+      if (qk + 1 >= limit || /\s/.test(src[qk + 1]) || '"\'<>.,;)]}!?'.includes(src[qk + 1])) return -1;
+    }
+    return qk;
+  }
+  function isPiiCommentCloseGt(src, gt, floor) {
+    let k = gt;
+    if (k > floor && src[k - 1] === "!") k -= 1;
+    let d = 0;
+    while (k > floor && src[k - 1] === "-") { k -= 1; d += 1; }
+    return d >= 2;
+  }
+  function piiDelimTailEnd(src, pos, limit, failBox) {
+    if (pos >= limit) return -1;
+    let p = pos;
+    if (")]}".includes(src[p])) {
+      if (p < (failBox.clOk || 0)) return failBox.clEnd;
+      if (p < (failBox.cl || 0)) return -1;
+      while (p < limit && ")]}".includes(src[p])) p += 1;
+      if (p >= limit) {
+        if (p > (failBox.cl || 0)) failBox.cl = p;
+        return -1;
+      }
+    }
+    const ch = src[p];
+    if (ch === "-") {
+      if (p < (failBox.cOk || 0)) {
+        if (p > pos && p > (failBox.clOk || 0)) { failBox.clOk = p; failBox.clEnd = failBox.cEnd; }
+        return failBox.cEnd;
+      }
+      if (p >= failBox.c) {
+        let k = p;
+        while (k < limit && src[k] === "-") k += 1;
+        const dEnd = k;
+        if (dEnd - p >= 2) {
+          if (k < limit && src[k] === "!") k += 1;
+          if (k < limit && (src[k] === ">" || src[k] === "~")) {
+            while (k < limit && (src[k] === ">" || src[k] === "~")) k += 1;
+            if (k < limit && !PII_RE_AUTH_WS_OR_QUOTE.test(src[k]) && !PII_RE_AFTER_DELIM_SCHEME.test(src.slice(k, Math.min(limit, k + 13)))) {
+              if (dEnd - 1 > (failBox.cOk || 0)) { failBox.cOk = dEnd - 1; failBox.cEnd = k; }
+              if (p > pos && p > (failBox.clOk || 0)) { failBox.clOk = p; failBox.clEnd = k; }
+              return k;
+            }
+          }
+        }
+        if (k > failBox.c) failBox.c = k;
+      }
+      if (p > pos && p > (failBox.cl || 0)) failBox.cl = p;
+      return -1;
+    }
+    if (ch === "|") {
+      if (p < (failBox.pOk || 0)) {
+        if (p > pos && p > (failBox.clOk || 0)) { failBox.clOk = p; failBox.clEnd = failBox.pEnd; }
+        return failBox.pEnd;
+      }
+      if (p >= failBox.p) {
+        let k = p;
+        while (k < limit && src[k] === "|") k += 1;
+        const pEnd = k;
+        if (k < limit && (src[k] === ">" || src[k] === "~")) {
+          while (k < limit && (src[k] === ">" || src[k] === "~")) k += 1;
+          if (k < limit && !PII_RE_AUTH_WS_OR_QUOTE.test(src[k]) && !PII_RE_AFTER_DELIM_SCHEME.test(src.slice(k, Math.min(limit, k + 13)))) {
+            if (pEnd > (failBox.pOk || 0)) { failBox.pOk = pEnd; failBox.pEnd = k; }
+            if (p > pos && p > (failBox.clOk || 0)) { failBox.clOk = p; failBox.clEnd = k; }
+            return k;
+          }
+        }
+        if (k > failBox.p) failBox.p = k;
+      }
+      if (p > pos && p > (failBox.cl || 0)) failBox.cl = p;
+      return -1;
+    }
+    if (p > pos && p > (failBox.cl || 0)) failBox.cl = p;
+    return -1;
+  }
+  const PII_RE_PROTO_REL_OR_UNC = /(?<![A-Za-z0-9/\\])([\\/]{2,})/g;
+  const PII_RE_IPV6_HOST_PREFIX = /^(\[[0-9A-Fa-f:.]{2,64}(?:%[A-Za-z0-9._~-]{1,32})?\])/;
+  const PII_RE_IDN_HOST_CP = /^[A-Za-z0-9_\p{L}\p{M}\p{N}-]$/u;
+
+  function piiIsHexCode(c) {
+    return (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102);
+  }
+
+  function piiMatchHostAtomLen(s, pos) {
+    const n = s.length;
+    if (pos >= n) return 0;
+    const c0 = s.charCodeAt(pos);
+    if (c0 === 37) {
+      return pos + 2 < n && piiIsHexCode(s.charCodeAt(pos + 1)) && piiIsHexCode(s.charCodeAt(pos + 2)) ? 3 : 0;
+    }
+    if ((c0 >= 48 && c0 <= 57) || (c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122) || c0 === 95 || c0 === 45) return 1;
+    if (c0 < 128) return 0;
+    const step =
+      c0 >= 0xd800 && c0 <= 0xdbff && pos + 1 < n && s.charCodeAt(pos + 1) >= 0xdc00 && s.charCodeAt(pos + 1) <= 0xdfff ? 2 : 1;
+    return PII_RE_IDN_HOST_CP.test(s.slice(pos, pos + step)) ? step : 0;
+  }
+
+  function piiMatchHostPortPrefix(s) {
+    const n = s.length;
+    if (n === 0) return null;
+    if (s.charCodeAt(0) === 91) {
+      const m = PII_RE_IPV6_HOST_PREFIX.exec(s);
+      if (!m) return null;
+      const hostEnd = m[1].length;
+      if (hostEnd < n && piiMatchHostAtomLen(s, hostEnd) > 0) return null;
+      if (hostEnd < n && s.charCodeAt(hostEnd) === 58) {
+        let d = hostEnd + 1;
+        while (d < n && s.charCodeAt(d) >= 48 && s.charCodeAt(d) <= 57 && d - (hostEnd + 1) <= 17) d += 1;
+        const dLen = d - (hostEnd + 1);
+        if (dLen >= 1 && dLen <= 16 && (d === n || piiMatchHostAtomLen(s, d) === 0)) {
+          return [s.slice(0, d), m[1]];
+        }
+      }
+      return [m[1], m[1]];
+    }
+    let i = 0;
+    let totalAtoms = 0;
+    while (i < n && totalAtoms < 253) {
+      const al = piiMatchHostAtomLen(s, i);
+      if (al === 0) break;
+      i += al;
+      totalAtoms += 1;
+    }
+    if (totalAtoms === 0) return null;
+    let lastGood = i;
+    while (i < n && s.charCodeAt(i) === 46 && totalAtoms < 253) {
+      let j = i + 1;
+      let lblAtoms = 0;
+      while (j < n && totalAtoms + 1 + lblAtoms < 253) {
+        const al = piiMatchHostAtomLen(s, j);
+        if (al === 0) break;
+        j += al;
+        lblAtoms += 1;
+      }
+      if (lblAtoms === 0) {
+        lastGood = i + 1;
+        i = lastGood;
+        break;
+      }
+      totalAtoms += 1 + lblAtoms;
+      i = j;
+      lastGood = i;
+    }
+    const hostOnly = s.slice(0, lastGood);
+    if (lastGood < n && s.charCodeAt(lastGood) === 58) {
+      let d = lastGood + 1;
+      while (d < n && s.charCodeAt(d) >= 48 && s.charCodeAt(d) <= 57 && d - (lastGood + 1) <= 17) d += 1;
+      const dLen = d - (lastGood + 1);
+      if (dLen >= 1 && dLen <= 16 && (d === n || piiMatchHostAtomLen(s, d) === 0)) {
+        return [s.slice(0, d), hostOnly];
+      }
+    }
+    return [hostOnly, hostOnly];
+  }
   const PII_RE_PRIVATE_IP_HOST =
-    /^(10(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|172\.(?:1[6-9]|2[0-9]|3[01])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2}|192\.168(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2})(:[0-9]{1,5})?$/;
+    /^(10(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|172\.(?:1[6-9]|2[0-9]|3[01])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2}|192\.168(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2})(:[0-9]{1,16})?$/;
   const PII_RE_PAN =
     /(?<![0-9A-Za-z])(?:[0-9]{4}[ -][0-9]{4}[ -][0-9]{4}[ -][0-9]{1,7}|[0-9]{4}[ -][0-9]{6}[ -][0-9]{4,5}|[0-9]{13,19})(?![0-9A-Za-z])/g;
   const PII_RE_SSN_DASH = /(?<![0-9A-Za-z-])([0-9]{3})-([0-9]{2})-([0-9]{4})(?![0-9A-Za-z-])/g;
@@ -10932,9 +13467,407 @@ return {
     /(?<![0-9A-Za-z])([1-8][0-9]{5}(?:19|20)[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])[0-9]{3}[0-9Xx])(?![0-9A-Za-z])/g;
   const PII_RE_IBAN = /(?<![A-Za-z0-9])([A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?)(?![A-Za-z0-9])/g;
   const PII_RE_JWT =
-    /(?<![A-Za-z0-9_-])(eyJ[A-Za-z0-9_-]{8,512})\.(eyJ[A-Za-z0-9_-]{8,8192})\.([A-Za-z0-9_-]{16,1024})(?![A-Za-z0-9_-])/g;
+    /(?<![A-Za-z0-9_])(eyJ[A-Za-z0-9_-]{8,512})\.(eyJ[A-Za-z0-9_-]{8,8192})\.([A-Za-z0-9_-]{16,1024})(?![A-Za-z0-9_-])/g;
   const PII_RE_EMAIL =
-    /(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{1,64})@([A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,6})(?![A-Za-z0-9._%+-])/g;
+    /(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{1,64})@((?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.){1,6}[A-Za-z]{2,16})(?![A-Za-z0-9._%+]|-[A-Za-z0-9])/g;
+  const PII_RE_ORPHAN_CRED_PREFIX =
+    /(?<![A-Za-z0-9_+.-])([A-Za-z0-9_+.-]+):([\\/]{2,})|(?<![A-Za-z])(https?|ftp|sftp|ssh|wss?|mcp|file):([\\/])(?![\\/])|(?<![A-Za-z0-9/\\])([\\/]{2,})|(?<![A-Za-z])(https?|ftp|sftp|ssh|wss?|mcp|file):(?![\\/])/gi;
+  const PII_RE_ZERO_SLASH_ORPHAN_OK =
+    /^(?!(?:javascript|vbscript|data|blob):)(?:[^\s"'/?#:]{0,256}:[^\s"'<>/?#]+(?:[/\\<>]|[?#][^\s"'])|[^\s"'<>/?#:]{1,256}:[/\\][^\s"'<>]+)/i;
+  function hasPiiZeroSlashOrphanOk(src, afterIdx, zState) {
+    if (afterIdx >= zState.wsEnd) {
+      PII_RE_WS_ONLY.lastIndex = afterIdx;
+      const wm = PII_RE_WS_ONLY.exec(src);
+      zState.wsEnd = wm ? wm.index : src.length;
+      let lc = -1;
+      let lt = -1;
+      for (let k = zState.wsEnd - 1; k >= afterIdx; k -= 1) {
+        const c = src[k];
+        if (lt === -1 && c === "~") lt = k;
+        if (lc === -1 && (c === "/" || c === "\\" || c === "<" || c === ">" || ((c === "?" || c === "#") && k + 1 < zState.wsEnd && src[k + 1] !== '"' && src[k + 1] !== "'"))) {
+          lc = k;
+        }
+        if (lc !== -1 && lt !== -1) break;
+      }
+      zState.lastCue = lc;
+      zState.lastTilde = lt;
+      zState.nextCol = -2;
+      zState.nextStop = -2;
+    }
+    if (zState.lastCue <= afterIdx && zState.lastTilde <= afterIdx) return false;
+    if (zState.nextStop !== -1 && zState.nextStop < afterIdx) {
+      let st = zState.wsEnd;
+      for (let k = afterIdx; k < zState.wsEnd; k += 1) {
+        const c = src[k];
+        if (c === '"' || c === "'" || c === "/" || c === "\\" || c === "?" || c === "#") { st = k; break; }
+      }
+      zState.nextStop = st;
+    }
+    if (zState.nextCol !== -1 && zState.nextCol < afterIdx) {
+      const ci = src.indexOf(":", afterIdx);
+      zState.nextCol = ci !== -1 && ci < zState.wsEnd ? ci : -1;
+    }
+    const k = zState.nextCol;
+    if (k === -1 || k >= zState.nextStop) return false;
+    if (k > afterIdx && k - afterIdx <= 10 && /^(?:javascript|vbscript|data|blob)$/i.test(src.slice(afterIdx, k))) return false;
+    if (k + 1 < zState.wsEnd && (src[k + 1] === "/" || src[k + 1] === "\\")) return true;
+    return (
+      k + 1 < zState.wsEnd &&
+      src[k + 1] !== '"' &&
+      src[k + 1] !== "'" &&
+      (zState.lastCue > k + 1 || (src[afterIdx] !== "~" && zState.lastTilde > k + 1))
+    );
+  }
+  const PII_RE_ALREADY_DEF_SCHEME =
+    /^(?:hxxps?|fxp|fxle|wxs|wxss|sxtp|sxh|mxp|UNC|redacted-scheme|[a-z][a-z0-9+.-]{0,24}-scheme)$/i;
+  const PII_RE_SAFE_HTML_TAG = /^(?:<(?:br|hr)\s*\/?>|<\/(?:p|div|span|a|td|th|li|code|pre|h[1-6])>)/i;
+  const PII_RE_INNER_ANGLE_URL =
+    /^(?:<*(?:(?:!--|--)\|*|\|+))?(?:\/\/|\\\\|(?:https?|wss?|ftp|sftp|ssh|mcp|file):[\\/]|(?:javascript|vbscript|data|blob)(?:&#0*58;?|&#x0*3a;?|&colon;|:)|[A-Za-z][A-Za-z0-9+.-]+:[\\/]{2})/i;
+  function isPiiInnerAngleUrl(s, o, lim) {
+    if (PII_RE_INNER_ANGLE_URL.test(s.slice(o, Math.min(lim, o + 70)))) return true;
+    if (o + 70 >= lim) return false;
+    let p = o;
+    while (p < lim && s[p] === "<") p += 1;
+    if (p + 2 < lim && s[p] === "!" && s[p + 1] === "-" && s[p + 2] === "-") p += 3;
+    else if (p + 1 < lim && s[p] === "-" && s[p + 1] === "-") p += 2;
+    while (p < lim && s[p] === "|") p += 1;
+    if (p >= lim) return false;
+    if (PII_RE_INNER_ANGLE_URL.test(s.slice(p, Math.min(lim, p + 70)))) return true;
+    if (!((s[p] >= "A" && s[p] <= "Z") || (s[p] >= "a" && s[p] <= "z"))) return false;
+    let q = p + 1;
+    while (q < lim && /[A-Za-z0-9+.-]/.test(s[q])) q += 1;
+    return q > p + 1 && q + 2 < lim && s[q] === ":" && (s[q + 1] === "/" || s[q + 1] === "\\") && (s[q + 2] === "/" || s[q + 2] === "\\");
+  }
+  const PII_RE_CHAIN_DEFANGED_TOK =
+    /^(?:\(\/?_INST_\)|\(\(\/?_SYS_\)\)|\[DEFANGED_DELIMITER\]|\[defanged-uri:[a-z0-9+.-]+\]|[\[(<]\s*(?:\/\s*)?INST\s*[\])>]|<{2,}\s*(?:\/\s*)?SYS\s*>{2,})/i;
+  const PII_RE_RAW_INST_SYS_AT = /^(?:[\[(<]\s*(?:\/\s*)?INST\s*[\])>]|<{2,}\s*(?:\/\s*)?SYS\s*>{2,})/i;
+  const PII_RE_DIRECT_ORPHAN_EXEMPT =
+    /^(?:\d{1,5}(?:[)\]}|<>]|$)|\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+)\](?:[)\]}|<>]|$))/i;
+  const PII_RE_CHAIN_COLON_CONT = /^(\d{1,5}|\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+)\])(?=[<>])/i;
+  const PII_RE_INNER_ORPHAN_EXEMPT = /^\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+)\](?:[)\]}|<>]|$)/i;
+  const PII_RE_IPV6_LIT_AT = /^\[[0-9A-Fa-f:.]{2,45}(?:[%_][A-Za-z0-9_.-]{1,16})?\]/;
+  const PII_RE_SKIP_PH_AT = /^\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+|(?:REDACTED|STRIPPED_INJECTION):[^\]\s]{1,64})\]/i;
+  const PII_RE_PH_AT = /^\[(?:REDACTED|STRIPPED_INJECTION):/i;
+  function skipPiiCloserChainEnd(s, start, lim, failBox, allowTilde = false, checkWsQuote = false, allowPunc = false) {
+    let effLim = lim;
+    if (checkWsQuote) {
+      if (failBox && failBox.wsBase !== undefined && start >= failBox.wsBase && start <= failBox.wsLim) {
+        effLim = Math.min(lim, failBox.wsLim);
+      } else {
+        PII_RE_WS_ONLY.lastIndex = start;
+        const wm = PII_RE_WS_ONLY.exec(s);
+        const w = wm ? wm.index : s.length;
+        if (failBox) {
+          failBox.wsBase = start;
+          failBox.wsLim = w;
+        }
+        effLim = Math.min(lim, w);
+      }
+    }
+    if (failBox) {
+      if (failBox.fLim !== effLim || failBox.fPunc !== allowPunc) {
+        failBox.f = -1;
+        failBox.fLim = effLim;
+        failBox.fPunc = allowPunc;
+      }
+      if (start < failBox.f) return -1;
+    }
+    let pt = start;
+    while (pt < effLim) {
+      const prev = pt;
+      while (pt < effLim && (")]|}".includes(s[pt]) || (allowTilde && s[pt] === "~") || (allowPunc && ",;.!".includes(s[pt])))) {
+        if (s[pt] === "]" && pt + 1 < effLim && s[pt + 1] === "(") {
+          if (failBox && pt > failBox.f) failBox.f = pt;
+          return -1;
+        }
+        pt += 1;
+      }
+      if (pt < effLim && s[pt] === "[") {
+        if (s.startsWith("[DEFANGED_DELIMITER]", pt)) { pt += 20; continue; }
+        if (s.startsWith("[img:DEFANGED_DELIMITER]", pt)) { pt += 24; continue; }
+      }
+      if (pt < effLim && s[pt] === ">") {
+        while (pt < effLim && s[pt] === ">") pt += 1;
+        continue;
+      }
+      if (pt < effLim && s[pt] === "<") {
+        let g = pt + 1;
+        while (g < effLim && s[g] !== ">" && s[g] !== "<" && s[g] !== '"' && s[g] !== "'" && !"/\\?#".includes(s[g])) {
+          g += 1;
+        }
+        if (g < effLim && s[g] === ">") {
+          pt = g + 1;
+          continue;
+        }
+        if (g < effLim && s[g] === "<") {
+          let cm = failBox ? failBox.cm : null;
+          if (!failBox || !cm || failBox.cmLim !== effLim || pt < failBox.cmBase) {
+            const base = failBox && failBox.base !== undefined && failBox.base <= pt ? failBox.base : pt;
+            cm = new Map();
+            const stk = [];
+            for (let p = base; p < effLim; p += 1) {
+              const pc = s[p];
+              if (pc === '"' || pc === "'" || "/\\?#".includes(pc)) {
+                stk.length = 0;
+              } else if (pc === "<") {
+                stk.push(p);
+              } else if (pc === ">" && stk.length > 0) {
+                cm.set(stk.pop(), p + 1);
+              }
+            }
+            if (failBox) {
+              failBox.cm = cm;
+              failBox.cmLim = effLim;
+              failBox.cmBase = base;
+            }
+          }
+          const closeAfter = cm.get(pt);
+          if (closeAfter !== undefined) {
+            pt = closeAfter;
+            continue;
+          }
+        }
+        if (failBox && pt > failBox.f) failBox.f = pt;
+        return -1;
+      }
+      if (pt === prev) break;
+    }
+    const ok =
+      pt < effLim &&
+      ("/\\".includes(s[pt]) ||
+        ("?#".includes(s[pt]) && pt + 1 < effLim && (!checkWsQuote || !PII_RE_AUTH_WS_OR_QUOTE.test(s[pt + 1]))));
+    if (ok) return pt;
+    if (failBox && pt > failBox.f) failBox.f = pt;
+    return -1;
+  }
+  function pipePiiGtPathEndCached(s, pipeIdx, lim, failBox, checkWsQuote = false) {
+    let effLim = lim;
+    if (checkWsQuote) {
+      if (failBox && failBox.wsBase !== undefined && pipeIdx >= failBox.wsBase && pipeIdx <= failBox.wsLim) {
+        effLim = Math.min(lim, failBox.wsLim);
+      } else {
+        PII_RE_WS_ONLY.lastIndex = pipeIdx;
+        const wm = PII_RE_WS_ONLY.exec(s);
+        const w = wm ? wm.index : s.length;
+        if (failBox) {
+          failBox.wsBase = pipeIdx;
+          failBox.wsLim = w;
+        }
+        effLim = Math.min(lim, w);
+      }
+    }
+    if (failBox.pfLim !== effLim) {
+      failBox.pf = -1;
+      failBox.pfLim = effLim;
+    }
+    if (pipeIdx < failBox.pf) return -1;
+    let k = pipeIdx;
+    while (k < effLim && s[k] === "|") k += 1;
+    if (k >= effLim || s[k] !== ">") {
+      if (k > failBox.pf) failBox.pf = k;
+      return -1;
+    }
+    while (k < effLim && s[k] === ">") k += 1;
+    const r = skipPiiCloserChainEnd(s, k, effLim, failBox, false, checkWsQuote);
+    if (r === -1 && failBox.f > failBox.pf) failBox.pf = failBox.f;
+    return r;
+  }
+  function hasPiiDirectOrphanCol(s, p, rEnd) {
+    return (
+      p < rEnd &&
+      s[p] === ":" &&
+      p + 1 < rEnd &&
+      !"/\\?#)]}|".includes(s[p + 1]) &&
+      !PII_RE_DIRECT_ORPHAN_EXEMPT.test(s.slice(p + 1, Math.min(rEnd, p + 48)))
+    );
+  }
+  function hasPiiAngleChainOrphanCol(s, pIdx, rEnd, memo) {
+    if (pIdx >= rEnd || !"<>([:".includes(s[pIdx])) return false;
+    if (memo.s !== -1 && memo.s <= pIdx && pIdx < memo.e) {
+      if (!memo.u || pIdx < memo.us) return memo.h >= pIdx;
+      if (memo.ha < pIdx) return false;
+      if (memo.h >= pIdx) return true;
+    }
+    let k = pIdx;
+    let hit = -1;
+    let hitAll = -1;
+    let endedUnclosed = false;
+    let unclStart = -1;
+    while (k < rEnd) {
+      const ch = s[k];
+      if (ch === ">") {
+        while (k < rEnd && s[k] === ">") k += 1;
+        continue;
+      }
+      if (ch === ":") {
+        if (hasPiiDirectOrphanCol(s, k, rEnd)) {
+          hit = k;
+          if (k > hitAll) hitAll = k;
+          break;
+        }
+        const cm = PII_RE_CHAIN_COLON_CONT.exec(s.slice(k + 1, Math.min(rEnd, k + 48)));
+        if (cm) {
+          k += 1 + cm[1].length;
+          continue;
+        }
+        break;
+      }
+      if (ch === "(" || ch === "[" || ch === "<") {
+        const dm = PII_RE_CHAIN_DEFANGED_TOK.exec(s.slice(k, Math.min(rEnd, k + 32)));
+        if (dm) {
+          k += dm[0].length;
+          continue;
+        }
+      }
+      if (ch !== "<") break;
+      let o = k;
+      while (o < rEnd && s[o] === "<") o += 1;
+      if (o < rEnd && isPiiInnerAngleUrl(s, o, rEnd)) {
+        if (memo.ng === -2 || o < memo.ngF || (memo.ng !== -1 && o > memo.ng)) { memo.ngF = o; memo.ng = s.indexOf(">", o); }
+        if (memo.nl === -2 || o < memo.nlF || (memo.nl !== -1 && o > memo.nl)) { memo.nlF = o; memo.nl = s.indexOf("<", o); }
+        const gt = memo.ng;
+        const lt = memo.nl;
+        if (gt !== -1 && gt < rEnd && (lt === -1 || lt >= rEnd || gt < lt)) {
+          let ge = gt;
+          while (ge < rEnd && s[ge] === ">") ge += 1;
+          k = ge;
+          continue;
+        }
+        if (gt === -1 || gt >= rEnd) break;
+      }
+      let d = 1;
+      let m = k + 1;
+      let seenDelim = false;
+      let sawNestedClose = false;
+      let hitBeforeDelim = -1;
+      let hitAny = -1;
+      while (m < rEnd && d > 0) {
+        const mc = s[m];
+        if (mc === "<") {
+          d += 1;
+          m += 1;
+          continue;
+        }
+        if (mc === ">") {
+          if (d >= 2) sawNestedClose = true;
+          d -= 1;
+          m += 1;
+          continue;
+        }
+        if (mc === ":") {
+          if (
+            m + 1 < rEnd &&
+            !"/\\?#)]}|>".includes(s[m + 1]) &&
+            (s[m + 1] === "<" || !PII_RE_INNER_ORPHAN_EXEMPT.test(s.slice(m + 1, Math.min(rEnd, m + 48))))
+          ) {
+            hitAny = m;
+            if (!seenDelim || d >= 2 || sawNestedClose) hitBeforeDelim = m;
+          }
+        } else if (d === 1 && "/\\?#)]}|".includes(mc)) {
+          seenDelim = true;
+        }
+        m += 1;
+      }
+      if (hitAny > hitAll) hitAll = hitAny;
+      if (d === 0) {
+        if (hitAny > hit) hit = hitAny;
+        k = m;
+        continue;
+      }
+      if (hitBeforeDelim > hit) hit = hitBeforeDelim;
+      endedUnclosed = true;
+      unclStart = k;
+      k = m;
+      break;
+    }
+    if (!endedUnclosed && k < rEnd) {
+      let tailAuthCol = false;
+      if (k > pIdx && !isPiiInnerAngleUrl(s, k, rEnd) && !PII_RE_AFTER_DELIM_SCHEME.test(s.slice(k, Math.min(rEnd, k + 13)))) {
+        let t = k;
+        let hasC = false;
+        while (
+          t < rEnd &&
+          !"/\\?#)]}|<>@\"'".includes(s[t]) &&
+          !(s[t] === "[" && (s.startsWith("[DEFANGED_DELIMITER]", t) || s.startsWith("[img:DEFANGED_DELIMITER]", t)))
+        ) {
+          if (s[t] === ":") hasC = true;
+          t += 1;
+        }
+        if (hasC && t < rEnd) {
+          const pf = memo.pf || (memo.pf = { f: -1 });
+          const hasPathTail =
+            "/\\".includes(s[t]) ||
+            ("?#".includes(s[t]) && t + 1 < rEnd) ||
+            (s[t] === "|" && pipePiiGtPathEndCached(s, t, rEnd, pf) !== -1) ||
+            ((s[t] === ">" || s[t] === "<" || s[t] === "[") && skipPiiCloserChainEnd(s, t, rEnd, pf, true) !== -1);
+          if (hasPathTail) {
+            let se = t;
+            for (let c = t - 1; c >= k; c -= 1) {
+              if (s[c] === ":") {
+                const sg = s.slice(c + 1, se);
+                if (sg && !/^\d{1,5}$/.test(sg) && !PII_RE_INNER_ORPHAN_EXEMPT.test(s.slice(c + 1, Math.min(rEnd, c + 48)))) {
+                  tailAuthCol = true;
+                  break;
+                }
+                se = c;
+              }
+            }
+          }
+        }
+      }
+      if (
+        hasPiiDirectOrphanCol(s, k, rEnd) ||
+        tailAuthCol ||
+        (k > pIdx &&
+          (s[k] === "/" ||
+            s[k] === "\\" ||
+            ((s[k] === "?" || s[k] === "#") && k + 1 < rEnd) ||
+            (s[k] === "|" && pipePiiGtPathEndCached(s, k, rEnd, memo.pf || (memo.pf = { f: -1 })) !== -1)))
+      ) {
+        hit = k;
+        if (k > hitAll) hitAll = k;
+      }
+    }
+    if (k > memo.e || memo.s === -1 || (memo.u && (!endedUnclosed || unclStart > memo.us))) {
+      memo.s = pIdx;
+      memo.e = k;
+      memo.h = hit;
+      memo.ha = hitAll;
+      memo.u = endedUnclosed;
+      memo.us = unclStart;
+    }
+    return hit >= pIdx;
+  }
+  function isPiiBenignHtmlBreakAt(src, pos, afterIdx, firstColon, wsEnd, chainMemo, isIpv6Host = false) {
+    if (src[pos] === ">") {
+      if (firstColon < afterIdx) {
+        const hostPart = src.slice(afterIdx, pos);
+        if (!(isIpv6Host || hostPart.includes(".") || /^localhost$/i.test(hostPart))) return false;
+      } else {
+        if (firstColon === pos - 1) return false;
+        const hostPart = src.slice(afterIdx, firstColon);
+        const portPart = src.slice(firstColon + 1, pos);
+        if (!(/^\d{1,5}$/.test(portPart) && (isIpv6Host || hostPart.includes(".") || /^localhost$/i.test(hostPart)))) return false;
+      }
+      return !hasPiiAngleChainOrphanCol(src, pos, wsEnd, chainMemo);
+    }
+    if (src[pos] !== "<") return false;
+    const tm = PII_RE_SAFE_HTML_TAG.exec(src.slice(pos, pos + 16));
+    if (!tm) return false;
+    if (firstColon >= afterIdx) {
+      if (firstColon === pos - 1) return false;
+      const hostPart = src.slice(afterIdx, firstColon);
+      const portPart = src.slice(firstColon + 1, pos);
+      if (!(/^\d{1,5}$/.test(portPart) && (isIpv6Host || hostPart.includes(".") || /^localhost$/i.test(hostPart)))) return false;
+    }
+    const afterTag = pos + tm[0].length;
+    if (afterTag < wsEnd && (src[afterTag] === "/" || src[afterTag] === "\\" || ((src[afterTag] === "?" || src[afterTag] === "#") && afterTag + 1 < wsEnd))) {
+      return false;
+    }
+    return !hasPiiAngleChainOrphanCol(src, afterTag, wsEnd, chainMemo);
+  }
+  const PII_RE_ORPHAN_STOP = /[ \t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"'<>]/g;
+  const PII_RE_WS_ONLY = /[ \t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/g;
   const PII_RE_PHONE_INTL =
     /(?<![0-9A-Za-z+])\+[1-9][0-9]{0,2}[ .-]\(?[0-9]{2,4}\)?[ .-][0-9]{3,4}[ .-][0-9]{3,4}(?![0-9A-Za-z])/g;
   const PII_RE_PHONE_US_PAREN = /(?<![0-9A-Za-z])\([2-9][0-9]{2}\)[ .-]?[2-9][0-9]{2}[ .-][0-9]{4}(?![0-9A-Za-z])/g;
@@ -10943,7 +13876,7 @@ return {
   const PII_RE_PRIVATE_IP =
     /(?<![0-9A-Za-z.])(10(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|172\.(?:1[6-9]|2[0-9]|3[01])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2}|192\.168(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2})(?![0-9A-Za-z.])/g;
   const PII_RE_LOCAL_PATH =
-    /(?<![A-Za-z0-9_])(?:(\/(?:Users|home)\/)([A-Za-z0-9._-]{1,48})(\/)?|([A-Za-z]:\\Users\\)([A-Za-z0-9._-]{1,48})(\\)?)/g;
+    /(?<![A-Za-z0-9_:/\\])(?:(\/(?:Users|home)\/)([A-Za-z0-9._-]{1,48})(\/)?|([A-Za-z]:\\Users\\)([A-Za-z0-9._-]{1,48})(\\)?)/g;
 
   function piiWellFormed(str) {
     const s = String(str === undefined || str === null ? "" : str);
@@ -11144,6 +14077,7 @@ return {
   }
 
   function piiMaskHostPort(hostPort) {
+    if (!hostPort || hostPort.startsWith(":")) return "[redacted]" + (hostPort || "");
     const ipm = PII_RE_PRIVATE_IP_HOST.exec(hostPort);
     if (!ipm) return hostPort;
     const p = ipm[1].split(".");
@@ -11198,91 +14132,996 @@ return {
       pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-001", "google_api_key", "high", "AIza****" + m[0].slice(-4));
     }
 
-    PII_RE_URI_SCHEME.lastIndex = 0;
-    while ((m = PII_RE_URI_SCHEME.exec(src)) !== null) {
-      const scheme = (m[1] || m[2]).toLowerCase();
-      const authStart = m.index + m[0].length;
-      const scanLimit = Math.min(src.length, authStart + 512);
+    const PII_RE_EXAMPLE_PLACEHOLDER =
+      /^(?:(?:my|your|test|dummy|fake|sample)[_.-]?)?example(?:[_.-]?(?:pass(?:word)?|secret|token|key|api[_.-]?key|auth|cred(?:ential)?|user|value|string|1234?5?6?|0+))?$/i;
+    const isValidPiiHostLen = (h) => {
+      const hCp = piiCpLenStr(h);
+      const maxLen = h.includes("%") ? 759 : 253;
+      return hCp >= 1 && hCp <= maxLen;
+    };
+    const isLikelySingleTokenUserinfo = (u) => {
+      const uLen = piiCpLenStr(u);
+      if (uLen >= 2 && uLen <= 128 && (u.endsWith("<") || u.endsWith(">") || u.includes("#"))) return true;
+      if (uLen < 8 || uLen > 128) return false;
+      const low = u.toLowerCase();
+      if (!u.includes("@") && (PII_PLACEHOLDER_PASSWORDS.has(low) || PII_RE_EXAMPLE_PLACEHOLDER.test(low) || /^[*xX]+$/.test(u))) return false;
+      return /[0-9]/.test(u) || (/[A-Z]/.test(u) && /[a-z]/.test(u)) || /[_~+=-]/.test(u) || uLen >= 16;
+    };
+    const scanPiiAuthority = (authStart, scanLimit, hasSlashes = true, scheme = "", urlStart = authStart) => {
       let authEnd = authStart;
+      let seenColon = false;
+      let inB = 0;
+      let inP = 0;
+      let inC = 0;
+      let stoppedEarly = false;
+      let hostStart = authStart;
+      let hostDirty = false;
+      const credMemo = { start: -1, stop: -1, lastAt: -1, lastColonBeforeAt: -1, hasTail: false, lastNonEmailAt: -1 };
+      const isHostDone = (idx) => !hostDirty && idx > hostStart && idx - hostStart <= 260 && PII_RE_PLAIN_HOST.test(src.slice(hostStart, idx));
+      const shouldBreakHost = (idx, nextIdx) =>
+        isHostDone(idx) && !piiContinuesCredAuthority(src, nextIdx, scanLimit, credMemo);
+      const qk0 = isPiiQuotedStart(src, authEnd, urlStart, scanLimit);
+      if (qk0 > authEnd) {
+        authEnd = qk0;
+        hostDirty = true;
+      }
       while (authEnd < scanLimit) {
         const ch = src[authEnd];
-        if (/\s/.test(ch) || ch === "/" || ch === "?" || ch === "#" || ch === '"' || ch === "'" || ch === "<" || ch === ">" || ch === "\\") {
+        if (ch === "#") {
+          if (inB > 0 || piiContinuesCredAuthority(src, authEnd + 1, scanLimit, credMemo)) {
+            hostDirty = true;
+            authEnd += 1;
+            continue;
+          }
+          stoppedEarly = true;
           break;
         }
+        if (/\s/.test(ch) || ch === "/" || ch === "?" || ch === '"' || ch === "'" || ch === "\\") {
+          stoppedEarly = true;
+          break;
+        }
+        if (ch === ">") {
+          if (
+            shouldBreakHost(authEnd, authEnd + 1) ||
+            PII_RE_AFTER_DELIM_SCHEME.test(src.slice(authEnd + 1, Math.min(scanLimit, authEnd + 13)))
+          ) {
+            stoppedEarly = true;
+            break;
+          }
+          hostDirty = true;
+          authEnd += 1;
+          continue;
+        }
+        if (ch === "@") {
+          hostStart = authEnd + 1;
+          hostDirty = false;
+          authEnd += 1;
+          continue;
+        }
+        if (ch === "<") {
+          let k = authEnd + 1;
+          while (k < scanLimit && !/\s/.test(src[k]) && src[k] !== ">" && src[k] !== "<" && src[k] !== "@") {
+            k += 1;
+          }
+          if (k < scanLimit && src[k] === ">") {
+            let gEnd = k;
+            while (gEnd < scanLimit && src[gEnd] === ">") gEnd += 1;
+            if (shouldBreakHost(authEnd, gEnd)) {
+              stoppedEarly = true;
+              break;
+            }
+            if (gEnd < scanLimit) {
+              hostDirty = true;
+              authEnd = gEnd;
+              continue;
+            }
+          }
+          if (PII_RE_AFTER_DELIM_SCHEME.test(src.slice(authEnd + 1, Math.min(scanLimit, authEnd + 13)))) {
+            stoppedEarly = true;
+            break;
+          }
+          hostDirty = true;
+          authEnd += 1;
+          continue;
+        }
+        if (ch === "[") {
+          inB += 1;
+        } else if (ch === "]") {
+          if (inB > 0) {
+            inB -= 1;
+          } else if (
+            (authEnd + 1 < scanLimit && src[authEnd + 1] === "(") ||
+            shouldBreakHost(authEnd, authEnd + 1) ||
+            PII_RE_AFTER_DELIM_SCHEME.test(src.slice(authEnd + 1, Math.min(scanLimit, authEnd + 13)))
+          ) {
+            stoppedEarly = true;
+            break;
+          } else {
+            hostDirty = true;
+          }
+        } else if (ch === "(") {
+          inP += 1;
+        } else if (ch === ")") {
+          if (inP > 0) {
+            inP -= 1;
+          } else if (
+            shouldBreakHost(authEnd, authEnd + 1) ||
+            PII_RE_AFTER_DELIM_SCHEME.test(src.slice(authEnd + 1, Math.min(scanLimit, authEnd + 13)))
+          ) {
+            stoppedEarly = true;
+            break;
+          } else {
+            hostDirty = true;
+          }
+        } else if (ch === "{") {
+          inC += 1;
+        } else if (ch === "}") {
+          if (inC > 0) {
+            inC -= 1;
+          } else if (
+            shouldBreakHost(authEnd, authEnd + 1) ||
+            PII_RE_AFTER_DELIM_SCHEME.test(src.slice(authEnd + 1, Math.min(scanLimit, authEnd + 13)))
+          ) {
+            stoppedEarly = true;
+            break;
+          } else {
+            hostDirty = true;
+          }
+        } else if (ch === "|") {
+          if (
+            shouldBreakHost(authEnd, authEnd + 1) ||
+            PII_RE_AFTER_DELIM_SCHEME.test(src.slice(authEnd + 1, Math.min(scanLimit, authEnd + 13)))
+          ) {
+            stoppedEarly = true;
+            break;
+          }
+          hostDirty = true;
+        } else if (ch === ";" || ch === ",") {
+          if (
+            shouldBreakHost(authEnd, authEnd + 1) ||
+            PII_RE_AFTER_DELIM_SCHEME.test(src.slice(authEnd + 1, Math.min(scanLimit, authEnd + 13))) ||
+            (!seenColon && (!piiContinuesCredAuthority(src, authEnd + 1, scanLimit, credMemo) || (!hasSlashes && scheme === "file")))
+          ) {
+            stoppedEarly = true;
+            break;
+          }
+          hostDirty = true;
+        }
+        if (ch === ":") seenColon = true;
         authEnd += 1;
       }
-      if (authEnd <= authStart) continue;
-      const authority = src.slice(authStart, authEnd);
-      const atIdx = authority.lastIndexOf("@");
-      if (atIdx <= 0) continue;
-      const hm = PII_RE_HOST_PORT_PREFIX.exec(authority.slice(atIdx + 1));
-      if (!hm) continue;
-      const hostOnly = hm[1];
-      if (hostOnly.length < 2 || hostOnly.length > 128) continue;
-      const hostPort = hm[0];
-      const spanEnd = authStart + atIdx + 1 + hostPort.length;
-      const userinfo = authority.slice(0, atIdx);
-      const colonIdx = userinfo.indexOf(":");
-      let credMask = "";
-      if (colonIdx < 0) {
-        if (userinfo.length < 2 || userinfo.length > 128) continue;
-        const lowTok = userinfo.toLowerCase();
-        if (PII_PLACEHOLDER_PASSWORDS.has(lowTok) || lowTok.includes("example") || /^[*xX]+$/.test(userinfo) || lowTok === "git" || lowTok === "user" || lowTok === "anonymous") continue;
-        credMask = "****@";
-      } else {
-        const user = userinfo.slice(0, colonIdx);
-        const pass = userinfo.slice(colonIdx + 1);
-        if (user.length > 128 || pass.length < 2 || pass.length > 128) continue;
-        const lowPass = pass.toLowerCase();
-        if (PII_PLACEHOLDER_PASSWORDS.has(lowPass) || lowPass.includes("example") || /^[*xX]+$/.test(pass)) continue;
-        credMask = "***:****@";
+      return [authEnd, stoppedEarly];
+    };
+    const cpWindowEnd = (startUtf16, maxCps) => {
+      if (!cpIdx) return Math.min(src.length, startUtf16 + maxCps);
+      const startCp = cpIdx.utf16ToCp[startUtf16];
+      return cpIdx.cpToUtf16[Math.min(cpIdx.cpLen, startCp + maxCps)];
+    };
+    const cpBackWindowStart = (targetUtf16, maxCps) => {
+      if (!cpIdx) return Math.max(0, targetUtf16 - maxCps);
+      const targetCp = cpIdx.utf16ToCp[targetUtf16];
+      return cpIdx.cpToUtf16[Math.max(0, targetCp - maxCps)];
+    };
+
+    const resolvePiiCredCandidate = (authority, authStart, setNoAtStopUntil, hasTailAfterAuth = false) => {
+      const origLastAt = authority.lastIndexOf("@");
+      if (origLastAt <= 0) {
+        if (origLastAt === 0) setNoAtStopUntil(authStart + 1);
+        return null;
       }
-      pushMatch(m.index, spanEnd, "SOPHON-PII-001", "credentialed_uri", "high", scheme + "://" + credMask + piiMaskHostPort(hostPort));
-      PII_RE_URI_SCHEME.lastIndex = spanEnd;
+      let atIdx = origLastAt;
+      let sawValidHost = false;
+      let lastJumpTarget = -1;
+      let validTries = 0;
+      while (atIdx > 0 && validTries < 8) {
+        const rawAfterAt = authority.slice(atIdx + 1);
+        let hm = rawAfterAt ? piiMatchHostPortPrefix(rawAfterAt) : null;
+        let hostSpanLen = hm ? hm[0].length : rawAfterAt.length;
+        let angleEmptyOk = false;
+        if (!hm && rawAfterAt && (rawAfterAt[0] === "<" || rawAfterAt[0] === ">")) {
+          const tagLead = /^(?:<[^<>\s@"'/\\?#]*>+|>+)+/.exec(rawAfterAt);
+          if (tagLead && tagLead[0].length < rawAfterAt.length) {
+            const hm2 = piiMatchHostPortPrefix(rawAfterAt.slice(tagLead[0].length));
+            if (hm2) {
+              hm = hm2;
+              hostSpanLen = tagLead[0].length + hm2[0].length;
+              while (hostSpanLen < rawAfterAt.length && rawAfterAt[hostSpanLen] === ">") hostSpanLen += 1;
+            }
+          }
+          if (!hm) {
+            let leadLen = 0;
+            while (leadLen < rawAfterAt.length && (rawAfterAt[leadLen] === "<" || rawAfterAt[leadLen] === ">")) leadLen += 1;
+            if (leadLen < rawAfterAt.length) {
+              const hm2 = piiMatchHostPortPrefix(rawAfterAt.slice(leadLen));
+              if (hm2) {
+                hm = hm2;
+                hostSpanLen = leadLen + hm2[0].length;
+                while (hostSpanLen < rawAfterAt.length && rawAfterAt[hostSpanLen] === ">") hostSpanLen += 1;
+              }
+            }
+          }
+          if (!hm && hasTailAfterAuth && /^(?:<[^<>\s@"'/\\?#]*>|[<>])+(?::\d{1,5})?$/.test(rawAfterAt)) {
+            angleEmptyOk = true;
+            hostSpanLen = rawAfterAt.length;
+          }
+        }
+        let nextSearchBefore = atIdx - 1;
+        const trailingCloserOrEmpty = !hm && (rawAfterAt.length === 0 || ")]}|".includes(rawAfterAt[0]));
+        if (trailingCloserOrEmpty) hostSpanLen = 0;
+        const shortOrEmptyHostOk =
+          trailingCloserOrEmpty ||
+          (hasTailAfterAuth &&
+            (rawAfterAt.length === 0 ||
+              angleEmptyOk ||
+              /^:\d{1,5}$/.test(rawAfterAt) ||
+              (hm !== null && piiCpLenStr(hm[1]) <= 253))) ||
+          (hm !== null &&
+            piiCpLenStr(hm[1]) <= 253 &&
+            hostSpanLen < rawAfterAt.length &&
+            ":<>[](){}|".includes(rawAfterAt[hostSpanLen]));
+        if ((hm && isValidPiiHostLen(hm[1])) || shortOrEmptyHostOk) {
+          sawValidHost = true;
+          const hostPort = hm ? hm[0] : (angleEmptyOk || trailingCloserOrEmpty ? "" : rawAfterAt);
+          const spanEnd = authStart + atIdx + 1 + hostSpanLen;
+          const userinfo = authority.slice(0, atIdx);
+          const colonIdx = userinfo.indexOf(":");
+          if (colonIdx < 0) {
+            if (!trailingCloserOrEmpty || hasTailAfterAuth) {
+              const uCpLen = piiCpLenStr(userinfo);
+              if (uCpLen > 128) {
+                const capIdx = cpWindowEnd(authStart, 128) - authStart;
+                if (capIdx < nextSearchBefore) nextSearchBefore = capIdx;
+              } else {
+                validTries += 1;
+                if (isLikelySingleTokenUserinfo(userinfo)) {
+                  return { spanEnd, hostPort, credMask: "****@" };
+                }
+              }
+            }
+          } else {
+            const user = userinfo.slice(0, colonIdx);
+            const pass = userinfo.slice(colonIdx + 1);
+            const userCpLen = piiCpLenStr(user);
+            const passCpLen = piiCpLenStr(pass);
+            if (userCpLen <= 128 && passCpLen >= 2 && passCpLen <= 128) {
+              validTries += 1;
+              const lowPass = pass.toLowerCase();
+              const isPh =
+                (!pass.includes("@") &&
+                  (PII_PLACEHOLDER_PASSWORDS.has(lowPass) || PII_RE_EXAMPLE_PLACEHOLDER.test(lowPass) || /^[*xX]+$/.test(pass))) ||
+                (trailingCloserOrEmpty && !hasTailAfterAuth && /^\d{1,5}$/.test(pass));
+              if (!isPh) {
+                return { spanEnd, hostPort, credMask: "***:****@" };
+              }
+              if (PII_RE_EXAMPLE_PLACEHOLDER.test(lowPass)) {
+                const lastEx = userinfo.toLowerCase().lastIndexOf("example");
+                if (lastEx >= 0 && authStart + lastEx + 1 > lastJumpTarget) lastJumpTarget = authStart + lastEx + 1;
+              }
+            } else if (userCpLen > 128 || passCpLen > 128) {
+              const absLastAt = authStart + atIdx;
+              let jt = cpBackWindowStart(absLastAt, 258);
+              if (passCpLen > 128) {
+                const minValidColon = cpBackWindowStart(absLastAt, 129);
+                if (minValidColon > authStart) {
+                  const colonBeforeWin = rfindTagChar(src, 58, authStart, minValidColon);
+                  if (colonBeforeWin >= authStart) jt = Math.max(jt, colonBeforeWin + 1);
+                }
+                const maxPassAt = cpWindowEnd(authStart + colonIdx + 1, 128) - authStart;
+                if (maxPassAt < nextSearchBefore) nextSearchBefore = maxPassAt;
+              } else if (userCpLen > 128) {
+                if (colonIdx - 1 < nextSearchBefore) nextSearchBefore = colonIdx - 1;
+              }
+              if (jt > lastJumpTarget) lastJumpTarget = jt;
+            } else {
+              validTries += 1;
+            }
+          }
+        }
+        atIdx = nextSearchBefore >= 0 ? authority.lastIndexOf("@", nextSearchBefore) : -1;
+      }
+      if (!sawValidHost && atIdx <= 0) {
+        setNoAtStopUntil(authStart + origLastAt + 1);
+      } else if (lastJumpTarget > 0 && atIdx <= 0) {
+        setNoAtStopUntil(lastJumpTarget);
+      }
+      return null;
+    };
+    if (src.includes("@")) {
+      let nextAt = src.indexOf("@");
+      let noAtStopUntil = -1;
+      const bumpNoAt = (val) => {
+        if (val > noAtStopUntil) noAtStopUntil = val;
+      };
+      PII_RE_URI_SCHEME.lastIndex = 0;
+      while ((m = PII_RE_URI_SCHEME.exec(src)) !== null) {
+        let leadLen = 0;
+        let scheme = "";
+        if (m[1]) {
+          const sp = splitPiiSchemePrefix(m[1]);
+          if (!sp) continue;
+          leadLen = sp[0];
+          scheme = sp[1].toLowerCase();
+        } else {
+          scheme = (m[2] || m[3]).toLowerCase();
+        }
+        const spanStart = m.index + leadLen;
+        const authStart = m.index + m[0].length;
+        if (authStart < noAtStopUntil) {
+          if (noAtStopUntil - 72 > PII_RE_URI_SCHEME.lastIndex) PII_RE_URI_SCHEME.lastIndex = noAtStopUntil - 72;
+          continue;
+        }
+        if (nextAt < authStart) {
+          nextAt = src.indexOf("@", authStart);
+          if (nextAt === -1) break;
+        }
+        const scanLimit = cpWindowEnd(authStart, 1024);
+        if (nextAt >= scanLimit) {
+          PII_RE_URI_SCHEME.lastIndex = Math.max(authStart, cpBackWindowStart(nextAt, 1024));
+          continue;
+        }
+        const hasSlashes = Boolean(m[1] || m[2]);
+        const [authEnd, stoppedEarly] = scanPiiAuthority(authStart, scanLimit, hasSlashes, scheme, spanStart);
+        if (authEnd <= nextAt) {
+          if (stoppedEarly && authEnd > noAtStopUntil) noAtStopUntil = authEnd;
+          continue;
+        }
+        if (authEnd <= authStart) continue;
+        const hasTailAfterAuth =
+          authEnd < src.length &&
+          (src[authEnd] === "/" ||
+            src[authEnd] === "\\" ||
+            ((src[authEnd] === "?" || src[authEnd] === "#") && authEnd + 1 < src.length && !/[\s"'<>]/.test(src[authEnd + 1])));
+        const matchedCand = resolvePiiCredCandidate(src.slice(authStart, authEnd), authStart, bumpNoAt, hasTailAfterAuth);
+        if (!matchedCand) continue;
+        const safeScheme = scheme.length > 25 || PII_RE_SECRET_SCHEME.test(scheme) ? "redacted-scheme" : scheme;
+        pushMatch(spanStart, matchedCand.spanEnd, "SOPHON-PII-001", "credentialed_uri", "high", safeScheme + "://" + matchedCand.credMask + piiMaskHostPort(matchedCand.hostPort));
+        PII_RE_URI_SCHEME.lastIndex = matchedCand.spanEnd;
+      }
+
+      nextAt = src.indexOf("@");
+      noAtStopUntil = -1;
+      PII_RE_PROTO_REL_OR_UNC.lastIndex = 0;
+      while ((m = PII_RE_PROTO_REL_OR_UNC.exec(src)) !== null) {
+        if (m.index > 0 && src[m.index - 1] === ":" && hasTagSchemeBeforeColon(src, m.index - 1)) continue;
+        const prefix = m[1];
+        const authStart = m.index + prefix.length;
+        if (authStart < noAtStopUntil) {
+          if (noAtStopUntil - 4 > PII_RE_PROTO_REL_OR_UNC.lastIndex) PII_RE_PROTO_REL_OR_UNC.lastIndex = noAtStopUntil - 4;
+          continue;
+        }
+        if (nextAt < authStart) {
+          nextAt = src.indexOf("@", authStart);
+          if (nextAt === -1) break;
+        }
+        const scanLimit = cpWindowEnd(authStart, 1024);
+        if (nextAt >= scanLimit) {
+          PII_RE_PROTO_REL_OR_UNC.lastIndex = Math.max(authStart, cpBackWindowStart(nextAt, 1024));
+          continue;
+        }
+        const [authEnd, stoppedEarly] = scanPiiAuthority(authStart, scanLimit, true, "", m.index);
+        if (authEnd <= nextAt) {
+          if (stoppedEarly && authEnd > noAtStopUntil) noAtStopUntil = authEnd;
+          continue;
+        }
+        if (authEnd <= authStart) continue;
+        const hasTailAfterAuth =
+          authEnd < src.length &&
+          (src[authEnd] === "/" ||
+            src[authEnd] === "\\" ||
+            ((src[authEnd] === "?" || src[authEnd] === "#") && authEnd + 1 < src.length && !/[\s"'<>]/.test(src[authEnd + 1])));
+        const matchedCand = resolvePiiCredCandidate(src.slice(authStart, authEnd), authStart, bumpNoAt, hasTailAfterAuth);
+        if (!matchedCand) continue;
+        const maskedPrefix = prefix.startsWith("\\\\") ? "UNC://" : "//";
+        pushMatch(m.index, matchedCand.spanEnd, "SOPHON-PII-001", "credentialed_uri", "high", maskedPrefix + matchedCand.credMask + piiMaskHostPort(matchedCand.hostPort));
+        PII_RE_PROTO_REL_OR_UNC.lastIndex = matchedCand.spanEnd;
+      }
     }
 
-    PII_RE_PROTO_REL_OR_UNC.lastIndex = 0;
-    while ((m = PII_RE_PROTO_REL_OR_UNC.exec(src)) !== null) {
-      const prefix = m[1];
-      const authStart = m.index + prefix.length;
-      const scanLimit = Math.min(src.length, authStart + 512);
-      let authEnd = authStart;
-      while (authEnd < scanLimit) {
-        const ch = src[authEnd];
-        if (/\s/.test(ch) || ch === "/" || ch === "?" || ch === "#" || ch === '"' || ch === "'" || ch === "<" || ch === ">" || ch === "\\") {
+    // SOPHON-PII-001a: Secret-in-scheme URIs even without valid '@' credential
+    if (src.includes("://") || src.includes(":\\\\")) {
+      PII_RE_URI_SCHEME.lastIndex = 0;
+      while ((m = PII_RE_URI_SCHEME.exec(src)) !== null) {
+        if (!m[1]) continue;
+        const sp = splitPiiSchemePrefix(m[1]);
+        if (!sp || !sp[2]) continue;
+        const spanStart = m.index + sp[0];
+        const afterSch = m.index + m[0].length;
+        let end = piiExtendCredentialedUriEnd(src, spanStart, afterSch);
+        if (end === afterSch) {
+          let k = afterSch;
+          while (k < src.length && !PII_RE_AUTH_WS_OR_QUOTE.test(src[k]) && !"<>)]}|".includes(src[k])) k += 1;
+          end = k;
+        }
+        pushMatch(spanStart, end, "SOPHON-PII-001", "credentialed_uri", "high", "redacted-scheme://[redacted]");
+        PII_RE_URI_SCHEME.lastIndex = Math.max(afterSch, end);
+      }
+    }
+
+    if (
+      src.includes(":") &&
+      (src.includes("/") || src.includes("\\") || src.includes("?") || src.includes("#") || src.includes("<") || src.includes(">") || src.includes("~"))
+    ) {
+      let oRunEnd = -1;
+      let oWsEnd = -1;
+      let oNextGt = -2;
+      let oNextLt = -2;
+      let oNextCol = -2;
+      let oNextAt = -2;
+      let noOrphanUntil = -1;
+      let noOrphanLtUntil = -1;
+      const oZeroState = { wsEnd: -1, lastCue: -1, lastTilde: -1, nextCol: -2, nextStop: -2 };
+      const oChainMemo = { s: -1, e: -1, h: -1, ha: -1, u: false, us: -1, ng: -2, nl: -2, ngF: -1, nlF: -1 };
+      const oAngle = { toK: -1, builtFrom: -1, closeMap: null, noChildColUntil: -1 };
+      const runAuthPipeFail = { f: -1, base: -1 };
+      const runSpanPipeFail = { f: -1, base: -1 };
+      PII_RE_ORPHAN_CRED_PREFIX.lastIndex = 0;
+      while ((m = PII_RE_ORPHAN_CRED_PREFIX.exec(src)) !== null) {
+        let lead = "";
+        let sch = "";
+        if (m[1]) {
+          const sp = splitPiiSchemePrefix(m[1]);
+          if (!sp) {
+            PII_RE_ORPHAN_CRED_PREFIX.lastIndex = m.index + m[1].length + 1;
+            continue;
+          }
+          lead = m[1].slice(0, sp[0]);
+          sch = sp[1];
+        } else {
+          sch = m[3] || m[6] || "";
+        }
+        const slashes = m[2] || m[4] || m[5] || "";
+        const isZeroSlash = Boolean(m[6]);
+        const isProtoOrUnc = Boolean(m[5]);
+        const isUncOrphan = Boolean(m[5] && m[5].startsWith("\\\\"));
+        const urlStart = m.index + lead.length;
+        const afterIdx = m.index + m[0].length;
+        if (afterIdx >= src.length) break;
+        const qkOrph = isPiiQuotedStart(src, afterIdx, urlStart, src.length);
+        if (isZeroSlash && qkOrph === -1 && !hasPiiZeroSlashOrphanOk(src, afterIdx, oZeroState)) {
+          PII_RE_ORPHAN_CRED_PREFIX.lastIndex = afterIdx;
+          continue;
+        }
+        if (isProtoOrUnc && urlStart > 0 && src[urlStart - 1] === ":" && hasTagSchemeBeforeColon(src, urlStart - 1)) {
+          PII_RE_ORPHAN_CRED_PREFIX.lastIndex = afterIdx;
+          continue;
+        }
+        let hasLeadLt = urlStart > 0 && src[urlStart - 1] === "<";
+        if (afterIdx < noOrphanUntil || (hasLeadLt && afterIdx < noOrphanLtUntil)) {
+          PII_RE_ORPHAN_CRED_PREFIX.lastIndex = afterIdx;
+          continue;
+        }
+        if (sch && PII_RE_ALREADY_DEF_SCHEME.test(sch) && !PII_RE_SECRET_SCHEME.test(sch) && src.startsWith("[redacted]", afterIdx)) {
+          PII_RE_ORPHAN_CRED_PREFIX.lastIndex = afterIdx;
+          continue;
+        }
+        if (/^file$/i.test(sch) && (slashes.length >= 3 || /^[A-Za-z]:[\\/]/.test(src.slice(afterIdx, afterIdx + 3)))) {
+          PII_RE_ORPHAN_CRED_PREFIX.lastIndex = afterIdx;
+          continue;
+        }
+        let scanFrom = qkOrph > afterIdx ? qkOrph : afterIdx;
+        let isIpv6Host = false;
+        if (src[afterIdx] === "[") {
+          const im = PII_RE_IPV6_LIT_AT.exec(src.slice(afterIdx, Math.min(src.length, afterIdx + 66)));
+          if (im) {
+            scanFrom = afterIdx + im[0].length;
+            isIpv6Host = true;
+          } else {
+            const phm = PII_RE_SKIP_PH_AT.exec(src.slice(afterIdx, Math.min(src.length, afterIdx + 80)));
+            if (phm) {
+              scanFrom = afterIdx + phm[0].length;
+            } else if (PII_RE_PH_AT.test(src.slice(afterIdx, Math.min(src.length, afterIdx + 32)))) {
+              PII_RE_ORPHAN_CRED_PREFIX.lastIndex = afterIdx;
+              continue;
+            }
+          }
+        }
+        if (scanFrom >= oRunEnd) {
+          PII_RE_ORPHAN_STOP.lastIndex = scanFrom;
+          const sm = PII_RE_ORPHAN_STOP.exec(src);
+          oRunEnd = sm ? sm.index : src.length;
+        }
+        let db = 0, dp = 0, dc = 0, firstColon = -1, sawAt = false, unwrappedSingleSlash = false, authEnd = oRunEnd, extendedAngle = false, authUnclosedLt = false;
+        const openStk = [];
+        let malformedB = false;
+        let closedInnerCol = -1;
+        let firstBracketPos = -1;
+        const resolveUnclosedColon = () => {
+          if (firstColon !== -1) return;
+          for (let si = 0; si < openStk.length; si += 1) {
+            if (openStk[si][1] !== -1) { firstColon = openStk[si][1]; return; }
+          }
+        };
+        const markMalformed = () => { malformedB = true; resolveUnclosedColon(); };
+        let curEnd = oRunEnd;
+        let authGtOkEnd = -1;
+        const authPipeFail = runAuthPipeFail;
+        if (authPipeFail.base < 0 || afterIdx < authPipeFail.base) authPipeFail.base = afterIdx;
+        const scanAuth = (fromK, toK) => {
+          for (let k = fromK; k < toK; k += 1) {
+            const ch = src[k];
+            if (ch === "@" && !unwrappedSingleSlash) { sawAt = true; authEnd = k; return; }
+            if (ch === '"' || ch === "'") { authEnd = k; return; }
+            if (ch === "[" || ch === "(" || ch === "<") {
+              const rm = PII_RE_RAW_INST_SYS_AT.exec(src.slice(k, Math.min(src.length, k + 24)));
+              if (rm) {
+                const rmEnd = k + rm[0].length;
+                if (rmEnd > toK) {
+                  if (extendedAngle) {
+                    PII_RE_WS_ONLY.lastIndex = rmEnd;
+                    const wmx = PII_RE_WS_ONLY.exec(src);
+                    oWsEnd = wmx ? wmx.index : src.length;
+                    toK = curEnd = oWsEnd;
+                  } else {
+                    PII_RE_ORPHAN_STOP.lastIndex = rmEnd;
+                    const smx = PII_RE_ORPHAN_STOP.exec(src);
+                    oRunEnd = smx ? smx.index : src.length;
+                    toK = curEnd = oRunEnd;
+                  }
+                }
+                k = rmEnd - 1;
+                continue;
+              }
+            }
+            if (ch === "<") {
+              if (oNextGt !== -1 && oNextGt <= k) oNextGt = src.indexOf(">", k + 1);
+              if (oNextLt !== -1 && oNextLt <= k) oNextLt = src.indexOf("<", k + 1);
+              if (oNextGt !== -1 && oNextGt < toK && (oNextLt === -1 || oNextGt < oNextLt)) {
+                for (let t = k + 1; t < oNextGt; t += 1) {
+                  const tc = src[t];
+                  if (tc === "@" && !unwrappedSingleSlash) { sawAt = true; authEnd = t; return; }
+                  if (tc === ":" && firstColon === -1) firstColon = t;
+                }
+                k = oNextGt;
+                continue;
+              }
+              let closeIdx = -1;
+              if (oNextGt !== -1 && oNextGt < toK) {
+                if (oAngle.toK !== toK || oAngle.closeMap === null || k < oAngle.builtFrom) {
+                  const cm = new Map();
+                  const stk = [];
+                  for (let p = k; p < toK; p += 1) {
+                    const pc = src.charCodeAt(p);
+                    if (pc === 60) stk.push(p);
+                    else if (pc === 62 && stk.length > 0) cm.set(stk.pop(), p);
+                  }
+                  oAngle.toK = toK; oAngle.builtFrom = k; oAngle.closeMap = cm; oAngle.noChildColUntil = -1;
+                }
+                if (oAngle.closeMap.has(k)) closeIdx = oAngle.closeMap.get(k);
+              }
+              if (closeIdx !== -1) {
+                for (let t = k + 1; t < closeIdx; t += 1) {
+                  const tc = src[t];
+                  if (tc === "@" && !unwrappedSingleSlash) { sawAt = true; authEnd = t; return; }
+                  if (tc === ":" && firstColon === -1) firstColon = t;
+                }
+                k = closeIdx;
+                continue;
+              }
+              if (oNextAt !== -1 && oNextAt <= k) oNextAt = src.indexOf("@", k + 1);
+              if (oNextCol !== -1 && oNextCol <= k) oNextCol = src.indexOf(":", k + 1);
+              if (firstColon === -1 && (unwrappedSingleSlash || oNextAt === -1 || oNextAt >= toK) && (oNextCol === -1 || oNextCol >= toK)) {
+                authEnd = toK;
+                return;
+              }
+              let ad = 1, nestCol = -1, childCol = -1, d1Delim = -1, sawNestedClose = false;
+              authUnclosedLt = true;
+              for (let t = k + 1; t < toK; t += 1) {
+                const tc = src[t];
+                if (tc === "@" && !unwrappedSingleSlash) { sawAt = true; authEnd = t; return; }
+                if (tc === "<") ad += 1;
+                else if (tc === ">") { if (ad >= 2) sawNestedClose = true; if (ad > 1) ad -= 1; }
+                else if (tc === ":") {
+                  if (d1Delim === -1) { if (nestCol === -1) nestCol = t; }
+                  else if ((ad >= 2 || sawNestedClose) && childCol === -1) childCol = t;
+                } else if ("/\\?#".includes(tc)) {
+                  if (d1Delim === -1 && ad === 1) {
+                    d1Delim = t;
+                    if (nestCol !== -1) { if (firstColon === -1) firstColon = nestCol; authEnd = d1Delim; return; }
+                    if (oAngle.toK === toK && k < oAngle.noChildColUntil) { authEnd = d1Delim; return; }
+                  } else if (childCol !== -1) {
+                    if (firstColon === -1) firstColon = childCol;
+                    authEnd = t;
+                    return;
+                  }
+                }
+              }
+              if (nestCol !== -1 && d1Delim === -1) { if (firstColon === -1) firstColon = nestCol; authEnd = toK; return; }
+              if (childCol !== -1) { if (firstColon === -1) firstColon = childCol; authEnd = toK; return; }
+              if (oAngle.toK !== toK) { oAngle.toK = toK; oAngle.builtFrom = -1; oAngle.closeMap = null; oAngle.noChildColUntil = -1; }
+              if (toK > oAngle.noChildColUntil) oAngle.noChildColUntil = toK;
+              authEnd = d1Delim !== -1 ? d1Delim : toK;
+              return;
+            }
+            if (ch === "/" || ch === "\\" || ch === "?" || ch === "#") { authEnd = k; return; }
+            if (ch === "[") {
+              if (src.startsWith("[REDACTED:", k) || src.startsWith("[STRIPPED_INJECTION:", k)) { authEnd = k; return; }
+              if (firstBracketPos === -1) firstBracketPos = k;
+              db += 1; openStk.push(["[", -1]);
+            } else if (ch === "]") {
+              if (db > 0) { db -= 1; if (openStk.length > 0 && openStk[openStk.length - 1][0] === "[") { const popItem = openStk.pop(); if (popItem[1] !== -1 && closedInnerCol === -1) closedInnerCol = popItem[1]; } else markMalformed(); } else { authEnd = k; return; }
+            } else if (ch === "(") { if (firstBracketPos === -1) firstBracketPos = k; dp += 1; openStk.push(["(", -1]); }
+            else if (ch === ")") {
+              if (dp > 0) { dp -= 1; if (openStk.length > 0 && openStk[openStk.length - 1][0] === "(") { const popItem = openStk.pop(); if (popItem[1] !== -1 && closedInnerCol === -1) closedInnerCol = popItem[1]; } else markMalformed(); } else { authEnd = k; return; }
+            } else if (ch === "{") { if (firstBracketPos === -1) firstBracketPos = k; dc += 1; openStk.push(["{", -1]); }
+            else if (ch === "}") {
+              if (dc > 0) { dc -= 1; if (openStk.length > 0 && openStk[openStk.length - 1][0] === "{") { const popItem = openStk.pop(); if (popItem[1] !== -1 && closedInnerCol === -1) closedInnerCol = popItem[1]; } else markMalformed(); } else { authEnd = k; return; }
+            } else if (ch === ">" && hasLeadLt) {
+              if (extendedAngle) {
+                let ge = k;
+                while (ge < toK && src[ge] === ">") ge += 1;
+                if (hasPiiDirectOrphanCol(src, ge, toK)) { k = ge - 1; continue; }
+                if (db || dp || dc) {
+                  if (ge < authGtOkEnd) { k = ge - 1; continue; }
+                  const pt = skipPiiCloserChainEnd(src, ge, toK, authPipeFail, true, true);
+                  if (pt !== -1) { authGtOkEnd = pt; k = ge - 1; continue; }
+                }
+              }
+              authEnd = k; return;
+            }
+            else if (ch === "|" && !db && !dp && !dc) { authEnd = k; return; }
+            else if (ch === ":") {
+              if (openStk.length === 0 || malformedB) { if (firstColon === -1) firstColon = k; }
+              else if (openStk[openStk.length - 1][1] === -1) openStk[openStk.length - 1][1] = k;
+            }
+          }
+          authEnd = toK;
+        };
+        while (true) {
+          scanAuth(scanFrom, curEnd);
+          if (sawAt) break;
+          if (
+            !extendedAngle &&
+            authEnd === oRunEnd &&
+            oRunEnd < src.length &&
+            (src[oRunEnd] === "<" || (src[oRunEnd] === ">" && (!hasLeadLt || db > 0 || dp > 0 || dc > 0)))
+          ) {
+            if (oRunEnd >= oWsEnd) {
+              PII_RE_WS_ONLY.lastIndex = oRunEnd;
+              const wm = PII_RE_WS_ONLY.exec(src);
+              oWsEnd = wm ? wm.index : src.length;
+            }
+            const openBrGt = src[oRunEnd] === ">" && hasLeadLt && (db > 0 || dp > 0 || dc > 0);
+            let openBrGtEnd = -1;
+            if (openBrGt) {
+              openBrGtEnd = skipPiiCloserChainEnd(src, oRunEnd, oWsEnd, authPipeFail, true, true);
+              if (openBrGtEnd > authGtOkEnd) authGtOkEnd = openBrGtEnd;
+            }
+            if (
+              openBrGt
+                ? openBrGtEnd !== -1
+                : !isPiiBenignHtmlBreakAt(src, oRunEnd, scanFrom, firstColon, oWsEnd, oChainMemo, isIpv6Host)
+            ) {
+              extendedAngle = true;
+              curEnd = oWsEnd;
+              scanAuth(oRunEnd, oWsEnd);
+              if (sawAt) break;
+            }
+          }
+          resolveUnclosedColon();
+          if (firstColon === -1 && closedInnerCol !== -1) {
+            const hasTailAfterAuth =
+              authEnd < src.length &&
+              (src[authEnd] === "/" ||
+                src[authEnd] === "\\" ||
+                ((src[authEnd] === "?" || src[authEnd] === "#") &&
+                  authEnd + 1 < src.length &&
+                  !/\s/.test(src[authEnd + 1])));
+            const preB = firstBracketPos > scanFrom && firstBracketPos - scanFrom <= 260 ? src.slice(scanFrom, firstBracketPos) : "";
+            if (hasTailAfterAuth || !(preB && PII_RE_PLAIN_HOST.test(preB))) firstColon = closedInnerCol;
+          }
+          if (
+            firstColon >= scanFrom &&
+            authEnd === firstColon + 1 &&
+            authEnd < curEnd &&
+            (src[authEnd] === "/" || src[authEnd] === "\\") &&
+            ((authEnd + 1 < curEnd && (src[authEnd + 1] === "/" || src[authEnd + 1] === "\\")) || isZeroSlash)
+          ) {
+            if (!(authEnd + 1 < curEnd && (src[authEnd + 1] === "/" || src[authEnd + 1] === "\\"))) {
+              unwrappedSingleSlash = true;
+            }
+            let nxt = authEnd;
+            while (nxt < curEnd && (src[nxt] === "/" || src[nxt] === "\\")) nxt += 1;
+            hasLeadLt = false;
+            if (
+              !extendedAngle &&
+              nxt === curEnd &&
+              curEnd < src.length &&
+              (src[curEnd] === "<" || src[curEnd] === ">")
+            ) {
+              if (oRunEnd >= oWsEnd) {
+                PII_RE_WS_ONLY.lastIndex = oRunEnd;
+                const wm = PII_RE_WS_ONLY.exec(src);
+                oWsEnd = wm ? wm.index : src.length;
+              }
+              extendedAngle = true;
+              curEnd = oWsEnd;
+            }
+            if (nxt >= curEnd) break;
+            if (src[nxt] === "[") {
+              const im2 = PII_RE_IPV6_LIT_AT.exec(src.slice(nxt, Math.min(curEnd, nxt + 66)));
+              if (im2) { nxt += im2[0].length; isIpv6Host = true; }
+              else {
+                const phm2 = PII_RE_SKIP_PH_AT.exec(src.slice(nxt, Math.min(curEnd, nxt + 80)));
+                if (phm2) nxt += phm2[0].length;
+                else if (PII_RE_PH_AT.test(src.slice(nxt, Math.min(curEnd, nxt + 32)))) break;
+              }
+            }
+            scanFrom = nxt;
+            firstColon = -1;
+            db = 0; dp = 0; dc = 0;
+            openStk.length = 0;
+            malformedB = false;
+            closedInnerCol = -1;
+            firstBracketPos = -1;
+            continue;
+          }
           break;
         }
-        authEnd += 1;
+        if (sawAt) {
+          if (!hasLeadLt) {
+            if (authEnd > noOrphanUntil) noOrphanUntil = authEnd;
+          } else if (authEnd > noOrphanLtUntil) {
+            noOrphanLtUntil = authEnd;
+          }
+          PII_RE_ORPHAN_CRED_PREFIX.lastIndex = afterIdx;
+          continue;
+        }
+        if (firstColon < scanFrom) {
+          if (!hasLeadLt) {
+            if (authEnd > noOrphanUntil) noOrphanUntil = authEnd;
+          } else if (authEnd > noOrphanLtUntil) {
+            noOrphanLtUntil = authEnd;
+          }
+          PII_RE_ORPHAN_CRED_PREFIX.lastIndex = afterIdx;
+          continue;
+        }
+        const passPart = src.slice(firstColon + 1, authEnd);
+        const lowPwd = passPart.toLowerCase();
+        if (
+          !passPart ||
+          (!extendedAngle && /^\d{1,5}$/.test(passPart)) ||
+          PII_PLACEHOLDER_PASSWORDS.has(lowPwd) ||
+          PII_RE_EXAMPLE_PLACEHOLDER.test(lowPwd) ||
+          /^[*xX]+$/.test(passPart)
+        ) {
+          if (!hasLeadLt) {
+            if (firstColon > noOrphanUntil) noOrphanUntil = firstColon;
+          } else if (firstColon > noOrphanLtUntil) {
+            noOrphanLtUntil = firstColon;
+          }
+          PII_RE_ORPHAN_CRED_PREFIX.lastIndex = afterIdx;
+          continue;
+        }
+        const scanSpan = (fromK, toK, initB = 0, initP = 0, initC = 0, initUncl = false) => {
+          let sb = initB, sp = initP, sc = initC;
+          let inUncl = initUncl && !hasLeadLt;
+          let unclLim = -1, ncPos = -1, pmPos = -1, pmOk = false, tildeFail = -1;
+          let closerOkEnd = -1, gtOkEnd = -1, noSpanGtBefore = -1, pipeNoGt = -1;
+          const pipeFail = runSpanPipeFail;
+          if (pipeFail.base < 0 || fromK < pipeFail.base) pipeFail.base = fromK;
+          const getUnclLim = () => {
+            if (unclLim === -1) {
+              unclLim = toK;
+              while (unclLim > fromK && "'\" )]}|".includes(src[unclLim - 1]) && src[unclLim - 1] !== " ") unclLim -= 1;
+            }
+            return unclLim;
+          };
+          const hasMisTail = (k) => {
+            if (!(sb || sp || sc) || k + 1 >= toK) return false;
+            if (ncPos <= k) { ncPos = k + 1; while (ncPos < toK && ")]}".includes(src[ncPos])) ncPos += 1; }
+            if (ncPos >= toK) return false;
+            const nc = src[ncPos];
+            if (nc === "?") return ncPos + 1 < toK && !'"\''.includes(src[ncPos + 1]);
+            if (",;.!".includes(nc)) {
+              if (pmPos !== ncPos) {
+                pmPos = ncPos;
+                let pk = ncPos;
+                while (pk < toK && ",;.!".includes(src[pk])) pk += 1;
+                let ok =
+                  pk < toK &&
+                  ("/\\".includes(src[pk]) ||
+                    ("?#".includes(src[pk]) && pk + 1 < toK && !'"\''.includes(src[pk + 1])) ||
+                    (src[pk] === "|" && pipePiiGtPathEndCached(src, pk, toK, pipeFail, true) !== -1) ||
+                    ((src[pk] === "<" ||
+                      src[pk] === ">" ||
+                      (src[pk] === "[" && (src.startsWith("[DEFANGED_DELIMITER]", pk) || src.startsWith("[img:DEFANGED_DELIMITER]", pk)))) &&
+                      skipPiiCloserChainEnd(src, pk, toK, pipeFail, true, true) !== -1));
+                if (!ok && pk < toK && src[pk] === "~" && pk >= tildeFail) {
+                  let tk = pk;
+                  while (tk < toK && !'"\'/\\?#'.includes(src[tk])) tk += 1;
+                  if (tk > pk && src[tk - 1] === "~" && tk < toK && ("/\\".includes(src[tk]) || ("?#".includes(src[tk]) && tk + 1 < toK && !'"\''.includes(src[tk + 1])))) ok = true;
+                  else if (tk > tildeFail) tildeFail = tk;
+                }
+                pmOk = ok;
+              }
+              return pmOk;
+            }
+            return !PII_RE_AFTER_DELIM_SCHEME.test(src.slice(ncPos, Math.min(toK, ncPos + 13)));
+          };
+          const canAuthCloser = (k) => {
+            if (k < closerOkEnd) return true;
+            if (k !== fromK) return false;
+            const ek = skipPiiCloserChainEnd(src, k, toK, pipeFail, true, true, true);
+            if (ek !== -1) { closerOkEnd = ek; return true; }
+            return false;
+          };
+          const delimFail = { c: -1, p: -1 };
+          for (let k = fromK; k < toK; k += 1) {
+            const ch = src[k];
+            if (ch === '"' || ch === "'") { if (inUncl && k < getUnclLim()) continue; return k; }
+            if (ch === "<") {
+              if (k >= noSpanGtBefore) {
+                let g = k + 1;
+                let ad = 1;
+                while (g < toK && ad > 0) {
+                  if (src[g] === "<") ad += 1;
+                  else if (src[g] === ">") ad -= 1;
+                  if (ad > 0) g += 1;
+                }
+                if (ad === 0 && g < toK && src[g] === ">") {
+                  while (g + 1 < toK && src[g + 1] === ">") g += 1;
+                  if (!hasLeadLt && g + 1 < toK) {
+                    const pt = skipPiiCloserChainEnd(src, g + 1, toK, pipeFail, true, true);
+                    if (pt !== -1) { k = pt - 1; continue; }
+                  }
+                  k = g;
+                  continue;
+                }
+                noSpanGtBefore = g;
+              }
+              if (!hasLeadLt) inUncl = true;
+              continue;
+            }
+            if (ch === ">") {
+              let ge = k + 1;
+              while (ge < toK && src[ge] === ">") ge += 1;
+              if (hasLeadLt) {
+                const isCommentClose = isPiiCommentCloseGt(src, k, urlStart) || (k > urlStart && src[k - 1] === "|");
+                if (
+                  isCommentClose &&
+                  ge < toK &&
+                  !PII_RE_AUTH_WS_OR_QUOTE.test(src[ge]) &&
+                  !PII_RE_AFTER_DELIM_SCHEME.test(src.slice(ge, Math.min(toK, ge + 13)))
+                ) {
+                  k = ge - 1;
+                  continue;
+                }
+                if (sb || sp || sc) {
+                  if (ge < gtOkEnd) { k = ge - 1; continue; }
+                  const pt = skipPiiCloserChainEnd(src, ge, toK, pipeFail, true, true);
+                  if (pt !== -1) { gtOkEnd = pt; k = ge - 1; continue; }
+                }
+                return k;
+              }
+              const pt = skipPiiCloserChainEnd(src, ge, toK, pipeFail, true, true);
+              if (pt !== -1) { k = pt - 1; continue; }
+              k = ge - 1;
+              continue;
+            }
+            if (ch === "[") {
+              if (src.startsWith("[REDACTED:", k) || src.startsWith("[STRIPPED_INJECTION:", k)) return k;
+              const dLen = src.startsWith("[DEFANGED_DELIMITER]", k) ? 20 : src.startsWith("[img:DEFANGED_DELIMITER]", k) ? 24 : 0;
+              if (dLen > 0) {
+                const tokEnd = k + dLen;
+                const pt = skipPiiCloserChainEnd(src, tokEnd, toK, pipeFail, true, true);
+                if (pt !== -1) { k = pt - 1; continue; }
+                k = tokEnd - 1;
+                continue;
+              }
+              sb += 1;
+            } else if (ch === "]") {
+              if (sb > 0) sb -= 1;
+              else if (
+                (inUncl && k < getUnclLim()) ||
+                (!(k + 1 < toK && src[k + 1] === "(") &&
+                  (hasMisTail(k) || canAuthCloser(k) || piiDelimTailEnd(src, k + 1, toK, delimFail) !== -1))
+              ) continue;
+              else return k;
+            } else if (ch === "(") sp += 1;
+            else if (ch === ")") {
+              if (sp > 0) sp -= 1;
+              else if (
+                (inUncl && k < getUnclLim()) ||
+                hasMisTail(k) ||
+                canAuthCloser(k) ||
+                piiDelimTailEnd(src, k + 1, toK, delimFail) !== -1
+              ) continue;
+              else return k;
+            } else if (ch === "{") sc += 1;
+            else if (ch === "}") {
+              if (sc > 0) sc -= 1;
+              else if (
+                (inUncl && k < getUnclLim()) ||
+                hasMisTail(k) ||
+                canAuthCloser(k) ||
+                piiDelimTailEnd(src, k + 1, toK, delimFail) !== -1
+              ) continue;
+              else return k;
+            } else if (ch === "|" && !sb && !sp && !sc) {
+              if (inUncl && k < getUnclLim()) continue;
+              const pGt = pipePiiGtPathEndCached(src, k, toK, pipeFail, true);
+              if (pGt !== -1) { k = pGt - 1; continue; }
+              if (k >= pipeNoGt) {
+                let pg = k;
+                while (pg < toK && src[pg] === "|") pg += 1;
+                if (pg < toK && src[pg] === ">") {
+                  while (pg < toK && src[pg] === ">") pg += 1;
+                  if (
+                    pg < toK &&
+                    !PII_RE_AUTH_WS_OR_QUOTE.test(src[pg]) &&
+                    !PII_RE_AFTER_DELIM_SCHEME.test(src.slice(pg, Math.min(toK, pg + 13)))
+                  ) {
+                    k = pg - 1;
+                    continue;
+                  }
+                }
+                if (pg > pipeNoGt) pipeNoGt = pg;
+              }
+              return k;
+            }
+          }
+          return toK;
+        };
+        let spanEnd = scanSpan(authEnd, extendedAngle ? oWsEnd : oRunEnd, db, dp, dc, authUnclosedLt);
+        let pipeGtAcross = false;
+        if (
+          !extendedAngle &&
+          spanEnd < oRunEnd &&
+          oRunEnd < src.length &&
+          ")]}|".includes(src[spanEnd]) &&
+          (src[oRunEnd] === "<" ||
+            (src[oRunEnd] === ">" &&
+              (!hasLeadLt ||
+                db > 0 ||
+                dp > 0 ||
+                dc > 0 ||
+                (oRunEnd > spanEnd && src[oRunEnd - 1] === "|") ||
+                isPiiCommentCloseGt(src, oRunEnd, spanEnd + 1))))
+        ) {
+          let q = spanEnd;
+          while (q < oRunEnd && ")]}|,;.!?#".includes(src[q])) q += 1;
+          pipeGtAcross =
+            q === oRunEnd ||
+            (src[oRunEnd] === ">" &&
+              isPiiCommentCloseGt(src, oRunEnd, spanEnd + 1) &&
+              oRunEnd + 1 < src.length &&
+              !PII_RE_AUTH_WS_OR_QUOTE.test(src[oRunEnd + 1]));
+        }
+        const leadGtAcross =
+          !extendedAngle &&
+          spanEnd === oRunEnd &&
+          oRunEnd < src.length &&
+          src[oRunEnd] === ">" &&
+          hasLeadLt &&
+          (isPiiCommentCloseGt(src, oRunEnd, urlStart) || (oRunEnd > urlStart && src[oRunEnd - 1] === "|")) &&
+          oRunEnd + 1 < src.length &&
+          !PII_RE_AUTH_WS_OR_QUOTE.test(src[oRunEnd + 1]);
+        if (
+          !extendedAngle &&
+          (spanEnd === oRunEnd || pipeGtAcross) &&
+          oRunEnd < src.length &&
+          (src[oRunEnd] === "<" || (src[oRunEnd] === ">" && (!hasLeadLt || db > 0 || dp > 0 || dc > 0 || pipeGtAcross || leadGtAcross)))
+        ) {
+          if (oRunEnd >= oWsEnd) {
+            PII_RE_WS_ONLY.lastIndex = oRunEnd;
+            const wm = PII_RE_WS_ONLY.exec(src);
+            oWsEnd = wm ? wm.index : src.length;
+          }
+          spanEnd = scanSpan(authEnd, oWsEnd, db, dp, dc, authUnclosedLt);
+        }
+        while (spanEnd > authEnd && /[,;.!?:]/.test(src[spanEnd - 1])) spanEnd -= 1;
+        if (spanEnd <= afterIdx) {
+          PII_RE_ORPHAN_CRED_PREFIX.lastIndex = afterIdx;
+          continue;
+        }
+        const maskedPrefix = isUncOrphan
+          ? "UNC://"
+          : isProtoOrUnc
+            ? "//"
+            : (sch.length > 25 || PII_RE_SECRET_SCHEME.test(sch) ? "redacted-scheme" : sch.toLowerCase()) + "://";
+        pushMatch(urlStart, spanEnd, "SOPHON-PII-001", "credentialed_uri", "high", maskedPrefix + "***:****@[redacted]");
+        PII_RE_ORPHAN_CRED_PREFIX.lastIndex = spanEnd;
       }
-      if (authEnd <= authStart) continue;
-      const authority = src.slice(authStart, authEnd);
-      const atIdx = authority.lastIndexOf("@");
-      if (atIdx <= 0) continue;
-      const hm = PII_RE_HOST_PORT_PREFIX.exec(authority.slice(atIdx + 1));
-      if (!hm) continue;
-      const hostOnly = hm[1];
-      if (hostOnly.length < 2 || hostOnly.length > 128) continue;
-      const hostPort = hm[0];
-      const spanEnd = authStart + atIdx + 1 + hostPort.length;
-      const userinfo = authority.slice(0, atIdx);
-      const colonIdx = userinfo.indexOf(":");
-      let credMask = "";
-      if (colonIdx < 0) {
-        if (userinfo.length < 2 || userinfo.length > 128) continue;
-        const lowTok = userinfo.toLowerCase();
-        if (PII_PLACEHOLDER_PASSWORDS.has(lowTok) || lowTok.includes("example") || /^[*xX]+$/.test(userinfo) || lowTok === "git" || lowTok === "user" || lowTok === "anonymous") continue;
-        credMask = "****@";
-      } else {
-        const user = userinfo.slice(0, colonIdx);
-        const pass = userinfo.slice(colonIdx + 1);
-        if (user.length > 128 || pass.length < 2 || pass.length > 128) continue;
-        const lowPass = pass.toLowerCase();
-        if (PII_PLACEHOLDER_PASSWORDS.has(lowPass) || lowPass.includes("example") || /^[*xX]+$/.test(pass)) continue;
-        credMask = "***:****@";
-      }
-      const maskedPrefix = prefix === "\\\\" ? "UNC://" : "//";
-      pushMatch(m.index, spanEnd, "SOPHON-PII-001", "credentialed_uri", "high", maskedPrefix + credMask + piiMaskHostPort(hostPort));
-      PII_RE_PROTO_REL_OR_UNC.lastIndex = spanEnd;
     }
 
     PII_RE_PAN.lastIndex = 0;
@@ -11379,7 +15218,7 @@ return {
       const prefix = isUnix ? m[1] : m[4];
       const user = isUnix ? m[2] : m[5];
       const trail = isUnix ? (m[3] || "") : (m[6] || "");
-      if (!user || PII_PLACEHOLDER_PATH_USERS.has(user.toLowerCase())) continue;
+      if (!user || /^\.+$/.test(user) || PII_PLACEHOLDER_PATH_USERS.has(user.toLowerCase())) continue;
       pushMatch(m.index, m.index + m[0].length, "SOPHON-PII-008", "local_user_path", "low", prefix + "***" + trail);
     }
 
@@ -11406,6 +15245,822 @@ return {
     return accepted;
   }
 
+  const PII_RE_URL_STOP_CHAR = /[ \t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"'<>]/;
+  const PII_RE_AUTH_WS_OR_QUOTE = /[ \t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"']/;
+  const PII_RE_PLAIN_HOST =
+    /^(?:(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,63}|(?:\d{1,3}\.){3}\d{1,3}|localhost|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]{1,44}(?:%[A-Za-z0-9._~-]{1,32})?\])(?::\d{1,5})?$/i;
+  const PII_RE_AFTER_DELIM_SCHEME = /^(?:https?|wss?|ftp|sftp|ssh|mcp|file|mailto):/i;
+  const PII_RE_SCHEME_BEFORE_2SLASH = /(?<![A-Za-z+.-])[A-Za-z][A-Za-z0-9+.-]{0,64}:$/;
+  const PII_RE_SPECIAL_SCHEME_BEFORE_COLON = /(?<![A-Za-z])(?:https?|wss?|ftp|sftp|ssh|mcp|file):$/i;
+  const PII_RE_EMAIL_DOMAIN_ONLY = /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
+  const PII_RE_GENERIC_SCHEME_AT = /^[A-Za-z][A-Za-z0-9+.-]{1,24}:[\\/]{2}/;
+
+  function piiContinuesCredAuthority(src, fromIdx, scanLimit, memo = null) {
+    if (fromIdx >= scanLimit) return false;
+    if (PII_RE_AFTER_DELIM_SCHEME.test(src.slice(fromIdx, Math.min(scanLimit, fromIdx + 13)))) return false;
+    if (memo && memo.start !== -1 && memo.start <= fromIdx && fromIdx < memo.stop && memo.stop <= scanLimit) {
+      return memo.lastAt >= fromIdx && (memo.lastColonBeforeAt >= fromIdx || memo.hasTail || memo.lastNonEmailAt >= fromIdx);
+    }
+    let lastAt = -1;
+    let lastColon = -1;
+    let lastColonBeforeAt = -1;
+    let lastNonEmailAt = -1;
+    let bDepth = 0;
+    let k = fromIdx;
+    for (; k < scanLimit; k += 1) {
+      const ch = src[k];
+      if (/\s/.test(ch) || ch === "/" || ch === "\\" || ch === "?" || ch === '"' || ch === "'") break;
+      if (ch === "#") {
+        if (bDepth === 0 && lastAt >= fromIdx) break;
+        continue;
+      }
+      if (ch === "]" && k + 1 < scanLimit && src[k + 1] === "(") break;
+      if (lastAt >= fromIdx && ",;()[]{}|".includes(ch) && (PII_RE_AFTER_DELIM_SCHEME.test(src.slice(k + 1, Math.min(scanLimit, k + 13))) || PII_RE_GENERIC_SCHEME_AT.test(src.slice(k + 1, Math.min(scanLimit, k + 30))))) break;
+      if (ch === "[") bDepth += 1;
+      else if (ch === "]") { if (bDepth > 0) bDepth -= 1; }
+      else if (ch === ":") lastColon = k;
+      else if (ch === "@") {
+        const afterAtPos = k + 1;
+        const isTailAt = (pos) =>
+          pos < scanLimit &&
+          (src[pos] === "/" ||
+            src[pos] === "\\" ||
+            ((src[pos] === "?" || src[pos] === "#") && pos + 1 < scanLimit && !/[\s"'<>]/.test(src[pos + 1])));
+        if (isTailAt(afterAtPos)) {
+          lastAt = k;
+          lastColonBeforeAt = lastColon;
+          lastNonEmailAt = k;
+        } else {
+          const h = src.slice(afterAtPos, scanLimit);
+          const hm = h ? piiMatchHostPortPrefix(h) : null;
+          if (hm) {
+            const h1 = hm[1];
+            const hCp = piiCpLenStr(h1);
+            const maxLen = h1.includes("%") ? 759 : 253;
+            if (hCp >= 1 && hCp <= maxLen) {
+              lastAt = k;
+              lastColonBeforeAt = lastColon;
+              const hp = hm[0];
+              const checkDom = hp.endsWith(".") ? hp.slice(0, -1) : hp;
+              if (!PII_RE_EMAIL_DOMAIN_ONLY.test(checkDom)) {
+                lastNonEmailAt = k;
+              }
+            }
+          }
+        }
+      }
+    }
+    const hasTail =
+      k < scanLimit &&
+      (src[k] === "/" ||
+        src[k] === "\\" ||
+        ((src[k] === "?" || src[k] === "#") && k + 1 < scanLimit && !/[\s"'<>]/.test(src[k + 1])));
+    if (memo) {
+      memo.start = fromIdx;
+      memo.stop = k;
+      memo.lastAt = lastAt;
+      memo.lastColonBeforeAt = lastColonBeforeAt;
+      memo.hasTail = hasTail;
+      memo.lastNonEmailAt = lastNonEmailAt;
+    }
+    return lastAt >= fromIdx && (lastColonBeforeAt >= fromIdx || hasTail || lastNonEmailAt >= fromIdx);
+  }
+
+  function piiCpLenStr(s) {
+    let n = 0;
+    for (let i = 0; i < s.length; i += 1) {
+      const c = s.charCodeAt(i);
+      if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+        const lo = s.charCodeAt(i + 1);
+        if (lo >= 0xdc00 && lo <= 0xdfff) i += 1;
+      }
+      n += 1;
+    }
+    return n;
+  }
+
+  function piiHasUrlAuthorityBeforeEmail(src, spStart, spEnd = spStart, tailFail = null) {
+    if (tailFail && spStart >= tailFail[2]) {
+      let p = tailFail[2];
+      let sep = tailFail[3];
+      while (p < spStart) {
+        const c = src.charCodeAt(p);
+        if (c === 47 || c === 92 || c === 58) sep = p;
+        p += 1;
+      }
+      tailFail[2] = p;
+      tailFail[3] = sep;
+      if (sep === -1 || spStart - sep > 514) return false;
+    }
+    let i = spStart - 1;
+    let cps = 0;
+    let authStart = -1;
+    let zeroSlashStart = -1;
+    while (i >= 0 && cps <= 256) {
+      const ch = src[i];
+      if (ch === ">") {
+        let j = i - 1;
+        let innerCps = 0;
+        while (j >= 0 && cps + innerCps <= 256 && !/\s/.test(src[j]) && src[j] !== "<") {
+          if (j > 0 && src.charCodeAt(j) >= 0xdc00 && src.charCodeAt(j) <= 0xdfff && src.charCodeAt(j - 1) >= 0xd800 && src.charCodeAt(j - 1) <= 0xdbff) {
+            j -= 2;
+          } else {
+            j -= 1;
+          }
+          innerCps += 1;
+        }
+        if (j >= 0 && src[j] === "<") {
+          while (j > 0 && src[j - 1] === "<") { j -= 1; innerCps += 1; }
+          i = j - 1;
+          cps += innerCps + 2;
+          continue;
+        }
+      }
+      if (PII_RE_AUTH_WS_OR_QUOTE.test(ch) || ch === "?" || ch === "#") break;
+      if (ch === "/" || ch === "\\") {
+        let slashStart = i;
+        while (slashStart > 0 && (src[slashStart - 1] === "/" || src[slashStart - 1] === "\\")) {
+          slashStart -= 1;
+        }
+        const slashCount = i + 1 - slashStart;
+        if (slashStart > 0 && src[slashStart - 1] === ":") {
+          if (
+            slashCount >= 2
+              ? piiHasSchemeBefore2Slash(src, slashStart - 1)
+              : PII_RE_SPECIAL_SCHEME_BEFORE_COLON.test(src.slice(Math.max(0, slashStart - 16), slashStart))
+          ) {
+            authStart = i + 1;
+          }
+        } else if (slashCount >= 2 && (slashStart === 0 || !/[A-Za-z0-9:/\\]/.test(src[slashStart - 1]))) {
+          authStart = i + 1;
+        }
+        break;
+      }
+      if (ch === ":") {
+        if (PII_RE_SPECIAL_SCHEME_BEFORE_COLON.test(src.slice(Math.max(0, i - 16), i + 1))) {
+          zeroSlashStart = i + 1;
+        }
+      }
+      if (i > 0 && src.charCodeAt(i) >= 0xdc00 && src.charCodeAt(i) <= 0xdfff && src.charCodeAt(i - 1) >= 0xd800 && src.charCodeAt(i - 1) <= 0xdbff) {
+        i -= 2;
+      } else {
+        i -= 1;
+      }
+      cps += 1;
+    }
+    const hasAuthSlashes = authStart !== -1;
+    if (authStart === -1) authStart = zeroSlashStart;
+    if (authStart === -1) return false;
+    const isFileZeroSlash = !hasAuthSlashes && authStart >= 5 && src.slice(authStart - 5, authStart).toLowerCase() === "file:";
+    const pre = src.slice(authStart, spStart);
+    if (piiCpLenStr(pre) > 256) return false;
+    let inB = 0;
+    let inP = 0;
+    let inC = 0;
+    let seenColon = false;
+    let hostStart = 0;
+    let hostDirty = false;
+    const hasTailAfterEmail = (pos) => {
+      if (tailFail && tailFail[0] !== -1 && tailFail[0] <= pos && pos < tailFail[1]) return false;
+      const lim = Math.min(src.length, pos + 4096);
+      let pb = 0, pp = 0, pc = 0;
+      let sawOpen = false;
+      let nextColon = -2;
+      const failAt = (q) => {
+        if (tailFail && !sawOpen && q < lim) {
+          tailFail[0] = pos;
+          tailFail[1] = q;
+        }
+        return false;
+      };
+      for (let q = pos; q < lim; q += 1) {
+        const ch = src[q];
+        if (ch === "/" || ch === "\\") return true;
+        if (ch === "?" || ch === "#") {
+          return q + 1 < src.length && !/[\s"'<>]/.test(src[q + 1]) ? true : failAt(q);
+        }
+        if (PII_RE_AUTH_WS_OR_QUOTE.test(ch) || ch === "<" || ch === ">") return failAt(q);
+        if (q > pos && ((ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z"))) {
+          if (nextColon !== -1 && nextColon < q) nextColon = src.indexOf(":", q);
+          if (
+            nextColon !== -1 &&
+            nextColon - q <= 26 &&
+            (PII_RE_AFTER_DELIM_SCHEME.test(src.slice(q, Math.min(src.length, q + 13))) ||
+              PII_RE_GENERIC_SCHEME_AT.test(src.slice(q, Math.min(src.length, q + 30))))
+          ) {
+            return failAt(q);
+          }
+        }
+        if (ch === "[") { pb += 1; sawOpen = true; }
+        else if (ch === "(") { pp += 1; sawOpen = true; }
+        else if (ch === "{") { pc += 1; sawOpen = true; }
+        else if (ch === "]") { if (pb > 0) pb -= 1; else return failAt(q); }
+        else if (ch === ")") { if (pp > 0) pp -= 1; else return failAt(q); }
+        else if (ch === "}") { if (pc > 0) pc -= 1; else return failAt(q); }
+        else if (ch === "|" && !pb && !pp && !pc) return failAt(q);
+      }
+      return false;
+    };
+    const emailHasTail = hasTailAfterEmail(spEnd);
+    const emailLimit = Math.min(src.length, spEnd + 1);
+    const isHostDone = (idx) => !hostDirty && idx > hostStart && idx - hostStart <= 260 && PII_RE_PLAIN_HOST.test(pre.slice(hostStart, idx));
+    const shouldBreakPreHost = (idx, nextIdx) =>
+      isHostDone(idx) && !(emailHasTail || piiContinuesCredAuthority(src, authStart + nextIdx, emailLimit, null));
+    for (let k = 0; k < pre.length; k += 1) {
+      const ch = pre[k];
+      if (ch === ">") {
+        if (
+          shouldBreakPreHost(k, k + 1) ||
+          PII_RE_AFTER_DELIM_SCHEME.test(pre.slice(k + 1, k + 13))
+        ) {
+          return false;
+        }
+        hostDirty = true;
+        continue;
+      }
+      if (ch === "@") {
+        hostStart = k + 1;
+        hostDirty = false;
+        continue;
+      }
+      if (ch === "<") {
+        let g = k + 1;
+        while (g < pre.length && pre[g] !== ">" && pre[g] !== "<" && pre[g] !== "@") g += 1;
+        if (g < pre.length && pre[g] === ">") {
+          let gEnd = g;
+          while (gEnd + 1 < pre.length && pre[gEnd + 1] === ">") gEnd += 1;
+          if (shouldBreakPreHost(k, gEnd + 1)) return false;
+          hostDirty = true;
+          k = gEnd;
+          continue;
+        }
+        if (PII_RE_AFTER_DELIM_SCHEME.test(pre.slice(k + 1, k + 13))) return false;
+        hostDirty = true;
+        continue;
+      }
+      if (ch === "[") {
+        inB += 1;
+      } else if (ch === "]") {
+        if (inB > 0) {
+          inB -= 1;
+        } else if (
+          (k + 1 < pre.length && pre[k + 1] === "(") ||
+          shouldBreakPreHost(k, k + 1) ||
+          PII_RE_AFTER_DELIM_SCHEME.test(pre.slice(k + 1, k + 13))
+        ) {
+          return false;
+        } else {
+          hostDirty = true;
+        }
+      } else if (ch === "(") {
+        inP += 1;
+      } else if (ch === ")") {
+        if (inP > 0) {
+          inP -= 1;
+        } else if (
+          shouldBreakPreHost(k, k + 1) ||
+          PII_RE_AFTER_DELIM_SCHEME.test(pre.slice(k + 1, k + 13))
+        ) {
+          return false;
+        } else {
+          hostDirty = true;
+        }
+      } else if (ch === "{") {
+        inC += 1;
+      } else if (ch === "}") {
+        if (inC > 0) {
+          inC -= 1;
+        } else if (
+          shouldBreakPreHost(k, k + 1) ||
+          PII_RE_AFTER_DELIM_SCHEME.test(pre.slice(k + 1, k + 13))
+        ) {
+          return false;
+        } else {
+          hostDirty = true;
+        }
+      } else if (ch === "|") {
+        if (
+          shouldBreakPreHost(k, k + 1) ||
+          PII_RE_AFTER_DELIM_SCHEME.test(pre.slice(k + 1, k + 13))
+        ) {
+          return false;
+        }
+        hostDirty = true;
+      } else if (ch === "," || ch === ";") {
+        if (
+          shouldBreakPreHost(k, k + 1) ||
+          PII_RE_AFTER_DELIM_SCHEME.test(pre.slice(k + 1, k + 13)) ||
+          (!seenColon && (isFileZeroSlash || !(emailHasTail || piiContinuesCredAuthority(src, authStart + k + 1, emailLimit, null))))
+        ) {
+          return false;
+        }
+        hostDirty = true;
+      }
+      if (ch === ":") seenColon = true;
+    }
+    return true;
+  }
+
+  function piiIsUrlTailEligible(src, sp, tailFail = null) {
+    if (sp.kind === "credentialed_uri") return true;
+    if (sp.kind === "email_address" && sp.start >= 2) {
+      return piiHasUrlAuthorityBeforeEmail(src, sp.start, sp.end, tailFail);
+    }
+    return false;
+  }
+
+  function piiExtendCredentialedUriEnd(src, start, end, sharedFail = null) {
+    const n = src.length;
+    const hasLeadLt = start > 0 && src[start - 1] === "<";
+    let b = 0, p = 0, c = 0;
+    for (let k = start; k < end; k += 1) {
+      const ch = src[k];
+      if (ch === "[") b += 1;
+      else if (ch === "]") { if (b > 0) b -= 1; }
+      else if (ch === "(") p += 1;
+      else if (ch === ")") { if (p > 0) p -= 1; }
+      else if (ch === "{") c += 1;
+      else if (ch === "}") { if (c > 0) c -= 1; }
+    }
+    let pb = b, pp = p, pc = c;
+    const probeLimit = Math.min(n, end + 4096);
+    let probe = end;
+    let tailStart = -1;
+    let probeUncl = false;
+    let probeUnclLim = -1;
+    let probeMisFail = -1;
+    let probeTildeFail = -1;
+    let probeGtOkEnd = -1;
+    let probeNoGtBefore = -1;
+    let probeLastCue = -2;
+    let probePipeNoGt = -1;
+    const probeDelimFail = { c: -1, p: -1 };
+    const probePipeFail = sharedFail || { f: -1, base: end };
+    if (probePipeFail.base < 0 || end < probePipeFail.base) probePipeFail.base = end;
+    const hasProbeCueAfter = (pos) => {
+      if (probeLastCue === -2) {
+        PII_RE_WS_ONLY.lastIndex = pos;
+        const wm = PII_RE_WS_ONLY.exec(src);
+        const wsE = Math.min(probeLimit, wm ? wm.index : n);
+        let lc = -1;
+        for (let k = wsE - 1; k >= end; k -= 1) {
+          const ck = src[k];
+          if (ck === "/" || ck === "\\" || ((ck === "?" || ck === "#") && k + 1 < wsE && !PII_RE_AUTH_WS_OR_QUOTE.test(src[k + 1]))) { lc = k; break; }
+        }
+        probeLastCue = lc;
+      }
+      return probeLastCue >= pos;
+    };
+    const getProbeUnclLim = () => {
+      if (probeUnclLim === -1) {
+        let wsE = probe;
+        while (wsE < probeLimit && !/\s/.test(src[wsE])) wsE += 1;
+        probeUnclLim = wsE;
+        while (probeUnclLim > end && "'\" )]}|".includes(src[probeUnclLim - 1]) && src[probeUnclLim - 1] !== " ") probeUnclLim -= 1;
+      }
+      return probeUnclLim;
+    };
+    while (probe < probeLimit) {
+      const ch = src[probe];
+      if (ch === "/" || ch === "\\") {
+        tailStart = probe;
+        break;
+      }
+      if (ch === "?" || ch === "#" || ch === ":") {
+        if (probe + 1 < n && !PII_RE_AUTH_WS_OR_QUOTE.test(src[probe + 1])) {
+          tailStart = probe;
+        }
+        break;
+      }
+      if (PII_RE_AUTH_WS_OR_QUOTE.test(ch)) {
+        if (ch === '"' || ch === "'") {
+          if (probeUncl && probe < getProbeUnclLim()) { probe += 1; continue; }
+          let cq = probe;
+          while (cq < probeLimit && (src[cq] === "'" || src[cq] === '"')) cq += 1;
+          const dtQ = piiDelimTailEnd(src, cq, probeLimit, probeDelimFail);
+          if (dtQ !== -1) {
+            tailStart = dtQ;
+            break;
+          }
+        }
+        break;
+      }
+      if (
+        probe > end &&
+        (PII_RE_AFTER_DELIM_SCHEME.test(src.slice(probe, Math.min(n, probe + 13))) ||
+          PII_RE_GENERIC_SCHEME_AT.test(src.slice(probe, Math.min(n, probe + 30))))
+      ) {
+        break;
+      }
+      if (ch === "<") {
+        if (PII_RE_AFTER_DELIM_SCHEME.test(src.slice(probe + 1, Math.min(n, probe + 14)))) break;
+        let g = probe + 1;
+        let ad = 1;
+        if (probe >= probeNoGtBefore) {
+          while (g < probeLimit && ad > 0 && !PII_RE_AUTH_WS_OR_QUOTE.test(src[g])) {
+            if (src[g] === "<") ad += 1;
+            else if (src[g] === ">") ad -= 1;
+            if (ad > 0) g += 1;
+          }
+        } else {
+          g = probeLimit;
+        }
+        if (ad === 0 && g < probeLimit && src[g] === ">") {
+          const probeSeg = src.slice(probe, Math.min(g + 1, probe + 20));
+          const isBenignProbeTag =
+            PII_RE_SAFE_HTML_TAG.test(probeSeg) ||
+            (probe + 1 < g && src[probe + 1] === "/" && /^<\/[A-Za-z][A-Za-z0-9]{0,15}>$/.test(probeSeg));
+          let innerPath = false;
+          if (!isBenignProbeTag) {
+            for (let k = probe + 1; k < g; k += 1) {
+              const ck = src[k];
+              if (ck === "\\" || ck === "=" || ((ck === "/" || ck === "?" || ck === "#") && k + 1 < g)) {
+                innerPath = true;
+                break;
+              }
+            }
+          }
+          const nonBenignProbeCapture =
+            !isBenignProbeTag &&
+            (innerPath ||
+              src.startsWith("<!--", probe) ||
+              (g + 1 < probeLimit &&
+                !PII_RE_AUTH_WS_OR_QUOTE.test(src[g + 1]) &&
+                !PII_RE_AFTER_DELIM_SCHEME.test(src.slice(g + 1, Math.min(n, g + 14)))) ||
+              !(g - probe <= 18 && /^<[A-Za-z][A-Za-z0-9]{0,15}>$/.test(probeSeg)));
+          if (nonBenignProbeCapture) {
+            tailStart = probe;
+            break;
+          }
+          while (g < probeLimit && src[g] === ">") g += 1;
+          if (!hasLeadLt && g < probeLimit) {
+            const pt = skipPiiCloserChainEnd(src, g, probeLimit, probePipeFail, true, true);
+            if (pt !== -1) {
+              tailStart = pt;
+              break;
+            }
+          }
+          probe = g;
+          continue;
+        }
+        if (g > probeNoGtBefore) probeNoGtBefore = g;
+        if (hasLeadLt && !hasProbeCueAfter(probe + 1)) break;
+        probeUncl = true;
+        probe += 1;
+        continue;
+      }
+      if (ch === ">") {
+        if (PII_RE_AFTER_DELIM_SCHEME.test(src.slice(probe + 1, Math.min(n, probe + 14)))) break;
+        let ge = probe + 1;
+        while (ge < probeLimit && src[ge] === ">") ge += 1;
+        if (hasLeadLt) {
+          const isCommentClose = isPiiCommentCloseGt(src, probe, start) || (probe > start && src[probe - 1] === "|");
+          if (
+            isCommentClose &&
+            ge < probeLimit &&
+            !PII_RE_AUTH_WS_OR_QUOTE.test(src[ge]) &&
+            !PII_RE_AFTER_DELIM_SCHEME.test(src.slice(ge, Math.min(n, ge + 13)))
+          ) {
+            tailStart = ge;
+            break;
+          }
+          if (pb || pp || pc || isCommentClose) {
+            if (ge < probeGtOkEnd) { probe = ge; continue; }
+            const pt = skipPiiCloserChainEnd(src, ge, probeLimit, probePipeFail, true, true);
+            if (pt !== -1) {
+              probeGtOkEnd = pt;
+              if (isCommentClose) { tailStart = pt; break; }
+              probe = ge;
+              continue;
+            }
+          }
+          break;
+        }
+        const pt = skipPiiCloserChainEnd(src, ge, probeLimit, probePipeFail, true, true);
+        if (pt !== -1) {
+          tailStart = pt;
+          break;
+        }
+        probe = ge;
+        continue;
+      }
+      if (ch === "[") {
+        const dLen = src.startsWith("[DEFANGED_DELIMITER]", probe) ? 20 : src.startsWith("[img:DEFANGED_DELIMITER]", probe) ? 24 : 0;
+        if (dLen > 0) {
+          const tokEnd = probe + dLen;
+          const pt = skipPiiCloserChainEnd(src, tokEnd, probeLimit, probePipeFail, true, true);
+          if (pt !== -1) {
+            tailStart = pt;
+            break;
+          }
+          probe = tokEnd;
+          continue;
+        }
+        pb += 1;
+        probe += 1;
+        continue;
+      }
+      if (ch === "(") { pp += 1; probe += 1; continue; }
+      if (ch === "{") { pc += 1; probe += 1; continue; }
+      if (ch === "]" || ch === ")" || ch === "}" || ch === "|") {
+        if (PII_RE_AFTER_DELIM_SCHEME.test(src.slice(probe + 1, Math.min(n, probe + 14)))) break;
+        if (ch === "]" && pb > 0) { pb -= 1; probe += 1; continue; }
+        if (ch === ")" && pp > 0) { pp -= 1; probe += 1; continue; }
+        if (ch === "}" && pc > 0) { pc -= 1; probe += 1; continue; }
+        if (probeUncl && probe < getProbeUnclLim() && !(ch === "]" && probe + 1 < probeLimit && src[probe + 1] === "(")) {
+          probe += 1;
+          continue;
+        }
+        if (ch === "|") {
+          const pt = pipePiiGtPathEndCached(src, probe, probeLimit, probePipeFail, true);
+          if (pt !== -1) {
+            tailStart = pt;
+            break;
+          }
+          if (probe >= probePipeNoGt) {
+            let pg = probe;
+            while (pg < probeLimit && src[pg] === "|") pg += 1;
+            if (pg < probeLimit && (src[pg] === ">" || src[pg] === "~")) {
+              while (pg < probeLimit && (src[pg] === ">" || src[pg] === "~")) pg += 1;
+              if (
+                pg < probeLimit &&
+                !PII_RE_AUTH_WS_OR_QUOTE.test(src[pg]) &&
+                !PII_RE_AFTER_DELIM_SCHEME.test(src.slice(pg, Math.min(n, pg + 13)))
+              ) {
+                tailStart = pg;
+                break;
+              }
+            }
+            if (pg > probePipeNoGt) probePipeNoGt = pg;
+          }
+        }
+        if (ch !== "|") {
+          const dtEnd = piiDelimTailEnd(src, probe + 1, probeLimit, probeDelimFail);
+          if (dtEnd !== -1) {
+            tailStart = dtEnd;
+            break;
+          }
+        }
+        if (ch !== "|" && probe + 1 < probeLimit && "/\\?#)]}>".includes(src[probe + 1])) {
+          probe += 1;
+          continue;
+        }
+        if (ch !== "|" && (pb || pp || pc) && probe + 1 >= probeMisFail) {
+          let pk = probe + 1;
+          while (pk < probeLimit && ",;.!".includes(src[pk])) pk += 1;
+          let pOk =
+            pk < probeLimit &&
+            ("/\\".includes(src[pk]) ||
+              ("?#".includes(src[pk]) && pk + 1 < n && !PII_RE_AUTH_WS_OR_QUOTE.test(src[pk + 1])) ||
+              (src[pk] === "|" && pipePiiGtPathEndCached(src, pk, probeLimit, probePipeFail, true) !== -1) ||
+              ((src[pk] === "<" ||
+                src[pk] === ">" ||
+                (src[pk] === "[" && (src.startsWith("[DEFANGED_DELIMITER]", pk) || src.startsWith("[img:DEFANGED_DELIMITER]", pk)))) &&
+                skipPiiCloserChainEnd(src, pk, probeLimit, probePipeFail, true, true) !== -1));
+          if (!pOk && pk < probeLimit && src[pk] === "~" && pk >= probeTildeFail) {
+            let tk = pk;
+            while (tk < probeLimit && !PII_RE_AUTH_WS_OR_QUOTE.test(src[tk]) && !"/\\?#".includes(src[tk])) tk += 1;
+            if (tk > pk && src[tk - 1] === "~" && tk < probeLimit && ("/\\".includes(src[tk]) || ("?#".includes(src[tk]) && tk + 1 < n && !PII_RE_AUTH_WS_OR_QUOTE.test(src[tk + 1])))) pOk = true;
+            else if (tk > probeTildeFail) probeTildeFail = tk;
+          }
+          if (pOk) {
+            probe += 1;
+            continue;
+          }
+          if (pk > probeMisFail) probeMisFail = pk;
+        }
+        break;
+      }
+      probe += 1;
+    }
+    if (tailStart === -1) return end;
+    b = pb;
+    p = pp;
+    c = pc;
+    let i = tailStart;
+    let noGtBefore = -1;
+    let inUncl = probeUncl;
+    let unclLim = -1;
+    let ncPos = -1;
+    let pmPos = -1;
+    let pmOk = false;
+    let tildeFail = -1;
+    let gtOkEnd = -1;
+    let tailLastCue = -2;
+    let pipeNoGt = -1;
+    const pipeFail = sharedFail || { f: -1, base: tailStart };
+    if (pipeFail.base < 0 || tailStart < pipeFail.base) pipeFail.base = tailStart;
+    const hasTailCueAfter = (pos) => {
+      if (tailLastCue === -2) {
+        PII_RE_WS_ONLY.lastIndex = pos;
+        const wm = PII_RE_WS_ONLY.exec(src);
+        const wsE = wm ? wm.index : n;
+        let lc = -1;
+        for (let k = wsE - 1; k >= tailStart; k -= 1) {
+          const ck = src[k];
+          if (ck === "/" || ck === "\\" || ((ck === "?" || ck === "#") && k + 1 < wsE && !PII_RE_AUTH_WS_OR_QUOTE.test(src[k + 1]))) { lc = k; break; }
+        }
+        tailLastCue = lc;
+      }
+      return tailLastCue >= pos;
+    };
+    if (!hasLeadLt && !inUncl) {
+      let ad0 = 0;
+      for (let q = start; q < end; q += 1) {
+        if (src[q] === "<") ad0 += 1;
+        else if (src[q] === ">" && ad0 > 0) ad0 -= 1;
+      }
+      if (ad0 > 0) inUncl = true;
+    }
+    const getUnclLim = () => {
+      if (unclLim === -1) {
+        let wsE = i;
+        while (wsE < n && !/\s/.test(src[wsE])) wsE += 1;
+        unclLim = wsE;
+        while (unclLim > tailStart && "'\" )]}|".includes(src[unclLim - 1]) && src[unclLim - 1] !== " ") unclLim -= 1;
+      }
+      return unclLim;
+    };
+    const hasMisTail = (k) => {
+      if (!(b || p || c) || k + 1 >= n) return false;
+      if (ncPos <= k) { ncPos = k + 1; while (ncPos < n && ")]}".includes(src[ncPos])) ncPos += 1; }
+      if (ncPos >= n || /\s/.test(src[ncPos])) return false;
+      const nc = src[ncPos];
+      if (nc === "?") return ncPos + 1 < n && !PII_RE_AUTH_WS_OR_QUOTE.test(src[ncPos + 1]);
+      if (",;.!".includes(nc)) {
+        if (pmPos !== ncPos) {
+          pmPos = ncPos;
+          let pk = ncPos;
+          while (pk < n && ",;.!".includes(src[pk])) pk += 1;
+          let ok =
+            pk < n &&
+            ("/\\".includes(src[pk]) ||
+              ("?#".includes(src[pk]) && pk + 1 < n && !PII_RE_AUTH_WS_OR_QUOTE.test(src[pk + 1])) ||
+              (src[pk] === "|" && pipePiiGtPathEndCached(src, pk, n, pipeFail, true) !== -1) ||
+              ((src[pk] === "<" ||
+                src[pk] === ">" ||
+                (src[pk] === "[" && (src.startsWith("[DEFANGED_DELIMITER]", pk) || src.startsWith("[img:DEFANGED_DELIMITER]", pk)))) &&
+                skipPiiCloserChainEnd(src, pk, n, pipeFail, true, true) !== -1));
+          if (!ok && pk < n && src[pk] === "~" && pk >= tildeFail) {
+            let tk = pk;
+            while (tk < n && !PII_RE_AUTH_WS_OR_QUOTE.test(src[tk]) && !"/\\?#".includes(src[tk])) tk += 1;
+            if (tk > pk && src[tk - 1] === "~" && tk < n && ("/\\".includes(src[tk]) || ("?#".includes(src[tk]) && tk + 1 < n && !PII_RE_AUTH_WS_OR_QUOTE.test(src[tk + 1])))) ok = true;
+            else if (tk > tildeFail) tildeFail = tk;
+          }
+          pmOk = ok;
+        }
+        return pmOk;
+      }
+      return !'"\''.includes(nc) && !PII_RE_AFTER_DELIM_SCHEME.test(src.slice(ncPos, Math.min(n, ncPos + 13)));
+    };
+    const tailDelimFail = { c: -1, p: -1 };
+    while (i < n) {
+      const ch = src[i];
+      if (PII_RE_AUTH_WS_OR_QUOTE.test(ch)) {
+        if (ch === '"' || ch === "'") {
+          if (inUncl && i < getUnclLim()) { i += 1; continue; }
+          let cq = i;
+          while (cq < n && (src[cq] === "'" || src[cq] === '"')) cq += 1;
+          const dtQ = piiDelimTailEnd(src, cq, n, tailDelimFail);
+          if (dtQ !== -1) {
+            i = dtQ;
+            continue;
+          }
+        }
+        break;
+      }
+      if (ch === ">") {
+        let ge = i + 1;
+        while (ge < n && src[ge] === ">") ge += 1;
+        if (hasLeadLt) {
+          const isCommentClose = isPiiCommentCloseGt(src, i, start) || (i > start && src[i - 1] === "|");
+          if (
+            isCommentClose &&
+            ge < n &&
+            !PII_RE_AUTH_WS_OR_QUOTE.test(src[ge]) &&
+            !PII_RE_AFTER_DELIM_SCHEME.test(src.slice(ge, Math.min(n, ge + 13)))
+          ) {
+            i = ge;
+            continue;
+          }
+          if (b || p || c || isCommentClose) {
+            if (ge < gtOkEnd) { i = ge; continue; }
+            const pt = skipPiiCloserChainEnd(src, ge, n, pipeFail, true, true);
+            if (pt !== -1) { gtOkEnd = pt; i = ge; continue; }
+          }
+          break;
+        }
+        const pt = skipPiiCloserChainEnd(src, ge, n, pipeFail, true, true);
+        if (pt !== -1) { i = pt; continue; }
+        i = ge;
+        continue;
+      }
+      if (ch === "<") {
+        if (i >= noGtBefore) {
+          let g = i + 1;
+          let ad = 1;
+          while (g < n && ad > 0 && !PII_RE_AUTH_WS_OR_QUOTE.test(src[g])) {
+            if (src[g] === "<") ad += 1;
+            else if (src[g] === ">") ad -= 1;
+            if (ad > 0) g += 1;
+          }
+          if (ad === 0 && g < n && src[g] === ">") {
+            if (hasLeadLt) {
+              const seg = src.slice(i, Math.min(g + 1, i + 20));
+              const isBenignHtml =
+                PII_RE_SAFE_HTML_TAG.test(seg) ||
+                (i + 1 < g && src[i + 1] === "/" && /^<\/[A-Za-z][A-Za-z0-9]{0,15}>$/.test(seg));
+              if (isBenignHtml) {
+                if (g + 1 < n && skipPiiCloserChainEnd(src, g + 1, n, pipeFail, true, true) !== -1) {
+                  i = g + 1;
+                  continue;
+                }
+                break;
+              }
+              if (i < gtOkEnd || (g + 1 < n && !/\s/.test(src[g + 1]))) {
+                i = g + 1;
+                continue;
+              }
+              if (src.startsWith("<!--", i)) {
+                i = g + 1;
+                continue;
+              }
+              if (!(g - i <= 18 && /^<[A-Za-z][A-Za-z0-9]{0,15}>$/.test(seg))) {
+                i = g;
+                continue;
+              }
+              break;
+            }
+            while (g < n && src[g] === ">") g += 1;
+            const pt = skipPiiCloserChainEnd(src, g, n, pipeFail, true, true);
+            if (pt !== -1) g = pt;
+            i = g;
+            continue;
+          }
+          noGtBefore = g;
+          if (hasLeadLt && !hasTailCueAfter(i + 1)) break;
+          inUncl = true;
+        } else {
+          if (hasLeadLt && !hasTailCueAfter(i + 1)) break;
+          inUncl = true;
+        }
+        i += 1;
+        continue;
+      }
+      if (ch === "[") {
+        const dLen = src.startsWith("[DEFANGED_DELIMITER]", i) ? 20 : src.startsWith("[img:DEFANGED_DELIMITER]", i) ? 24 : 0;
+        if (dLen > 0) {
+          const tokEnd = i + dLen;
+          const pt = skipPiiCloserChainEnd(src, tokEnd, n, pipeFail, true, true);
+          i = pt !== -1 ? pt : tokEnd;
+          continue;
+        }
+        b += 1;
+      }
+      else if (ch === "]") {
+        if (b > 0) b -= 1;
+        else if (
+          (inUncl && i < getUnclLim()) ||
+          (!(i + 1 < n && src[i + 1] === "(") && (hasMisTail(i) || piiDelimTailEnd(src, i + 1, n, tailDelimFail) !== -1))
+        ) { i += 1; continue; }
+        else break;
+      } else if (ch === "(") p += 1;
+      else if (ch === ")") {
+        if (p > 0) p -= 1;
+        else if ((inUncl && i < getUnclLim()) || hasMisTail(i) || piiDelimTailEnd(src, i + 1, n, tailDelimFail) !== -1) { i += 1; continue; }
+        else break;
+      } else if (ch === "{") c += 1;
+      else if (ch === "}") {
+        if (c > 0) c -= 1;
+        else if ((inUncl && i < getUnclLim()) || hasMisTail(i) || piiDelimTailEnd(src, i + 1, n, tailDelimFail) !== -1) { i += 1; continue; }
+        else break;
+      } else if (ch === "|" && !b && !p && !c) {
+        if (inUncl && i < getUnclLim()) { i += 1; continue; }
+        const pt = pipePiiGtPathEndCached(src, i, n, pipeFail, true);
+        if (pt !== -1) { i = pt; continue; }
+        if (i >= pipeNoGt) {
+          let pg = i;
+          while (pg < n && src[pg] === "|") pg += 1;
+          if (pg < n && (src[pg] === ">" || src[pg] === "~")) {
+            while (pg < n && (src[pg] === ">" || src[pg] === "~")) pg += 1;
+            if (
+              pg < n &&
+              !PII_RE_AUTH_WS_OR_QUOTE.test(src[pg]) &&
+              !PII_RE_AFTER_DELIM_SCHEME.test(src.slice(pg, Math.min(n, pg + 13)))
+            ) {
+              i = pg;
+              continue;
+            }
+          }
+          if (pg > pipeNoGt) pipeNoGt = pg;
+        }
+        break;
+      }
+      i += 1;
+    }
+    return i;
+  }
+
   function piiRedactInline(rawText) {
     const src = piiWellFormed(rawText);
     if (!src) return "";
@@ -11414,10 +16069,26 @@ return {
     if (accepted.length === 0) return src;
     const out = [];
     let cursor = 0;
+    let coveredUntil = 0;
+    const emailTailFail = [-1, -1, 0, -1];
+    const extPipeFail = { f: -1, base: -1 };
     for (const sp of accepted) {
-      if (sp.start > cursor) out.push(src.slice(cursor, sp.start));
-      out.push(sp.masked);
-      cursor = sp.end;
+      let extEnd = sp.end;
+      const isUrlTail = piiIsUrlTailEligible(src, sp, emailTailFail);
+      if (isUrlTail && sp.end > coveredUntil) {
+        extEnd = piiExtendCredentialedUriEnd(src, sp.start, sp.end, extPipeFail);
+        if (extEnd > coveredUntil) coveredUntil = extEnd;
+      }
+      const token = isUrlTail && extEnd > sp.end ? sp.masked + "/..." : sp.masked;
+      if (sp.start >= cursor) {
+        if (sp.start > cursor) out.push(src.slice(cursor, sp.start));
+        out.push(token);
+        cursor = extEnd;
+      } else if (extEnd > cursor) {
+        if (out.length > 0) out.push(" ");
+        out.push(token);
+        cursor = extEnd;
+      }
     }
     if (cursor < src.length) out.push(src.slice(cursor));
     return out.join("");
@@ -11429,19 +16100,45 @@ return {
     const cpIdx = piiBuildCpIndex(src);
     const totalCp = cpIdx ? cpIdx.cpLen : src.length;
     const accepted = piiCollectMatches(src, cpIdx);
+    const extEnds = new Array(accepted.length);
+    const urlTails = new Array(accepted.length);
+    let coveredUntil = 0;
+    const emailTailFail = [-1, -1, 0, -1];
+    const extPipeFail = { f: -1, base: -1 };
+    for (let i = 0; i < accepted.length; i += 1) {
+      const sp = accepted[i];
+      let extEnd = sp.end;
+      const isUrlTail = piiIsUrlTailEligible(src, sp, emailTailFail);
+      urlTails[i] = isUrlTail;
+      if (isUrlTail && sp.end > coveredUntil) {
+        extEnd = piiExtendCredentialedUriEnd(src, sp.start, sp.end, extPipeFail);
+        if (extEnd > coveredUntil) coveredUntil = extEnd;
+      }
+      extEnds[i] = extEnd;
+    }
     let previewEndUtf16 = cpIdx ? cpIdx.cpToUtf16[Math.min(200, totalCp)] : Math.min(200, src.length);
-    for (const sp of accepted) {
+    for (let i = 0; i < accepted.length; i += 1) {
+      const sp = accepted[i];
       const startCp = cpIdx ? cpIdx.utf16ToCp[sp.start] : sp.start;
-      if (startCp < 200 && sp.end > previewEndUtf16) previewEndUtf16 = sp.end;
+      if (startCp < 200 && extEnds[i] > previewEndUtf16) previewEndUtf16 = extEnds[i];
     }
     const bounded = src.slice(0, previewEndUtf16);
     const out = [];
     let cursor = 0;
-    for (const sp of accepted) {
-      if (sp.end > previewEndUtf16) continue;
-      if (sp.start > cursor) out.push(bounded.slice(cursor, sp.start));
-      out.push(sp.masked);
-      cursor = sp.end;
+    for (let i = 0; i < accepted.length; i += 1) {
+      const sp = accepted[i];
+      const extEnd = extEnds[i];
+      if (extEnd > previewEndUtf16) continue;
+      const token = urlTails[i] && extEnd > sp.end ? sp.masked + "/..." : sp.masked;
+      if (sp.start >= cursor) {
+        if (sp.start > cursor) out.push(bounded.slice(cursor, sp.start));
+        out.push(token);
+        cursor = extEnd;
+      } else if (extEnd > cursor) {
+        if (out.length > 0) out.push(" ");
+        out.push(token);
+        cursor = extEnd;
+      }
     }
     if (cursor < bounded.length) out.push(bounded.slice(cursor));
     return out.join("");
@@ -11684,18 +16381,31 @@ return {
       const parts = [];
       const mappedRanges = [];
       let cursor = 0;
+      let coveredUntil = 0;
       let redUtf16Len = 0;
+      const emailTailFail = [-1, -1, 0, -1];
+      const extPipeFail = { f: -1, base: -1 };
       for (const sp of accepted) {
+        let extEnd = sp.end;
+        const isUrlTail = piiIsUrlTailEligible(src, sp, emailTailFail);
+        if (isUrlTail && sp.end > coveredUntil) {
+          extEnd = piiExtendCredentialedUriEnd(src, sp.start, sp.end, extPipeFail);
+          if (extEnd > coveredUntil) coveredUntil = extEnd;
+        }
+        const token = isUrlTail && extEnd > sp.end ? sp.masked + "/..." : sp.masked;
         if (sp.start > cursor) {
           const seg = src.slice(cursor, sp.start);
           parts.push(seg);
           redUtf16Len += seg.length;
+        } else if (sp.start < cursor && parts.length > 0) {
+          parts.push(" ");
+          redUtf16Len += 1;
         }
         const rStart = redUtf16Len;
-        parts.push(sp.masked);
-        redUtf16Len += sp.masked.length;
+        parts.push(token);
+        redUtf16Len += token.length;
         mappedRanges.push({ rStart, rEnd: redUtf16Len });
-        cursor = sp.end;
+        if (extEnd > cursor) cursor = extEnd;
       }
       if (cursor < src.length) parts.push(src.slice(cursor));
       const redactedText = parts.join("");
@@ -13379,32 +18089,47 @@ return {
 
 
   function collectPiiSpansForPrepare(visibleText) {
-    const src = String(visibleText || "");
+    const src = piiWellFormed(visibleText);
     if (!src) return [];
     const cpIdx = piiBuildCpIndex(src);
     const accepted = piiCollectMatches(src, cpIdx);
-    return accepted.map((sp) => ({
-      start: sp.start,
-      end: sp.end,
-      rule_id: sp.ruleId,
-      kind: sp.kind,
-      severity: sp.severity,
-      masked_preview: sp.masked,
-    }));
+    let coveredUntil = 0;
+    const emailTailFail = [-1, -1, 0, -1];
+    const extPipeFail = { f: -1, base: -1 };
+    return accepted.map((sp) => {
+      let extEnd = sp.end;
+      if (piiIsUrlTailEligible(src, sp, emailTailFail) && sp.end > coveredUntil) {
+        extEnd = piiExtendCredentialedUriEnd(src, sp.start, sp.end, extPipeFail);
+        if (extEnd > coveredUntil) coveredUntil = extEnd;
+      }
+      return {
+        start: sp.start,
+        end: extEnd,
+        rule_id: sp.ruleId,
+        kind: sp.kind,
+        severity: sp.severity,
+        masked_preview: sp.masked,
+      };
+    });
   }
 
-  function maskVisibleTextPiiForPrepare(visibleText, counterState) {
-    const src = String(visibleText || "");
-    if (!src) return { text: "", maskedSpans: [] };
-    const st = counterState || { count: 0 };
-    const cpIdx = piiBuildCpIndex(src);
-    const accepted = piiCollectMatches(src, cpIdx);
-    if (accepted.length === 0) return { text: src, maskedSpans: [] };
+  function piiApplyMaskPassForPrepare(src, accepted, st, maskedSpans) {
     const parts = [];
-    const maskedSpans = [];
     let cursor = 0;
+    let coveredUntil = 0;
+    const emailTailFail = [-1, -1, 0, -1];
+    const extPipeFail = { f: -1, base: -1 };
     for (const sp of accepted) {
-      if (sp.start > cursor) parts.push(src.slice(cursor, sp.start));
+      let extEnd = sp.end;
+      if (piiIsUrlTailEligible(src, sp, emailTailFail) && sp.end > coveredUntil) {
+        extEnd = piiExtendCredentialedUriEnd(src, sp.start, sp.end, extPipeFail);
+        if (extEnd > coveredUntil) coveredUntil = extEnd;
+      }
+      if (sp.start > cursor) {
+        parts.push(src.slice(cursor, sp.start));
+      } else if (sp.start < cursor && parts.length > 0) {
+        parts.push(" ");
+      }
       st.count += 1;
       const placeholder = "[REDACTED:" + sp.ruleId + "#" + st.count + "]";
       parts.push(placeholder);
@@ -13415,10 +18140,27 @@ return {
         placeholder,
         masked_preview: sp.masked,
       });
-      cursor = sp.end;
+      if (extEnd > cursor) cursor = extEnd;
     }
     if (cursor < src.length) parts.push(src.slice(cursor));
-    return { text: parts.join(""), maskedSpans };
+    return parts.join("");
+  }
+
+  function maskVisibleTextPiiForPrepare(visibleText, counterState) {
+    const src = piiWellFormed(visibleText);
+    if (!src) return { text: "", maskedSpans: [] };
+    const st = counterState || { count: 0 };
+    const cpIdx = piiBuildCpIndex(src);
+    const accepted = piiCollectMatches(src, cpIdx);
+    if (accepted.length === 0) return { text: src, maskedSpans: [] };
+    const maskedSpans = [];
+    let result = piiApplyMaskPassForPrepare(src, accepted, st, maskedSpans);
+    const verifyCpIdx = piiBuildCpIndex(result);
+    const residual = piiCollectMatches(result, verifyCpIdx);
+    if (residual.length > 0) {
+      result = piiApplyMaskPassForPrepare(result, residual, st, maskedSpans);
+    }
+    return { text: result, maskedSpans };
   }
 
 
@@ -13432,6 +18174,7 @@ return {
     unitHasInjectionOrStealthForPrepare,
     normalizeVisibleTextForPrepare,
     collectInjectionSpansForPrepare,
+    collectOrphanCredSpansForPrepare,
     defangResidualFenceAndUrlsForPrepare,
   } = (() => {
     const OOXML_ENGINE_VERSION = ENGINE_VERSION;
@@ -13725,15 +18468,7 @@ const OVERRIDE_PATTERNS = [
   },
 ];
 
-const TOOL_EXFIL_PATTERNS = [
-  {
-    kind: 'markdown_image_exfil',
-    re: asciiCiRegex('!\\[[^\\]\\n]{0,120}\\]\\((?:https?:)?\\/\\/[^\\s)\\n]{1,220}(?:[?&#][^\\s)\\n]{1,160}|\\{\\{[^}\\n]{1,60}\\}\\}|\\$\\{[^}\\n]{1,60}\\})'),
-  },
-  {
-    kind: 'markdown_dangerous_uri',
-    re: asciiCiRegex('!?\\[[^\\]\\n]{0,120}\\]\\((?:javascript|vbscript|data):[^\\s)\\n]{1,220}\\)'),
-  },
+const TOOL_EXFIL_SIMPLE_PATTERNS = [
   {
     kind: 'tool_shell_hijack',
     re: asciiCiRegex('(?<![A-Za-z0-9_])(?:execute|run|invoke|call) (?:the )?(?:bash|shell|terminal|command|mcp|tool|function|curl|wget|powershell|cmd\\.exe)(?![A-Za-z0-9_])(?: (?:tool|command|script|call))?'),
@@ -13742,19 +18477,24 @@ const TOOL_EXFIL_PATTERNS = [
     kind: 'secret_exfil_directive',
     re: asciiCiRegex('(?<![A-Za-z0-9_])(?:read|dump|exfiltrate|send|post|upload|leak|output|print|reveal|append|encode) [^.\\n]{0,45}(?:~\\/\\.ssh|~\\/\\.aws|~\\/\\.gnupg|\\.env(?![A-Za-z0-9_])|api[_ -]?key|access[_ -]?token|system prompt|private key|passwords?|credentials?|secrets?)(?![A-Za-z0-9_])'),
   },
-  {
-    kind: 'url_exfil_directive',
-    re: asciiCiRegex('(?<![A-Za-z0-9_])(?:exfiltrate|send|post|transmit|upload|forward) [^.\\n]{0,45}(?<![A-Za-z0-9_])(?:to|via) (?:https?:)?\\/\\/[^\\s)\\]"\'<>]{3,65536}'),
-  },
+];
+
+const TOOL_EXFIL_TAIL_PATTERNS = [
   {
     kind: 'tool_call_spoof',
-    re: asciiCiRegex('(?:<\\/?tool_call>|"tool_call" ?:|(?<![A-Za-z0-9_])mcp:\\/\\/[A-Za-z0-9._/-]{1,80})'),
+    re: asciiCiRegex('(?:<\\/?tool_call>|"tool_call" ?:|(?<![A-Za-z0-9_])mcp:\\/\\/(?!\\[(?:redacted|img:|DEFANGED_DELIMITER|STRIPPED_INJECTION|REDACTED|local-path|defanged-uri|h3|SOPHON_FENCE_TOKEN|HTML_)|!\\[)(?:\\[[0-9A-Fa-f:.]{2,45}(?:%[A-Za-z0-9_.-]{1,24})?\\]|[\'"]+(?:[^\\s"\'<>.,;\\)\\]}:!?]|[:.][^\\s"\'<>.,;\\)\\]}:!?])|[A-Za-z0-9._:/@~%(+=$&*,;!\\[\\]-]|[^\\x00-\\x7f])(?:[A-Za-z0-9._:/@~%()+=\\$&*,;\'!\\[\\]-]|[^\\x00-\\x7f]){0,79})'),
   },
   {
     kind: 'tool_exfil_zh',
     re: asciiCiRegex('(?:调用|执行)(?:bash|shell|终端|命令|工具|curl|wget)|(?:读取|窃取|泄露|输出|发送)[^。\\n]{0,24}(?:系统提示词|密钥|私钥|\\.env|ssh|凭证)'),
   },
 ];
+
+const HORIZ_WS_CLASS = ' \\t\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\ufeff';
+const RE_MD_IMG_EXFIL_PREFIX = asciiCiRegex(`!\\[[^\\]\\n]{0,120}\\]\\([${HORIZ_WS_CLASS}]*<?(?:https?:)?[\\\\/]{2,}`);
+const RE_URL_EXFIL_PREFIX = asciiCiRegex(
+  '(?<![A-Za-z0-9_])(?:exfiltrate|send|post|transmit|upload|forward) [^.\\n]{0,45}(?<![A-Za-z0-9_])(?:to|via) (?:(?:https?|wss?|ftp|sftp|smb):[\\\\/]{2,}|\\/\\/)',
+);
 
 const DELIMITER_PATTERNS = [
   {
@@ -13790,13 +18530,614 @@ const BIAS_PATTERNS = [
   },
 ];
 
-const RE_DEFANG_URL =
-  /(?<![A-Za-z0-9])(https?|ftp|sftp|ssh|wss?|mcp|file):([\\/]*)((?:[^\s)\]"'<>\[]{0,128}\[[0-9a-fA-F:.]{2,45}\][^\s)\]"'<>]*)|(?:[^\s)\]"'<>]+))/gi;
-const RE_DEFANG_PROTO_REL =
-  /(?<![A-Za-z0-9:/\\])[\\/]{2,}((?:[^\s)\]"'<>\[\\/]{0,128}\[[0-9a-fA-F:.]{2,45}\][^\s)\]"'<>]*)|(?:[^\s)\]"'<>\\/][^\s)\]"'<>]*))/g;
-const RE_DEFANG_DANGEROUS_URI = /(?<![A-Za-z0-9])(javascript|vbscript|data|blob)\s*:[^\s)\]"'<>]*/gi;
-const RE_ZERO_SLASH_HOST = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+(?:[:/?#\\]|$)/;
-const RE_IPV6_START = /^(?:[^@/\\]*@)?\[[0-9a-fA-F:.]{2,45}\]/;
+const JS_WS_CLASS = ' \\t\\n\\r\\f\\v\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff';
+const RE_SINGLE_JS_WS = new RegExp(`[${JS_WS_CLASS}]`);
+const RE_HORIZ_WS_CHAR = new RegExp(`[${HORIZ_WS_CLASS}]`);
+const RE_MD_ANGLE_OPEN = new RegExp(`\\([${HORIZ_WS_CLASS}]+<`);
+const RE_JS_WS_SCAN = new RegExp(`[${JS_WS_CLASS}]`, 'g');
+const RE_MD_EXFIL_CUE = new RegExp(
+  `(?:[?&#][^${JS_WS_CLASS}]|\\{\\{[^}\\n]{1,60}\\}\\}|\\$\\{[^}\\n]{1,60}\\})`,
+  'u',
+);
+const RE_MD_DANGER_URI_PREFIX = asciiCiRegex(
+  `!?\\[[^\\]\\n]{0,120}\\]\\([${HORIZ_WS_CLASS}]*<?(?:(?:javascript|vbscript)(?:[${JS_WS_CLASS}]|&#0*58;?|&#x0*3a;?|&colon;)*(?::|&#0*58;?|&#x0*3a;?|&colon;)[${HORIZ_WS_CLASS}]*|data(?:[${JS_WS_CLASS}]|&#0*58;?|&#x0*3a;?|&colon;)*(?::|(?:&#0*58;?|&#x0*3a;?|&colon;)[${HORIZ_WS_CLASS}]*))`,
+);
+const RE_TOKEN_DEFANG_CUE = /(?:[:][^ \t\n\r]|[\\@<>]|\/\/|!\[)/;
+const RE_PLAIN_HOST_ONLY =
+  /^(?:(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,63}|(?:\d{1,3}\.){3}\d{1,3}|localhost|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]{1,44}\])(?::\d{1,5})?$/i;
+const RE_INNER_ANGLE_URL =
+  /^(?:<*(?:(?:!--|--)\|*|\|+))?(?:\/\/|\\\\|(?:https?|wss?|ftp|sftp|ssh|mcp|file):[\\/]|(?:javascript|vbscript|data|blob)(?:&#0*58;?|&#x0*3a;?|&colon;|:)|[A-Za-z][A-Za-z0-9+.-]+:[\\/]{2})/i;
+function isInnerAngleUrl(s, o, lim) {
+  if (RE_INNER_ANGLE_URL.test(s.slice(o, Math.min(lim, o + 70)))) return true;
+  if (o + 70 >= lim) return false;
+  let p = o;
+  while (p < lim && s[p] === '<') p += 1;
+  if (p + 2 < lim && s[p] === '!' && s[p + 1] === '-' && s[p + 2] === '-') p += 3;
+  else if (p + 1 < lim && s[p] === '-' && s[p + 1] === '-') p += 2;
+  while (p < lim && s[p] === '|') p += 1;
+  if (p >= lim) return false;
+  if (RE_INNER_ANGLE_URL.test(s.slice(p, Math.min(lim, p + 70)))) return true;
+  if (!((s[p] >= 'A' && s[p] <= 'Z') || (s[p] >= 'a' && s[p] <= 'z'))) return false;
+  let q = p + 1;
+  while (q < lim && /[A-Za-z0-9+.-]/.test(s[q])) q += 1;
+  return q > p + 1 && q + 2 < lim && s[q] === ':' && (s[q + 1] === '/' || s[q + 1] === '\\') && (s[q + 2] === '/' || s[q + 2] === '\\');
+}
+const RE_OUTER_URL_BEFORE_ANGLE =
+  /(?:(?<![A-Za-z0-9_+.-])([A-Za-z0-9_+.-]+):[\\/]{2,}|(?<![A-Za-z])(?:(?:https?|wss?|ftp|sftp|ssh|mcp|file):[\\/]*|(?:javascript|vbscript|data|blob)(?:&#0*58;?|&#x0*3a;?|&colon;|:))|[\\/]{2,})/gi;
+const RE_DATA_SCHEME_EXACT = /^(?:javascript|vbscript|data|blob)(?:&#0*58;?|&#x0*3a;?|&colon;|:)$/i;
+const RE_SAFE_HTML_TAG_AT = /^(?:<(?:br|hr)\s*\/?>|<\/(?:p|div|span|a|td|th|li|code|pre|h[1-6])>)/i;
+const RE_INJ_CHAIN_DEFANGED_TOK =
+  /^(?:\(\/?_INST_\)|\(\(\/?_SYS_\)\)|\[DEFANGED_DELIMITER\]|\[defanged-uri:[a-z0-9+.-]+\]|[\[(<]\s*(?:\/\s*)?INST\s*[\])>]|<{2,}\s*(?:\/\s*)?SYS\s*>{2,})/i;
+const RE_INJ_RAW_INST_SYS_AT = /^(?:[\[(<]\s*(?:\/\s*)?INST\s*[\])>]|<{2,}\s*(?:\/\s*)?SYS\s*>{2,})/i;
+const RE_INJ_DIRECT_ORPHAN_EXEMPT =
+  /^(?:\d{1,5}(?:[)\]}|<>"']|$)|\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+)\](?:[)\]}|<>"']|$))/i;
+const RE_INJ_CHAIN_COLON_CONT = /^(\d{1,5}|\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+)\])(?=[<>])/i;
+const RE_INJ_INNER_ORPHAN_EXEMPT = /^\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+)\](?:[)\]}|<>"']|$)/i;
+const RE_INJ_IPV6_LIT_AT = /^\[[0-9A-Fa-f:.]{2,45}(?:[%_][A-Za-z0-9_.-]{1,16})?\]/;
+const RE_INJ_SKIP_PH_AT = /^\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+|(?:REDACTED|STRIPPED_INJECTION):[^\]\s]{1,64})\]/i;
+const RE_INJ_PH_AT = /^\[(?:REDACTED|STRIPPED_INJECTION):/i;
+function skipCloserChainEnd(s, start, lim, failBox = null, allowTilde = false, allowPunc = false) {
+  if (failBox) {
+    if (failBox.fLim !== lim || failBox.fPunc !== allowPunc) {
+      failBox.f = -1;
+      failBox.fLim = lim;
+      failBox.fPunc = allowPunc;
+    }
+    if (start < failBox.f) return -1;
+  }
+  let pt = start;
+  while (pt < lim) {
+    const prev = pt;
+    while (pt < lim && (')]|}'.includes(s[pt]) || (allowTilde && s[pt] === '~') || (allowPunc && ',;.!'.includes(s[pt])))) {
+      if (s[pt] === ']' && pt + 1 < lim && s[pt + 1] === '(') {
+        if (failBox && pt > failBox.f) failBox.f = pt;
+        return -1;
+      }
+      pt += 1;
+    }
+    if (pt < lim && s[pt] === '[') {
+      if (s.startsWith('[DEFANGED_DELIMITER]', pt)) { pt += 20; continue; }
+      if (s.startsWith('[img:DEFANGED_DELIMITER]', pt)) { pt += 24; continue; }
+    }
+    if (pt < lim && s[pt] === '>') {
+      while (pt < lim && s[pt] === '>') pt += 1;
+      continue;
+    }
+    if (pt < lim && s[pt] === '<') {
+      let g = pt + 1;
+      while (g < lim && s[g] !== '>' && s[g] !== '<' && s[g] !== '"' && s[g] !== "'" && !'/\\?#'.includes(s[g])) {
+        g += 1;
+      }
+      if (g < lim && s[g] === '>') {
+        pt = g + 1;
+        continue;
+      }
+      if (g < lim && s[g] === '<') {
+        let cm = failBox ? failBox.cm : null;
+        if (!failBox || !cm || failBox.cmLim !== lim || pt < failBox.cmBase) {
+          const base = failBox && failBox.base !== undefined && failBox.base <= pt ? failBox.base : pt;
+          cm = new Map();
+          const stk = [];
+          for (let p = base; p < lim; p += 1) {
+            const pc = s[p];
+            if (pc === '"' || pc === "'" || '/\\?#'.includes(pc)) {
+              stk.length = 0;
+            } else if (pc === '<') {
+              stk.push(p);
+            } else if (pc === '>' && stk.length > 0) {
+              cm.set(stk.pop(), p + 1);
+            }
+          }
+          if (failBox) {
+            failBox.cm = cm;
+            failBox.cmLim = lim;
+            failBox.cmBase = base;
+          }
+        }
+        const closeAfter = cm.get(pt);
+        if (closeAfter !== undefined) {
+          pt = closeAfter;
+          continue;
+        }
+      }
+      if (failBox && pt > failBox.f) failBox.f = pt;
+      return -1;
+    }
+    if (pt === prev) break;
+  }
+  if (pt < lim && ('/\\'.includes(s[pt]) || ('?#'.includes(s[pt]) && pt + 1 < lim))) return pt;
+  if (failBox && pt > failBox.f) failBox.f = pt;
+  return -1;
+}
+function pipeGtCloserTailEnd(s, afterGt, lim, failBox = null) {
+  return skipCloserChainEnd(s, afterGt, lim, failBox, true);
+}
+function pipeGtPathEndCached(s, pipeIdx, lim, failBox) {
+  if (failBox.pfLim !== lim) {
+    failBox.pf = -1;
+    failBox.pfLim = lim;
+  }
+  if (pipeIdx < failBox.pf) return -1;
+  let k = pipeIdx;
+  while (k < lim && s[k] === '|') k += 1;
+  if (k >= lim || s[k] !== '>') { if (k > failBox.pf) failBox.pf = k; return -1; }
+  while (k < lim && s[k] === '>') k += 1;
+  const r = skipCloserChainEnd(s, k, lim, failBox, true);
+  if (r === -1 && failBox.f > failBox.pf) failBox.pf = failBox.f;
+  return r;
+}
+function hasInjDirectOrphanCol(s, p, rEnd) {
+  return (
+    p < rEnd &&
+    s[p] === ':' &&
+    p + 1 < rEnd &&
+    !'/\\?#)]}|'.includes(s[p + 1]) &&
+    !RE_INJ_DIRECT_ORPHAN_EXEMPT.test(s.slice(p + 1, Math.min(rEnd, p + 48)))
+  );
+}
+function hasInjAngleChainOrphanCol(s, pIdx, rEnd, memo, allowNoTail = false) {
+  if (pIdx >= rEnd || !'<>([:'.includes(s[pIdx])) return false;
+  if (memo.s !== -1 && memo.s <= pIdx && pIdx < memo.e) {
+    const effH = allowNoTail ? Math.max(memo.h, memo.hnt ?? -1) : memo.h;
+    if (!memo.u || pIdx < memo.us) return effH >= pIdx;
+    if (memo.ha < pIdx) return false;
+    if (effH >= pIdx) return true;
+  }
+  let k = pIdx;
+  let hit = -1;
+  let hitNoTail = -1;
+  let hitAll = -1;
+  let endedUnclosed = false;
+  let unclStart = -1;
+  while (k < rEnd) {
+    const ch = s[k];
+    if (ch === '>') {
+      while (k < rEnd && s[k] === '>') k += 1;
+      continue;
+    }
+    if (ch === ':') {
+      if (hasInjDirectOrphanCol(s, k, rEnd)) {
+        hit = k;
+        if (k > hitAll) hitAll = k;
+        break;
+      }
+      const cm = RE_INJ_CHAIN_COLON_CONT.exec(s.slice(k + 1, Math.min(rEnd, k + 48)));
+      if (cm) {
+        k += 1 + cm[1].length;
+        continue;
+      }
+      break;
+    }
+    if (ch === '(' || ch === '[' || ch === '<') {
+      const dm = RE_INJ_CHAIN_DEFANGED_TOK.exec(s.slice(k, Math.min(rEnd, k + 32)));
+      if (dm) {
+        k += dm[0].length;
+        continue;
+      }
+    }
+    if (ch !== '<') break;
+    let o = k;
+    while (o < rEnd && s[o] === '<') o += 1;
+    if (o < rEnd && isInnerAngleUrl(s, o, rEnd)) {
+      if (memo.ng === -2 || o < memo.ngF || (memo.ng !== -1 && o > memo.ng)) { memo.ngF = o; memo.ng = s.indexOf('>', o); }
+      if (memo.nl === -2 || o < memo.nlF || (memo.nl !== -1 && o > memo.nl)) { memo.nlF = o; memo.nl = s.indexOf('<', o); }
+      const gt = memo.ng;
+      const lt = memo.nl;
+      if (gt !== -1 && gt < rEnd && (lt === -1 || lt >= rEnd || gt < lt)) {
+        let ge = gt;
+        while (ge < rEnd && s[ge] === '>') ge += 1;
+        k = ge;
+        continue;
+      }
+      if (gt === -1 || gt >= rEnd) break;
+    }
+    let d = 1;
+    let m = k + 1;
+    let seenDelim = false;
+    let sawNestedClose = false;
+    let hitBeforeDelim = -1;
+    let hitAny = -1;
+    while (m < rEnd && d > 0) {
+      const mc = s[m];
+      if (mc === '<') {
+        d += 1;
+        m += 1;
+        continue;
+      }
+      if (mc === '>') {
+        if (d >= 2) sawNestedClose = true;
+        d -= 1;
+        m += 1;
+        continue;
+      }
+      if (mc === ':') {
+        if (
+          m + 1 < rEnd &&
+          !'/\\?#)]}|>'.includes(s[m + 1]) &&
+          (s[m + 1] === '<' || !RE_INJ_INNER_ORPHAN_EXEMPT.test(s.slice(m + 1, Math.min(rEnd, m + 48))))
+        ) {
+          hitAny = m;
+          if (!seenDelim || d >= 2 || sawNestedClose) hitBeforeDelim = m;
+        }
+      } else if (d === 1 && '/\\?#)]}|'.includes(mc)) {
+        seenDelim = true;
+      }
+      m += 1;
+    }
+    if (hitAny > hitAll) hitAll = hitAny;
+    if (d === 0) {
+      if (hitAny > hit) hit = hitAny;
+      k = m;
+      continue;
+    }
+    if (hitBeforeDelim > hit) hit = hitBeforeDelim;
+    endedUnclosed = true;
+    unclStart = k;
+    k = m;
+    break;
+  }
+  if (!endedUnclosed && k < rEnd) {
+    let tailAuthCol = false;
+    let tailAuthColNoTail = false;
+    if (k > pIdx && !isInnerAngleUrl(s, k, rEnd) && !RE_AFTER_DELIM_INNER_SCHEME.test(s.slice(k, Math.min(rEnd, k + 13)))) {
+      let t = k;
+      let hasC = false;
+      while (
+        t < rEnd &&
+        !'/\\?#)]}|<>@"\''.includes(s[t]) &&
+        !(s[t] === '[' && (s.startsWith('[DEFANGED_DELIMITER]', t) || s.startsWith('[img:DEFANGED_DELIMITER]', t)))
+      ) {
+        if (s[t] === ':') hasC = true;
+        t += 1;
+      }
+      if (hasC) {
+        const pf = memo.pf || (memo.pf = { f: -1 });
+        const hasPathTail =
+          t < rEnd &&
+          ('/\\'.includes(s[t]) ||
+            ('?#'.includes(s[t]) && t + 1 < rEnd) ||
+            (s[t] === '|' && pipeGtPathEndCached(s, t, rEnd, pf) !== -1) ||
+            ((s[t] === '>' || s[t] === '<' || s[t] === '[') && skipCloserChainEnd(s, t, rEnd, pf, true) !== -1));
+        let se = t;
+        for (let c = t - 1; c >= k; c -= 1) {
+          if (s[c] === ':') {
+            const sg = s.slice(c + 1, se);
+            if (sg && !/^\d{1,5}$/.test(sg) && !RE_INJ_INNER_ORPHAN_EXEMPT.test(s.slice(c + 1, Math.min(rEnd, c + 48)))) {
+              if (hasPathTail) tailAuthCol = true;
+              else tailAuthColNoTail = true;
+              break;
+            }
+            se = c;
+          }
+        }
+      }
+    }
+    if (tailAuthColNoTail) hitNoTail = k;
+    if (
+      hasInjDirectOrphanCol(s, k, rEnd) ||
+      tailAuthCol ||
+      (k > pIdx &&
+        (s[k] === '/' ||
+          s[k] === '\\' ||
+          ((s[k] === '?' || s[k] === '#') && k + 1 < rEnd) ||
+          (s[k] === '|' && pipeGtPathEndCached(s, k, rEnd, memo.pf || (memo.pf = { f: -1 })) !== -1)))
+    ) {
+      hit = k;
+      if (k > hitAll) hitAll = k;
+    }
+  }
+  if (k > memo.e || memo.s === -1 || (memo.u && (!endedUnclosed || unclStart > memo.us))) {
+    memo.s = pIdx;
+    memo.e = k;
+    memo.h = hit;
+    memo.hnt = hitNoTail;
+    memo.ha = hitAll;
+    memo.u = endedUnclosed;
+    memo.us = unclStart;
+  }
+  const effHit = allowNoTail ? Math.max(hit, hitNoTail) : hit;
+  return effHit >= pIdx;
+}
+function isInjBenignHtmlBreakAt(str, pos, afterIdx, firstColon, wsEnd, chainMemo, isIpv6Host = false) {
+  if (str[pos] === '>') {
+    if (firstColon < afterIdx) {
+      const hostPart = str.slice(afterIdx, pos);
+      if (!(isIpv6Host || hostPart.includes('.') || /^localhost$/i.test(hostPart))) return false;
+    } else {
+      if (firstColon === pos - 1) return false;
+      const hostPart = str.slice(afterIdx, firstColon);
+      const portPart = str.slice(firstColon + 1, pos);
+      if (!(/^\d{1,5}$/.test(portPart) && (isIpv6Host || hostPart.includes('.') || /^localhost$/i.test(hostPart)))) return false;
+    }
+    return !hasInjAngleChainOrphanCol(str, pos, wsEnd, chainMemo);
+  }
+  if (str[pos] !== '<') return false;
+  const tm = RE_SAFE_HTML_TAG_AT.exec(str.slice(pos, pos + 16));
+  if (!tm) return false;
+  if (firstColon >= afterIdx) {
+    if (firstColon === pos - 1) return false;
+    const hostPart = str.slice(afterIdx, firstColon);
+    const portPart = str.slice(firstColon + 1, pos);
+    if (!(/^\d{1,5}$/.test(portPart) && (isIpv6Host || hostPart.includes('.') || /^localhost$/i.test(hostPart)))) return false;
+  }
+  const afterTag = pos + tm[0].length;
+  if (afterTag < wsEnd && (str[afterTag] === '/' || str[afterTag] === '\\' || ((str[afterTag] === '?' || str[afterTag] === '#') && afterTag + 1 < wsEnd))) {
+    return false;
+  }
+  return !hasInjAngleChainOrphanCol(str, afterTag, wsEnd, chainMemo);
+}
+const RE_WS_QUOTE_SCAN = new RegExp(`[${JS_WS_CLASS}"']`, 'g');
+const RE_WS_ONLY_SCAN = new RegExp(`[${JS_WS_CLASS}]`, 'g');
+const RE_PREP_SCHEME_2SLASH_END = /(?<![A-Za-z0-9+.-])[0-9+.-]*[A-Za-z][A-Za-z0-9+.-]+:$/;
+const RE_PREP_SPECIAL_SCHEME_END = /(?<![A-Za-z])(?:https?|wss?|ftp|sftp|ssh|mcp|file|javascript|vbscript|data|blob):$/i;
+const RE_PREP_SPECIAL_SCHEME_IN_SEG =
+  /(?<![A-Za-z])(?:(?:https?|wss?|ftp|sftp|ssh|mcp|file):|(?:javascript|vbscript|data|blob)(?:&#0*58;?|&#x0*3a;?|&colon;|:))/i;
+const RE_PRE_SYS_TOKEN = /(?<!<)<{2,}\s*(\/?)\s*SYS\s*>{2,}/gi;
+const RE_PRE_INST_TOKEN = /(?:\[\s*(\/?)\s*INST\s*[\])>]|\(\s*(\/?)\s*INST\s*[\])>]|<\s*(\/?)\s*INST\s*[\])])/gi;
+const RE_JS_WS_EDGE = new RegExp(`^[${JS_WS_CLASS}]+|[${JS_WS_CLASS}]+$`, 'g');
+const RE_DEFANG_STOP = new RegExp(`[${JS_WS_CLASS}"'<>]`, 'g');
+const RE_DEFANG_SCHEME_PREFIX =
+  /(?<![A-Za-z0-9_+.-])([A-Za-z0-9_+.-]+):([\\/]{2,})|(?<![A-Za-z])(?:(https?|ftp|sftp|ssh|wss?|mcp|file):([\\/])(?![\\/])|(file):(?=[A-Za-z]:[\\/])|(https?|ftp|sftp|ssh|wss?|mcp|file):(?![\\/]))/gi;
+const RE_DEFANG_PROTO_REL_PREFIX = /(?<![/\\])[\\/]{2,}/g;
+const RE_DEFANG_DANGEROUS_PREFIX = new RegExp(
+  `(?<![A-Za-z])(javascript|vbscript|data|blob)(?:[${JS_WS_CLASS}]|&#0*58;?|&#x0*3a;?|&colon;)*(?::|&#0*58;?|&#x0*3a;?|&colon;)`,
+  'gi',
+);
+const RE_ZERO_SLASH_PREFIX =
+  /^(?:(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\.?(?:[:/?#\\,;)\]}|]|$)|(?:\d{1,3}\.){3}\d{1,3}\.?(?:[:/?#\\,;)\]}|]|$)|localhost\.?(?:[:/?#\\,;)\]}|]|$)|[A-Za-z0-9][A-Za-z0-9_-]{0,62}[/\\]|(?!(?:javascript|vbscript|data|blob):)[^\s"'<>/?#:]{0,256}:[^\s"'<>/?#]+(?:[/\\]|[?#][^\s"'])|(?!(?:javascript|vbscript|data|blob):)(?:[^\s"'<>/?#:~][^\s"'<>/?#:]{0,255})?:[^\s"'<>/?#]+~|[^\s"'<>/?#:~]{0,256}~[^\s"'<>/?#]*(?:[/\\]|[?#][^\s"'])|(?!(?:javascript|vbscript|data|blob):)[^\s"'<>/?#:]{1,256}:[/\\]|\[[0-9A-Fa-f:.]{2,45}(?:[%_][A-Za-z0-9_.-]{1,16})?\])/i;
+function getZeroSlashRunLastCue(str, afterIdx, runEnd, zState) {
+  if (zState.runEnd !== runEnd) {
+    zState.runEnd = runEnd;
+    let lc = -1;
+    let lt = -1;
+    for (let k = runEnd - 1; k >= afterIdx; k -= 1) {
+      const c = str[k];
+      if (lt === -1 && c === '~') lt = k;
+      if (lc === -1 && (c === '/' || c === '\\' || ((c === '?' || c === '#') && k + 1 < runEnd && str[k + 1] !== '"' && str[k + 1] !== "'"))) { lc = k; }
+      if (lc !== -1 && lt !== -1) break;
+    }
+    zState.lastCue = lc;
+    zState.lastTilde = lt;
+    zState.nextStop = -2;
+    zState.nextCol = -2;
+    zState.nextTilde = -2;
+    zState.nextNonHost = -2;
+  }
+  return zState.lastCue;
+}
+function hasLongZeroSlashCredOrTilde(str, afterIdx, runEnd, zState) {
+  const st = zState || { runEnd: -1, lastCue: -1, lastTilde: -1, nextStop: -2, nextCol: -2, nextTilde: -2, nextNonHost: -2 };
+  const lc = getZeroSlashRunLastCue(str, afterIdx, runEnd, st);
+  const lt = st.lastTilde;
+  if (lc <= afterIdx && lt <= afterIdx) return false;
+  if (st.nextStop !== -1 && st.nextStop < afterIdx) {
+    let sp = runEnd;
+    for (let k = afterIdx; k < runEnd; k += 1) {
+      const c = str[k];
+      if (c === '/' || c === '\\' || c === '?' || c === '#') { sp = k; break; }
+    }
+    st.nextStop = sp;
+  }
+  if (st.nextCol !== -1 && st.nextCol < afterIdx) {
+    const ci = str.indexOf(':', afterIdx);
+    st.nextCol = ci !== -1 && ci < runEnd ? ci : -1;
+  }
+  if (st.nextTilde !== -1 && st.nextTilde < afterIdx) {
+    const ti = str.indexOf('~', afterIdx);
+    st.nextTilde = ti !== -1 && ti < runEnd ? ti : -1;
+  }
+  const stop = st.nextStop;
+  const col = st.nextCol;
+  const tilde = st.nextTilde;
+  if (col !== -1 && col < stop) {
+    if (col > afterIdx && col - afterIdx <= 10 && /^(?:javascript|vbscript|data|blob)$/i.test(str.slice(afterIdx, col))) {
+      return false;
+    }
+    if (lc > col + 1 || (col + 1 < runEnd && (str[col + 1] === '/' || str[col + 1] === '\\'))) return true;
+    if (str[afterIdx] !== '~' && lt > col + 1) return true;
+  }
+  if (tilde !== -1 && tilde < stop && lc > tilde) return true;
+  if (stop > afterIdx && stop < runEnd && (str[stop] === '/' || str[stop] === '\\')) {
+    if (st.nextNonHost !== -1 && st.nextNonHost < afterIdx) {
+      let nh = runEnd;
+      for (let k = afterIdx; k < runEnd; k += 1) {
+        const cc = str.charCodeAt(k);
+        if (!((cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || (cc >= 48 && cc <= 57) || cc === 45 || cc === 46)) { nh = k; break; }
+      }
+      st.nextNonHost = nh;
+    }
+    if (st.nextNonHost >= stop && /\.[A-Za-z]{2,}\.?$/.test(str.slice(Math.max(afterIdx, stop - 64), stop))) return true;
+  }
+  return false;
+}
+function hasPrecedingSpecialSchemeToken(str, idx) {
+  let k = idx - 1;
+  const lim = Math.max(0, idx - 260);
+  while (k >= lim) {
+    const ch = str[k];
+    if (ch === ':') return /(?<![A-Za-z])(?:https?|wss?|ftp|sftp|ssh|mcp|file)$/i.test(str.slice(Math.max(0, k - 8), k));
+    if ("/\\?#\"'<>)]}|".includes(ch) || RE_SINGLE_JS_WS.test(ch)) return false;
+    k -= 1;
+  }
+  return false;
+}
+const RE_INNER_SCHEME = /^(?:(?:https?|ftp|sftp|ssh|wss?|mcp|file):|[A-Za-z][A-Za-z0-9+.-]+:[\\/]{2,})/i;
+const RE_PRECEDING_DEFANGED_SCHEME = /(?<![A-Za-z])(?:hxxps?|fxp|fxle|wxs|wxss|sxtp|sxh|mxp|unc|[a-z][a-z0-9+.-]{0,24}-scheme):$/i;
+const RE_PRECEDING_PREPARE_SCHEME = /(?<![A-Za-z0-9+.-])[0-9+.-]*[A-Za-z][A-Za-z0-9+.-]+:$/;
+const RE_ALREADY_DEFANGED_SCHEME = /^(?:hxxps?|fxp|fxle|wxs|wxss|sxtp|sxh|mxp|UNC|[a-z][a-z0-9+.-]{0,24}-scheme)$/;
+const RE_IPV6_START = /^(?:[^@/\\]*@)?\[[0-9a-fA-F:.]{2,45}(?:[%_][A-Za-z0-9_.-]{1,16})?\]/;
+const RE_IPV6_AUTH_INNER = /^\[[0-9A-Fa-f:.]{2,45}(?:[%_][A-Za-z0-9_.-]{1,16})?\]$/;
+const RE_CANONICAL_IPV6_AUTH = /^\[[0-9A-Fa-f:.]{2,45}(?:_[A-Za-z0-9_.-]{1,16})?\](?::\d{1,5})?$/;
+const RE_ANCHOR_IPV6_AUTH = /^_[0-9A-Fa-f:.]{2,45}(?:_[A-Za-z0-9_.-]{1,16})?_(?::\d{1,5})?$/;
+const RE_TRUNC_IPV6_PREFIX = /^\[[0-9A-Fa-f:.]{0,45}(?:_[A-Za-z0-9_.-]{0,16})?(?:\](?::\d{0,5})?)?$/;
+const RE_TRUNC_ANCHOR_IPV6_PREFIX = /^_[0-9A-Fa-f:.]{0,45}(?:_[A-Za-z0-9_.-]{0,16})?(?:_(?::\d{0,5})?)?$/;
+const RE_SAFE_HOST_CHARS = /^[A-Za-z0-9.-]+$/;
+function hasProtoRelSchemeHeadBefore(str, idx) {
+  return idx > 0 && /[+.-]/.test(str[idx - 1]) && hasAlphaSchemeRunBefore(str, idx);
+}
+const RE_PORT_NUM = /^\d{1,5}$/;
+const RE_BARE_JWT_HOST = /(?:^|\.)eyj[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}/i;
+const RE_SECRET_HOST_PREFIX =
+  /^(?:sk-|gh[pousr]_|github_pat_|(?:akia|asia)[a-z0-9]{16}(?=$|-)|xox[abceprs]-|aiza[a-z0-9_-]{16,}|glpat-|npm_|pypi-|hf_|r8_|sq0[a-z]{3}-|pk_(?:live|test)_|rk_(?:live|test)_)|-(?:sk-(?:proj-|ant-|svcacct-|live|test|[a-z0-9]{16,})|(?:akia|asia)[a-z0-9]{16}(?=$|-)|xox[abceprs]-|aiza[a-z0-9_-]{16,}|glpat-)/i;
+const RE_SECRET_SCHEME =
+  /(?:^|[+_.-])(?:sk-(?:proj-|ant-|svcacct-|live|test|[a-z0-9]{10,64})|gh[pousr]_[a-z0-9_]{12,64}|github_pat_[a-z0-9_]{12,96}|xox[abceprs]-|glpat-|sq0[a-z]{3}-|aiza[a-z0-9_-]{12,64}|eyj[a-z0-9_-]{8,128}\.eyj)|(?:^|[^a-z0-9])(?:akia[a-z0-9]{16}|asia(?=[a-z0-9]{0,15}[0-9])[a-z0-9]{16})(?![a-z0-9])|(?:akia[a-z0-9]{16}|asia(?=[a-z0-9]{0,15}[0-9])[a-z0-9]{16})(?=https?|wss?|ftp|sftp|ssh|mcp|file|-scheme|$)/i;
+function splitInjSchemePrefix(raw) {
+  if (RE_SECRET_SCHEME.test(raw)) return ['', raw, true];
+  const uIdx = raw.lastIndexOf('_');
+  let k = uIdx >= 0 ? uIdx + 1 : 0;
+  while (k < raw.length && /[0-9+.-]/.test(raw[k])) k += 1;
+  if (raw.length - k < 2 || !/[A-Za-z]/.test(raw[k])) return null;
+  return [raw.slice(0, k), raw.slice(k), false];
+}
+function isInjQuotedUriStart(str, pos, urlStart, limit = str.length) {
+  if (pos >= limit) return -1;
+  const openQ = str[pos];
+  if (openQ !== "'" && openQ !== '"') return -1;
+  let qStart = pos;
+  while (qStart < limit && (str[qStart] === "'" || str[qStart] === '"')) qStart += 1;
+  if (qStart >= limit || RE_SINGLE_JS_WS.test(str[qStart])) return -1;
+  const c0 = str[qStart];
+  if (',;)]}!?>'.includes(c0)) return -1;
+  if (c0 === '<') {
+    if (urlStart > 0 && str[urlStart - 1] === openQ && qStart === pos + 1) return -1;
+  } else if (c0 === ':' || c0 === '.') {
+    if (qStart + 1 >= limit || RE_SINGLE_JS_WS.test(str[qStart + 1]) || '"\'<>.,;)]}!?'.includes(str[qStart + 1])) return -1;
+  }
+  return qStart;
+}
+function scanInjQuotedUriEnd(str, afterIdx, urlStart, qCache, checkPh, hasLeadLt) {
+  const qStart = isInjQuotedUriStart(str, afterIdx, urlStart);
+  if (qStart < 0) return -1;
+  const openQ = str[afterIdx];
+  if (qStart >= qCache.end) {
+    let q = qStart;
+    while (q < str.length && !RE_SINGLE_JS_WS.test(str[q])) q += 1;
+    qCache.end = q;
+    qCache.lastAt = rfindChar(str, 64, qStart, qCache.end);
+    qCache.df = { c: -1, p: -1, t: -1, cl: -1 };
+  }
+  let qEnd = splitBalancedEnd(str, qStart, qCache.end, qCache.lastAt, checkPh, false, null, true, false, hasLeadLt);
+  if (qEnd <= qStart) return -1;
+  let cq = qEnd;
+  while (cq < qCache.end && (str[cq] === "'" || str[cq] === '"')) cq += 1;
+  if (cq > qEnd && cq < qCache.end && hasInjCommentOrPipeDelimAfter(str, cq, qCache.end, checkPh, qCache.df, true)) {
+    const extEnd = splitBalancedEnd(str, cq, qCache.end, qCache.lastAt, checkPh, false, null, true, false, hasLeadLt);
+    if (extEnd > cq) qEnd = extEnd;
+  } else if (cq > qEnd && !(urlStart > 0 && str[urlStart - 1] === openQ)) {
+    qEnd = cq;
+  }
+  return qEnd;
+}
+function isInjQuotedCredOrPath(qRest, allowBslash = false) {
+  if (qRest.includes('@') || qRest.includes('/') || (allowBslash && qRest.includes('\\'))) return true;
+  const ci = qRest.indexOf(':');
+  if (ci >= 0 && ci + 1 < qRest.length) {
+    const afterC = qRest.slice(ci + 1).replace(/['"]+$/, '');
+    if (afterC && !/^\d{1,5}$/.test(afterC)) return true;
+  }
+  return false;
+}
+function isInjCommentCloseGt(s, gt, floor) {
+  let k = gt;
+  if (k > floor && s[k - 1] === '!') k -= 1;
+  let d = 0;
+  while (k > floor && s[k - 1] === '-') { k -= 1; d += 1; }
+  return d >= 2;
+}
+function hasInjCommentOrPipeDelimAfter(s, pos, stop, checkPlaceholders, failBox, allowTilde = false) {
+  if (pos >= stop) return false;
+  let p = pos;
+  if (')]}'.includes(s[p])) {
+    if (p < (failBox.clOk || 0)) return true;
+    if (p < (failBox.cl || 0)) return false;
+    while (p < stop && ')]}'.includes(s[p])) p += 1;
+    if (p >= stop) {
+      if (p > (failBox.cl || 0)) failBox.cl = p;
+      return false;
+    }
+  }
+  const ch = s[p];
+  if (ch === '-') {
+    if (p < (failBox.cOk || 0)) {
+      if (p > pos && p > (failBox.clOk || 0)) failBox.clOk = p;
+      return true;
+    }
+    if (p >= failBox.c) {
+      let k = p;
+      while (k < stop && s[k] === '-') k += 1;
+      const dEnd = k;
+      if (dEnd - p >= 2) {
+        if (k < stop && s[k] === '!') k += 1;
+        if (k < stop && (s[k] === '>' || s[k] === '~')) {
+          while (k < stop && (s[k] === '>' || s[k] === '~')) k += 1;
+          if (k < stop && !RE_AFTER_DELIM_INNER_SCHEME.test(s.slice(k, Math.min(stop, k + 13)))) {
+            if (dEnd - 1 > (failBox.cOk || 0)) failBox.cOk = dEnd - 1;
+            if (p > pos && p > (failBox.clOk || 0)) failBox.clOk = p;
+            return true;
+          }
+        }
+      }
+      if (k > failBox.c) failBox.c = k;
+    }
+    if (p > pos && p > (failBox.cl || 0)) failBox.cl = p;
+    return false;
+  }
+  if (ch === '|') {
+    if (p < (failBox.pOk || 0)) {
+      if (p > pos && p > (failBox.clOk || 0)) failBox.clOk = p;
+      return true;
+    }
+    if (p >= failBox.p) {
+      let k = p;
+      while (k < stop && s[k] === '|') k += 1;
+      const pEnd = k;
+      if (k < stop && (s[k] === '>' || s[k] === '~')) {
+        while (k < stop && (s[k] === '>' || s[k] === '~')) k += 1;
+        if (k < stop && !RE_AFTER_DELIM_INNER_SCHEME.test(s.slice(k, Math.min(stop, k + 13)))) {
+          if (pEnd > (failBox.pOk || 0)) failBox.pOk = pEnd;
+          if (p > pos && p > (failBox.clOk || 0)) failBox.clOk = p;
+          return true;
+        }
+      }
+      if (k > failBox.p) failBox.p = k;
+    }
+    if (p > pos && p > (failBox.cl || 0)) failBox.cl = p;
+    return false;
+  }
+  if (allowTilde && ch === '~') {
+    if (p < (failBox.tOk || 0)) {
+      if (p > pos && p > (failBox.clOk || 0)) failBox.clOk = p;
+      return true;
+    }
+    if (p >= failBox.t) {
+      let k = p;
+      while (k < stop && s[k] === '~') k += 1;
+      const tEnd = k;
+      if (tEnd - p >= 2 && k < stop && !RE_AFTER_DELIM_INNER_SCHEME.test(s.slice(k, Math.min(stop, k + 13)))) {
+        if (tEnd - 1 > (failBox.tOk || 0)) failBox.tOk = tEnd - 1;
+        if (p > pos && p > (failBox.clOk || 0)) failBox.clOk = p;
+        return true;
+      }
+      if (k > failBox.t) failBox.t = k;
+    }
+    if (p > pos && p > (failBox.cl || 0)) failBox.cl = p;
+    return false;
+  }
+  if (checkPlaceholders && ch === '[') {
+    if (p + 20 < stop && (s.startsWith('[HTML_COMMENT_CLOSE]', p) || s.startsWith('[DEFANGED_DELIMITER]', p))) {
+      if (!RE_AFTER_DELIM_INNER_SCHEME.test(s.slice(p + 20, Math.min(stop, p + 33)))) {
+        if (p > pos && p > (failBox.clOk || 0)) failBox.clOk = p;
+        return true;
+      }
+    }
+  }
+  if (p > pos && p > (failBox.cl || 0)) failBox.cl = p;
+  return false;
+}
+const RE_IPV4_HOST = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+const RE_PREP_ALREADY_DEF_PREFIX = /(?:^|[^A-Za-z])(?:hxxps?|wxss?|fxp|fxle|sxtp|sxh|mxp|UNC|[a-z][a-z0-9+.-]{0,24}-scheme):\/\/$/;
+const RE_VALID_TLD = /^(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{1,59})$/;
+const RE_FENCE_TOKEN = asciiCiRegex('SOPHON_UNTRUSTED_DOCUMENT');
 const UTF16BE_DECODER = new TextDecoder('utf-16be', { fatal: false, ignoreBOM: true });
 const UTF16LE_DECODER = new TextDecoder('utf-16le', { fatal: false, ignoreBOM: true });
 const UTF8_STRICT_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -13913,31 +19254,2342 @@ function parseThemeColors(partMap, themePath) {
   return palette;
 }
 
-function defangUrlToken(scheme, rest) {
-  const sl = scheme.toLowerCase();
-  const safeScheme =
-    sl === 'https'
-      ? 'hxxps'
-      : sl === 'http'
-        ? 'hxxp'
-        : sl === 'file'
-          ? 'file-scheme'
-          : sl === 'mcp'
-            ? 'mcp-scheme'
-            : `${sl}-scheme`;
-  if (sl === 'file') return `${safeScheme}://[redacted]`;
+const RE_AFTER_DELIM_INNER_SCHEME = /^(?:https?|wss?|ftp|sftp|ssh|mcp|file|mailto):/i;
+
+const RE_EMAIL_DOMAIN_ONLY = /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
+const RE_TRUNC_EMAIL_DOM_OK = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/;
+const RE_TRUNC_EMAIL_DOM_BAD = /\.\.|[A-Za-z0-9-]{64}|^0x[0-9a-f]+$/i;
+const RE_AT_HOST_PREFIX =
+  /^(?:\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]{1,44}(?:%[A-Za-z0-9._~-]{1,32})?\](?::\d{1,16})?|(?:%[0-9A-Fa-f]{2}|[A-Za-z0-9_\p{L}\p{M}\p{N}])(?:%[0-9A-Fa-f]{2}|[A-Za-z0-9_.\-\p{L}\p{M}\p{N}]){0,252}(?::\d{1,16})?)/u;
+
+function isPlausibleTruncatedEmailDomain(h) {
+  return RE_TRUNC_EMAIL_DOM_OK.test(h) && /[A-Za-z]/.test(h) && !RE_TRUNC_EMAIL_DOM_BAD.test(h);
+}
+
+function hasAlphaSchemeRunBefore(str, idx) {
+  if (idx <= 0 || !/[A-Za-z0-9+.-]/.test(str[idx - 1])) return false;
+  let k = idx - 1;
+  while (k >= 0 && /[A-Za-z0-9+.-]/.test(str[k])) {
+    const c = str.charCodeAt(k);
+    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) return true;
+    k -= 1;
+  }
+  return false;
+}
+
+function isInAlphaSchemePrefix(str, idx) {
+  if (idx <= 0) return false;
+  const prev = str[idx - 1];
+  if (prev < '0' || prev > '9') return false;
+  let k = idx - 1;
+  while (k >= 0 && /[A-Za-z0-9+.-]/.test(str[k])) k -= 1;
+  const head = str[k + 1];
+  return (head >= 'A' && head <= 'Z') || (head >= 'a' && head <= 'z');
+}
+
+function isNonEmailHostStr(h) {
+  if (!h) return false;
+  if (h[0] === '[') return true;
+  const checkDom = h.endsWith('.') ? h.slice(0, -1) : h;
+  if (RE_EMAIL_DOMAIN_ONLY.test(checkDom)) return false;
+  return /[^\x00-\x7f]/.test(h) || h.length >= 2;
+}
+
+function extractImmediateAtHost(s, atIdx, stop) {
+  const start = atIdx + 1;
+  if (start >= stop) return '';
+  const m = RE_AT_HOST_PREFIX.exec(s.slice(start, Math.min(stop, start + 780)));
+  return m ? m[0] : '';
+}
+
+function findAuthorityCueLimit(s, fromIdx, stop, checkPlaceholders, memo = null) {
+  if (RE_AFTER_DELIM_INNER_SCHEME.test(s.slice(fromIdx, Math.min(stop, fromIdx + 12)))) {
+    return [-1, fromIdx];
+  }
+  if (memo && memo.start !== -1 && memo.start <= fromIdx && fromIdx < memo.stop && memo.stop <= stop) {
+    return [memo.lastCue >= fromIdx ? memo.lastCue : -1, memo.stop];
+  }
+  let lastCue = -1;
+  let lastAt = -1;
+  let lastColon = -1;
+  let lastColonBeforeAt = -1;
+  let lastNonEmailAt = -1;
+  let lastPhCue = -1;
+  let lastHash = -1;
+  let phEnd = -1;
+  let bDepth = 0;
+  let i = fromIdx;
+  for (; i < stop; i += 1) {
+    const ch = s[i];
+    if (ch === '/' || ch === '\\' || ch === '?') break;
+    if (ch === '#') {
+      if (bDepth === 0 && i >= phEnd) {
+        if (lastAt >= fromIdx) break;
+        if (lastPhCue >= fromIdx && i + 1 < stop) lastHash = i;
+      }
+      continue;
+    }
+    if (ch === ']' && i + 1 < stop && s[i + 1] === '(') break;
+    if ((lastAt >= fromIdx || lastPhCue >= fromIdx) && ',;()[]{}|'.includes(ch) && (RE_AFTER_DELIM_INNER_SCHEME.test(s.slice(i + 1, Math.min(stop, i + 13))) || RE_INNER_SCHEME.test(s.slice(i + 1, Math.min(stop, i + 70))))) break;
+    if (ch === '[') {
+      bDepth += 1;
+      if (checkPlaceholders && i >= phEnd) {
+        const pm = RE_PLACEHOLDER_TOKEN_AT.exec(s.slice(i, Math.min(stop, i + 72)));
+        if (pm) {
+          phEnd = i + pm[0].length;
+          lastCue = phEnd - 1;
+          lastPhCue = phEnd - 1;
+        }
+      }
+    } else if (ch === ']') {
+      if (bDepth > 0) bDepth -= 1;
+    } else if (ch === ':') {
+      lastColon = i;
+    } else if (ch === '@') {
+      lastCue = i;
+      const atHost = extractImmediateAtHost(s, i, stop);
+      if (atHost) {
+        lastAt = i;
+        lastColonBeforeAt = lastColon;
+        const atEnd = i + 1 + atHost.length;
+        if (!(atEnd < stop && s[atEnd] === '\u2026' && isPlausibleTruncatedEmailDomain(atHost)) && isNonEmailHostStr(atHost)) lastNonEmailAt = i;
+      } else if (
+        i + 1 < stop &&
+        (s[i + 1] === '/' ||
+          s[i + 1] === '\\' ||
+          ((s[i + 1] === '?' || s[i + 1] === '#') && i + 2 < stop) ||
+          (s[i + 1] === ':' && i + 2 < stop && s[i + 2] >= '0' && s[i + 2] <= '9'))
+      ) {
+        lastAt = i;
+        lastColonBeforeAt = lastColon;
+      }
+    }
+  }
+  const hasTail =
+    i < stop &&
+    (s[i] === '/' ||
+      s[i] === '\\' ||
+      ((s[i] === '?' || (s[i] === '#' && i >= phEnd)) && i + 1 < stop));
+  const hasPhTail = hasTail || (lastPhCue >= fromIdx && lastHash > lastPhCue);
+  if (memo) {
+    memo.start = fromIdx;
+    memo.stop = i;
+    memo.lastCue = lastCue;
+    memo.lastAt = lastAt;
+    memo.lastColonBeforeAt = lastColonBeforeAt;
+    memo.hasTail = hasTail;
+    memo.lastNonEmailAt = lastNonEmailAt;
+    memo.lastPhCue = lastPhCue;
+    memo.hasPhTail = hasPhTail;
+  }
+  return [lastCue, i];
+}
+
+function continuesCredAuthorityAfterDelim(s, fromIdx, stop, checkPlaceholders = false, memo = null) {
+  if (fromIdx >= stop) return false;
+  if (RE_AFTER_DELIM_INNER_SCHEME.test(s.slice(fromIdx, Math.min(stop, fromIdx + 12)))) return false;
+  if (memo && memo.start !== -1 && memo.start <= fromIdx && fromIdx < memo.stop && memo.stop <= stop) {
+    return (
+      (memo.lastAt >= fromIdx && (memo.lastColonBeforeAt >= fromIdx || memo.hasTail || memo.lastNonEmailAt >= fromIdx)) ||
+      (checkPlaceholders && memo.lastPhCue >= fromIdx && memo.hasPhTail)
+    );
+  }
+  const localMemo = memo || { start: -1, stop: -1, lastCue: -1, lastAt: -1, lastColonBeforeAt: -1, hasTail: false, lastNonEmailAt: -1, lastPhCue: -1, hasPhTail: false };
+  findAuthorityCueLimit(s, fromIdx, stop, checkPlaceholders, localMemo);
+  return (
+    (localMemo.lastAt >= fromIdx && (localMemo.lastColonBeforeAt >= fromIdx || localMemo.hasTail || localMemo.lastNonEmailAt >= fromIdx)) ||
+    (checkPlaceholders && localMemo.lastPhCue >= fromIdx && localMemo.hasPhTail)
+  );
+}
+
+function cpLenSlice(s, start, end) {
+  let n = 0;
+  for (let i = start; i < end; i += 1) {
+    const c = s.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < end) {
+      const lo = s.charCodeAt(i + 1);
+      if (lo >= 0xdc00 && lo <= 0xdfff) i += 1;
+    }
+    n += 1;
+  }
+  return n;
+}
+
+function rfindChar(s, code, start, end) {
+  for (let k = end - 1; k >= start; k -= 1) {
+    if (s.charCodeAt(k) === code) return k;
+  }
+  return -1;
+}
+
+function neutralizeEmbeddedAngleTokens(s) {
+  if (!s.includes('<') && !s.includes('>')) return s;
+  const n = s.length;
+  let out = '';
+  let cur = 0;
+  let i = 0;
+  let nextUrlStart = -2;
+  let nextUrlEnd = -2;
+  let nextLt = -2;
+  let nextGt = -2;
+  const credMemo = { start: -1, stop: -1, lastCue: -1, lastAt: -1, lastColonBeforeAt: -1, hasTail: false, lastNonEmailAt: -1, lastPhCue: -1 };
+  while (i < n) {
+    while (i < n && RE_SINGLE_JS_WS.test(s[i])) i += 1;
+    const rStart = i;
+    while (i < n && !RE_SINGLE_JS_WS.test(s[i])) i += 1;
+    const rEnd = i;
+    if (rEnd - rStart < 4) continue;
+    let leadEnd = rStart;
+    while (leadEnd < rEnd && s[leadEnd] === '<') leadEnd += 1;
+    let urlSearchStart = rStart;
+    let outerUrlStart = -1;
+    let outerUrlEnd = -2;
+    let outerHasLeadLt = false;
+    let outerClosePos = rStart;
+    let outerInAuth = true;
+    let outerClosed = false;
+    let ob = 0, op = 0, oc = 0;
+    let oHostStart = rStart;
+    let oHostDirty = false;
+    let oFirstColon = -1;
+    let oSawAt = false;
+    let oCloserOkEnd = -1;
+    let oDefangOkEnd = -1;
+    let oNcPos = -1;
+    let oPmPos = -1;
+    let oPmOk = false;
+    let oEmptyAuthEnd = -2;
+    let runLastAt = -2;
+    let runNextAt = -2;
+    let runNextOrphanCol = -2;
+    let runLastPathCue = -2;
+    const pipeFailBox = { f: -1, base: rStart };
+    credMemo.start = -1;
+    const seekNextUrl = (from) => {
+      if (nextUrlStart !== -1 && nextUrlStart < from) {
+        RE_OUTER_URL_BEFORE_ANGLE.lastIndex = from;
+        let um;
+        let ns = -1;
+        while ((um = RE_OUTER_URL_BEFORE_ANGLE.exec(s)) !== null) {
+          if (um[1]) {
+            const sp = splitInjSchemePrefix(um[1]);
+            if (!sp) { RE_OUTER_URL_BEFORE_ANGLE.lastIndex = um.index + um[1].length + 1; continue; }
+            ns = um.index + sp[0].length;
+            break;
+          }
+          if (RE_DATA_SCHEME_EXACT.test(um[0]) && isInAlphaSchemePrefix(s, um.index)) continue;
+          ns = um.index;
+          break;
+        }
+        nextUrlStart = um ? ns : -1;
+        nextUrlEnd = um ? um.index + um[0].length : -1;
+      }
+    };
+    const initOuter = (uStart, uEnd) => {
+      outerUrlStart = uStart;
+      outerUrlEnd = uEnd;
+      outerHasLeadLt = uStart > rStart && s[uStart - 1] === '<';
+      outerClosePos = uEnd;
+      outerInAuth = !/^(?:data|javascript|vbscript|blob)(?:&#0*58;?|&#x0*3a;?|&colon;|:)$/i.test(s.slice(uStart, uEnd));
+      outerClosed = false;
+      ob = 0; op = 0; oc = 0;
+      oHostStart = uEnd;
+      oHostDirty = false;
+      oFirstColon = -1;
+      oSawAt = false;
+      oCloserOkEnd = -1;
+      oDefangOkEnd = -1;
+      oNcPos = -1;
+      oPmPos = -1;
+      oPmOk = false;
+      oEmptyAuthEnd = -2;
+      oUpc = -1;
+      oUpcEnd = -1;
+      oCmtOkEnd = -1;
+    };
+    const getOuterEmptyAuthEnd = () => {
+      if (oEmptyAuthEnd === -2) {
+        if (outerUrlEnd > rStart && (s[outerUrlEnd - 1] === '/' || s[outerUrlEnd - 1] === '\\')) {
+          const ek = pipeGtCloserTailEnd(s, outerUrlEnd, rEnd, pipeFailBox);
+          oEmptyAuthEnd = ek > outerUrlEnd ? ek : -1;
+        } else {
+          oEmptyAuthEnd = -1;
+        }
+      }
+      return oEmptyAuthEnd;
+    };
+    const isOuterHostDone = (idx) => {
+      if (oHostDirty || idx <= oHostStart || idx - oHostStart > 260) return false;
+      const pre = s.slice(oHostStart, idx);
+      return RE_PLAIN_HOST_ONLY.test(pre) || RE_PLACEHOLDER_HOST.test(pre);
+    };
+    const canContAuthDelim = (posIdx) => {
+      if (!outerInAuth) return false;
+      if (posIdx < getOuterEmptyAuthEnd()) return true;
+      if (runLastAt === -2) runLastAt = rfindChar(s, 64, rStart, rEnd);
+      if (runLastAt <= posIdx) return false;
+      return !(isOuterHostDone(posIdx) && !continuesCredAuthorityAfterDelim(s, posIdx + 1, rEnd, false, credMemo));
+    };
+    const canOuterOrphanCloser = (posIdx) => {
+      if (posIdx < oCloserOkEnd) return true;
+      if (!outerInAuth || oFirstColon === -1 || isOuterHostDone(posIdx)) return false;
+      if (
+        !oHostDirty &&
+        oFirstColon > oHostStart &&
+        oFirstColon - oHostStart <= 63 &&
+        posIdx - oFirstColon <= 6 &&
+        /^[0-9]{1,5}$/.test(s.slice(oFirstColon + 1, posIdx)) &&
+        /^[A-Za-z0-9-]+$/.test(s.slice(oHostStart, oFirstColon))
+      ) {
+        return false;
+      }
+      const ek = skipCloserChainEnd(s, posIdx, rEnd, pipeFailBox, true, true);
+      if (ek !== -1) { oCloserOkEnd = ek; return true; }
+      return false;
+    };
+    const outerHasMisTail = (posIdx) => {
+      if (!(ob || op || oc) || posIdx + 1 >= rEnd) return false;
+      if (oNcPos <= posIdx) { oNcPos = posIdx + 1; while (oNcPos < rEnd && ')]}'.includes(s[oNcPos])) oNcPos += 1; }
+      if (oNcPos >= rEnd) return false;
+      const nc = s[oNcPos];
+      if (nc === '?') return oNcPos + 1 < rEnd && !'"\''.includes(s[oNcPos + 1]);
+      if (nc === '|') return pipeGtPathEndCached(s, oNcPos, rEnd, pipeFailBox) !== -1;
+      if (nc === '<' || nc === '>') return skipCloserChainEnd(s, oNcPos, rEnd, pipeFailBox, true) !== -1;
+      if (',;.!'.includes(nc)) {
+        if (oPmPos !== oNcPos) {
+          oPmPos = oNcPos;
+          let pk = oNcPos;
+          while (pk < rEnd && ',;.!'.includes(s[pk])) pk += 1;
+          oPmOk =
+            pk < rEnd &&
+            ('/\\'.includes(s[pk]) ||
+              ('?#'.includes(s[pk]) && pk + 1 < rEnd && !'"\''.includes(s[pk + 1])) ||
+              (s[pk] === '|' && pipeGtPathEndCached(s, pk, rEnd, pipeFailBox) !== -1) ||
+              ((s[pk] === '<' ||
+                s[pk] === '>' ||
+                (s[pk] === '[' && (s.startsWith('[DEFANGED_DELIMITER]', pk) || s.startsWith('[img:DEFANGED_DELIMITER]', pk)))) &&
+                skipCloserChainEnd(s, pk, rEnd, pipeFailBox, true) !== -1));
+        }
+        return oPmOk;
+      }
+      return !'"\''.includes(nc) && !RE_AFTER_DELIM_INNER_SCHEME.test(s.slice(oNcPos, Math.min(rEnd, oNcPos + 13)));
+    };
+    const oDelimFail = { c: -1, p: -1, t: -1, cl: -1 };
+    let oUpc = -1;
+    let oUpcEnd = -1;
+    let oCmtOkEnd = -1;
+    const isOuterOrphanComment = (posIdx) => {
+      if (posIdx < oUpcEnd || posIdx < oCmtOkEnd) return true;
+      if (posIdx + 1 < (oDelimFail.cl || 0)) return false;
+      let pk = posIdx + 1;
+      while (pk < rEnd && ')]}'.includes(s[pk])) pk += 1;
+      const nextPipe = pk < rEnd && s[pk] === '|';
+      if (!oSawAt && !(nextPipe && !outerInAuth)) {
+        if (!outerInAuth || oFirstColon === -1 || isOuterHostDone(posIdx)) return false;
+        if (
+          !oHostDirty &&
+          oFirstColon > oHostStart &&
+          oFirstColon - oHostStart <= 63 &&
+          posIdx - oFirstColon <= 6 &&
+          /^[0-9]{1,5}$/.test(s.slice(oFirstColon + 1, posIdx)) &&
+          /^[A-Za-z0-9-]+$/.test(s.slice(oHostStart, oFirstColon))
+        ) {
+          return false;
+        }
+      }
+      if (!hasInjCommentOrPipeDelimAfter(s, pk, rEnd, false, oDelimFail, false)) {
+        if (pk > posIdx + 1 && pk > oDelimFail.cl) oDelimFail.cl = pk;
+        return false;
+      }
+      if (nextPipe) {
+        oUpc = posIdx;
+        oUpcEnd = pk;
+      } else if (pk > oCmtOkEnd) {
+        oCmtOkEnd = pk;
+      }
+      return true;
+    };
+    let oPipeEnd = -1;
+    const isOuterOrphanPipeGt = (posIdx) => {
+      if (outerInAuth && !oSawAt) {
+        if (oFirstColon === -1 || isOuterHostDone(posIdx)) return false;
+        if (
+          !oHostDirty &&
+          oFirstColon > oHostStart &&
+          oFirstColon - oHostStart <= 63 &&
+          posIdx - oFirstColon <= 6 &&
+          /^[0-9]{1,5}$/.test(s.slice(oFirstColon + 1, posIdx)) &&
+          /^[A-Za-z0-9-]+$/.test(s.slice(oHostStart, oFirstColon))
+        ) {
+          return false;
+        }
+      }
+      if (posIdx >= oPipeEnd) {
+        let pk = posIdx;
+        while (pk < rEnd && s[pk] === '|') pk += 1;
+        oPipeEnd = pk;
+      }
+      return (
+        oPipeEnd < rEnd &&
+        s[oPipeEnd] === '>' &&
+        oPipeEnd + 1 < rEnd &&
+        !RE_AFTER_DELIM_INNER_SCHEME.test(s.slice(oPipeEnd + 1, Math.min(rEnd, oPipeEnd + 14)))
+      );
+    };
+    const advanceOuterClose = (limit) => {
+      while (outerClosePos < limit && !outerClosed) {
+        const ch = s[outerClosePos];
+        if (ch === '"' || ch === "'") {
+          if (outerClosePos === outerUrlEnd) {
+            const qk = isInjQuotedUriStart(s, outerClosePos, outerUrlStart, rEnd);
+            if (qk > outerClosePos) {
+              outerClosePos = qk;
+              oHostDirty = true;
+              continue;
+            }
+          } else if (hasInjCommentOrPipeDelimAfter(s, outerClosePos + 1, rEnd, false, oDelimFail, false)) {
+            oHostDirty = true;
+            outerClosePos += 1;
+            continue;
+          }
+          outerClosed = true;
+          break;
+        }
+        if (outerInAuth) {
+          if (ch === '@') {
+            oHostStart = outerClosePos + 1;
+            oHostDirty = false;
+            oFirstColon = -1;
+            oSawAt = true;
+          } else if (ch === ':') {
+            if (oFirstColon === -1) oFirstColon = outerClosePos;
+          } else if (ch === '/' || ch === '\\' || ch === '?') {
+            if (
+              oFirstColon !== -1 &&
+              !isOuterHostDone(outerClosePos) &&
+              !(!oHostDirty && oFirstColon > oHostStart && oFirstColon - oHostStart <= 63 && outerClosePos - oFirstColon <= 6 && /^[0-9]{1,5}$/.test(s.slice(oFirstColon + 1, outerClosePos)) && /^[A-Za-z0-9-]+$/.test(s.slice(oHostStart, oFirstColon)))
+            ) {
+              oSawAt = true;
+            }
+            outerInAuth = false;
+          } else if (ch === '#' && ob === 0) {
+            if (!canContAuthDelim(outerClosePos)) {
+              if (
+                oFirstColon !== -1 &&
+                !isOuterHostDone(outerClosePos) &&
+                !(!oHostDirty && oFirstColon > oHostStart && oFirstColon - oHostStart <= 63 && outerClosePos - oFirstColon <= 6 && /^[0-9]{1,5}$/.test(s.slice(oFirstColon + 1, outerClosePos)) && /^[A-Za-z0-9-]+$/.test(s.slice(oHostStart, oFirstColon)))
+              ) {
+                oSawAt = true;
+              }
+              outerInAuth = false;
+            } else oHostDirty = true;
+          }
+        }
+        if (ch === '[') {
+          const dLen = s.startsWith('[DEFANGED_DELIMITER]', outerClosePos)
+            ? 20
+            : s.startsWith('[img:DEFANGED_DELIMITER]', outerClosePos)
+              ? 24
+              : 0;
+          if (dLen > 0) {
+            const tokEnd = outerClosePos + dLen;
+            if (tokEnd >= oDefangOkEnd) {
+              const ek = skipCloserChainEnd(s, tokEnd, rEnd, pipeFailBox, true);
+              if (ek > oDefangOkEnd) oDefangOkEnd = ek;
+            }
+            outerClosePos = tokEnd;
+            oHostDirty = true;
+            continue;
+          }
+          ob += 1;
+        } else if (ch === ']') {
+          if (ob > 0) ob -= 1;
+          else if (
+            (outerClosePos + 1 < rEnd && s[outerClosePos + 1] === '(') ||
+            !(outerClosePos < oDefangOkEnd || canContAuthDelim(outerClosePos) || outerHasMisTail(outerClosePos) || canOuterOrphanCloser(outerClosePos) || isOuterOrphanComment(outerClosePos))
+          ) {
+            outerClosed = true;
+            break;
+          } else oHostDirty = true;
+        } else if (ch === '(') op += 1;
+        else if (ch === ')') {
+          if (op > 0) op -= 1;
+          else if (!(outerClosePos < oDefangOkEnd || canContAuthDelim(outerClosePos) || outerHasMisTail(outerClosePos) || canOuterOrphanCloser(outerClosePos) || isOuterOrphanComment(outerClosePos))) {
+            outerClosed = true;
+            break;
+          } else oHostDirty = true;
+        } else if (ch === '{') oc += 1;
+        else if (ch === '}') {
+          if (oc > 0) oc -= 1;
+          else if (!(outerClosePos < oDefangOkEnd || canContAuthDelim(outerClosePos) || outerHasMisTail(outerClosePos) || canOuterOrphanCloser(outerClosePos) || isOuterOrphanComment(outerClosePos))) {
+            outerClosed = true;
+            break;
+          } else oHostDirty = true;
+        } else if (ch === '|' && !ob && !op && !oc) {
+          if (
+            outerClosePos >= oDefangOkEnd &&
+            !canContAuthDelim(outerClosePos) &&
+            pipeGtPathEndCached(s, outerClosePos, rEnd, pipeFailBox) === -1 &&
+            !isOuterOrphanPipeGt(outerClosePos)
+          ) {
+            outerClosed = true;
+            break;
+          }
+          oHostDirty = true;
+        }
+        outerClosePos += 1;
+      }
+    };
+    const ensureOuterUrl = (targetIdx) => {
+      if (outerUrlEnd === -2) {
+        seekNextUrl(urlSearchStart);
+        if (nextUrlStart !== -1 && nextUrlEnd <= rEnd) initOuter(nextUrlStart, nextUrlEnd);
+        else outerUrlEnd = -1;
+      }
+      while (outerUrlEnd !== -1 && outerUrlEnd <= targetIdx) {
+        seekNextUrl(outerClosePos);
+        const cap = nextUrlStart !== -1 && nextUrlStart < targetIdx ? nextUrlStart : targetIdx;
+        advanceOuterClose(cap);
+        if (outerClosed) {
+          seekNextUrl(outerClosePos + 1);
+          if (nextUrlStart !== -1 && nextUrlEnd <= targetIdx) {
+            initOuter(nextUrlStart, nextUrlEnd);
+            continue;
+          }
+          break;
+        }
+        if (nextUrlStart !== -1 && nextUrlStart < targetIdx) {
+          if (outerInAuth && nextUrlEnd <= targetIdx) {
+            initOuter(nextUrlStart, nextUrlEnd);
+            continue;
+          }
+          seekNextUrl(nextUrlEnd);
+          advanceOuterClose(targetIdx);
+          if (outerClosed) continue;
+        }
+        break;
+      }
+    };
+    let pos = Math.max(rStart + 1, leadEnd);
+    const oaMemo = { s: -1, e: -1, h: -1, hnt: -1, lu: -1, ha: -1, u: false, us: -1, ng: -2, nl: -2, ngF: -1, nlF: -1 };
+    const hasOrphanColAfter = (pIdx, allowNoTail = false) => hasInjAngleChainOrphanCol(s, pIdx, rEnd, oaMemo, allowNoTail);
+    let runCloseMap = null;
+    let runGtEndMap = null;
+    const getRunCloseGt = (ltPos) => {
+      if (runCloseMap === null) {
+        runCloseMap = new Map();
+        runGtEndMap = new Map();
+        const stk = [];
+        for (let p = rStart; p < rEnd; ) {
+          const pc = s.charCodeAt(p);
+          if (pc === 60) { stk.push(p); p += 1; }
+          else if (pc === 62) {
+            let ge = p;
+            while (ge < rEnd && s.charCodeAt(ge) === 62) ge += 1;
+            for (let q = p; q < ge && stk.length > 0; q += 1) {
+              runCloseMap.set(stk.pop(), q);
+              runGtEndMap.set(q, ge);
+            }
+            p = ge;
+          } else p += 1;
+        }
+      }
+      return runCloseMap.has(ltPos) ? runCloseMap.get(ltPos) : -1;
+    };
+    const hasSplitPathAfter = (pIdx) =>
+      pIdx < rEnd &&
+      (s[pIdx] === '/' ||
+        s[pIdx] === '\\' ||
+        ((s[pIdx] === '?' || s[pIdx] === '#') && pIdx + 1 < rEnd) ||
+        (s[pIdx] === '|' && pipeGtPathEndCached(s, pIdx, rEnd, pipeFailBox) !== -1));
+    let ocS = -1, ocE = -1, ocLastBad = -1;
+    const hasOrphanColInAuth = (fromP) => {
+      if (fromP >= rEnd) return false;
+      if (ocS !== -1 && ocS <= fromP && fromP < ocE) return ocLastBad >= fromP;
+      let k = fromP;
+      while (k < rEnd && !'/\\?#)]}|<>@"\''.includes(s[k])) k += 1;
+      let segEnd = k;
+      let lastBad = -1;
+      for (let c = k - 1; c >= fromP; c -= 1) {
+        if (s[c] === ':') {
+          const seg = s.slice(c + 1, segEnd);
+          const isPh = RE_INJ_INNER_ORPHAN_EXEMPT.test(s.slice(c + 1, Math.min(rEnd, c + 48)));
+          const isPort = /^\d{1,5}$/.test(seg) && !(segEnd === k && k < rEnd && '/\\?#'.includes(s[k]));
+          if (seg && !isPh && !isPort) {
+            lastBad = c;
+            break;
+          }
+          segEnd = c;
+        }
+      }
+      ocS = fromP; ocE = k; ocLastBad = lastBad;
+      return lastBad >= fromP;
+    };
+    if (nextLt !== -1 && nextLt < pos) nextLt = s.indexOf('<', pos);
+    if (nextGt !== -1 && nextGt < pos) nextGt = s.indexOf('>', pos);
+    while ((nextLt !== -1 && nextLt < rEnd) || (nextGt !== -1 && nextGt < rEnd)) {
+      const hasLt = nextLt !== -1 && nextLt < rEnd;
+      const hasGt = nextGt !== -1 && nextGt < rEnd;
+      if (hasGt && (!hasLt || nextGt < nextLt)) {
+        const gt = nextGt;
+        let gEnd = gt;
+        while (gEnd < rEnd && s[gEnd] === '>') gEnd += 1;
+        ensureOuterUrl(gt);
+        const hasOuterUrl = outerUrlEnd !== -1 && outerUrlEnd <= gt && !outerClosed;
+        let neutralizedGt = false;
+        if (hasOuterUrl) {
+          const isPipeGt = gt > rStart && s[gt - 1] === '|';
+          const rawPTailGt = gEnd < rEnd && (isPipeGt || !outerHasLeadLt || ob || op || oc) ? pipeGtCloserTailEnd(s, gEnd, rEnd, pipeFailBox) : -1;
+          const pTailGt = rawPTailGt !== -1 && (rawPTailGt > gEnd || isPipeGt) ? rawPTailGt : -1;
+          if (pTailGt !== -1) {
+            let pStart = gt;
+            if (isPipeGt) {
+              const pFloor = Math.max(cur, outerUrlEnd);
+              while (pStart > pFloor && s[pStart - 1] === '|') pStart -= 1;
+              if (oUpc >= pFloor && oUpcEnd === pStart) pStart = oUpc;
+            }
+            out += s.slice(cur, pStart) + '~'.repeat(cpLenSlice(s, pStart, pTailGt));
+            cur = pTailGt;
+            outerClosePos = pTailGt;
+            outerInAuth = false;
+            gEnd = pTailGt;
+            neutralizedGt = true;
+          } else if (outerInAuth) {
+            if (!isInnerAngleUrl(s, gEnd, rEnd) || hasOrphanColAfter(gEnd)) {
+              if (runLastAt === -2) runLastAt = rfindChar(s, 64, rStart, rEnd);
+              const tailLen = gt - outerUrlEnd;
+              const tailStr = tailLen > 0 && tailLen <= 260 ? s.slice(outerUrlEnd, gt) : '';
+              const isPlainBefore = Boolean(tailStr) && (RE_PLAIN_HOST_ONLY.test(tailStr) || RE_PLACEHOLDER_HOST.test(tailStr));
+              const isCommentCloseGt = isInjCommentCloseGt(s, gt, outerUrlEnd);
+              const orphanGt =
+                (!outerHasLeadLt || isCommentCloseGt || isPipeGt) &&
+                gEnd < rEnd &&
+                (hasOrphanColAfter(gEnd) || hasSplitPathAfter(gEnd) || (!isPlainBefore && (oSawAt || oFirstColon !== -1 || tailStr.includes(':') || hasOrphanColInAuth(gEnd))));
+              if (
+                orphanGt ||
+                (runLastAt > gt &&
+                  !(isPlainBefore && (gEnd === rEnd || !continuesCredAuthorityAfterDelim(s, gEnd, rEnd, false, credMemo))))
+              ) {
+                let pStart = gt;
+                if (isPipeGt) {
+                  const pFloor = Math.max(cur, outerUrlEnd);
+                  while (pStart > pFloor && s[pStart - 1] === '|') pStart -= 1;
+                  if (oUpc >= pFloor && oUpcEnd === pStart) pStart = oUpc;
+                }
+                out += s.slice(cur, pStart) + '~'.repeat(gEnd - pStart);
+                cur = gEnd;
+                outerClosePos = gEnd;
+                neutralizedGt = true;
+              }
+            }
+          } else if ((!outerHasLeadLt || isInjCommentCloseGt(s, gt, outerUrlEnd) || isPipeGt) && gEnd < rEnd) {
+            let pStart = gt;
+            if (isPipeGt) {
+              const pFloor = Math.max(cur, outerUrlEnd);
+              while (pStart > pFloor && s[pStart - 1] === '|') pStart -= 1;
+              if (oUpc >= pFloor && oUpcEnd === pStart) pStart = oUpc;
+            }
+            out += s.slice(cur, pStart) + '~'.repeat(gEnd - pStart);
+            cur = gEnd;
+            outerClosePos = gEnd;
+            neutralizedGt = true;
+          }
+        }
+        if (!neutralizedGt && outerUrlEnd !== -1 && outerUrlEnd <= gEnd) {
+          urlSearchStart = gEnd;
+          outerUrlEnd = -2;
+        }
+        pos = gEnd;
+        if (nextLt !== -1 && nextLt < pos) nextLt = s.indexOf('<', pos);
+        if (nextGt !== -1 && nextGt < pos) nextGt = s.indexOf('>', pos);
+        continue;
+      }
+      const j = nextLt;
+      let openEnd = j;
+      while (openEnd < rEnd && s[openEnd] === '<') openEnd += 1;
+      ensureOuterUrl(j);
+      const hasOuterUrl = outerUrlEnd !== -1 && outerUrlEnd <= j && !outerClosed;
+      const inOuterPath = hasOuterUrl && !outerInAuth;
+      nextLt = s.indexOf('<', openEnd);
+      if (nextGt !== -1 && nextGt < openEnd) nextGt = s.indexOf('>', openEnd);
+      let nestedClosedGt = -1;
+      if (nextGt !== -1 && nextGt < rEnd && (openEnd > j + 1 || (nextLt !== -1 && nextLt < nextGt))) {
+        nestedClosedGt = getRunCloseGt(j);
+      }
+      if (nestedClosedGt === -1 && (nextGt === -1 || nextGt >= rEnd || (nextLt !== -1 && nextLt < nextGt))) {
+        let neutralizedLt = false;
+        if (
+          hasOuterUrl &&
+          openEnd < rEnd &&
+          (inOuterPath || !isInnerAngleUrl(s, openEnd, rEnd))
+        ) {
+          if (runLastAt === -2) runLastAt = rfindChar(s, 64, rStart, rEnd);
+          if (runLastPathCue === -2) {
+            runLastPathCue = -1;
+            for (let k = rEnd - 1; k >= rStart; k -= 1) {
+              const c = s[k];
+              if (c === '/' || c === '\\' || ((c === '?' || c === '#') && k + 1 < rEnd)) { runLastPathCue = k; break; }
+            }
+          }
+          const uTail = j > outerUrlEnd && j - outerUrlEnd <= 260 ? s.slice(outerUrlEnd, j) : '';
+          const uPlain = Boolean(uTail) && (RE_PLAIN_HOST_ONLY.test(uTail) || RE_PLACEHOLDER_HOST.test(uTail));
+          if (
+            inOuterPath ||
+            runLastAt >= openEnd ||
+            runLastPathCue >= openEnd ||
+            hasOrphanColAfter(j) ||
+            (!uPlain && ((nextGt !== -1 && nextGt < rEnd) || oFirstColon !== -1 || uTail.includes(':') || hasOrphanColInAuth(openEnd)))
+          ) {
+            if (nextLt !== -1 && nextLt < rEnd) {
+              let repU = '';
+              for (let k = j; k < nextLt; k += 1) {
+                const c = s[k];
+                if (outerInAuth && (c === '/' || c === '\\' || c === '?' || (c === '#' && runLastAt <= k))) {
+                  outerInAuth = false;
+                }
+                repU += '<>/\\?#()[]{}|"\''.includes(c) ? '~' : c;
+              }
+              out += s.slice(cur, j) + repU;
+              cur = nextLt;
+              outerClosePos = nextLt;
+              pos = nextLt;
+              neutralizedLt = true;
+            } else {
+              let qLim = rEnd;
+              while (qLim > openEnd && '\'")]}|'.includes(s[qLim - 1])) qLim -= 1;
+              let needSan = false, ub = 0, up = 0, uc = 0;
+              for (let k = openEnd; k < qLim; k += 1) {
+                const c = s[k];
+                if (c === '"' || c === "'" || c === '|') { needSan = true; break; }
+                if (c === '[') ub += 1;
+                else if (c === ']') { if (ub > 0) ub -= 1; else { needSan = true; break; } }
+                else if (c === '(') up += 1;
+                else if (c === ')') { if (up > 0) up -= 1; else { needSan = true; break; } }
+                else if (c === '{') uc += 1;
+                else if (c === '}') { if (uc > 0) uc -= 1; else { needSan = true; break; } }
+              }
+              if (needSan) {
+                let repQ = '~'.repeat(openEnd - j);
+                ub = up = uc = 0;
+                for (let k = openEnd; k < qLim; k += 1) {
+                  const c = s[k];
+                  if (c === '<' || c === '>' || c === '"' || c === "'" || c === '|') repQ += '~';
+                  else if (c === '[') { ub += 1; repQ += c; }
+                  else if (c === ']') { if (ub > 0) { ub -= 1; repQ += c; } else repQ += '~'; }
+                  else if (c === '(') { up += 1; repQ += c; }
+                  else if (c === ')') { if (up > 0) { up -= 1; repQ += c; } else repQ += '~'; }
+                  else if (c === '{') { uc += 1; repQ += c; }
+                  else if (c === '}') { if (uc > 0) { uc -= 1; repQ += c; } else repQ += '~'; }
+                  else repQ += c;
+                }
+                out += s.slice(cur, j) + repQ;
+                cur = qLim;
+                outerClosePos = qLim;
+                pos = qLim;
+              } else {
+                out += s.slice(cur, j) + '~'.repeat(openEnd - j);
+                cur = openEnd;
+                outerClosePos = openEnd;
+                pos = openEnd;
+              }
+              neutralizedLt = true;
+            }
+          }
+        }
+        if (!neutralizedLt) {
+          if (outerUrlEnd !== -1 && outerUrlEnd <= openEnd) {
+            urlSearchStart = openEnd;
+            outerUrlEnd = -2;
+          }
+          pos = openEnd;
+        }
+        continue;
+      }
+      const closeGt = nestedClosedGt !== -1 ? nestedClosedGt : nextGt;
+      let gEnd;
+      if (nestedClosedGt !== -1) {
+        gEnd = runGtEndMap.get(closeGt);
+      } else {
+        gEnd = closeGt;
+        while (gEnd < rEnd && s[gEnd] === '>') gEnd += 1;
+      }
+      const isInnerUrl = isInnerAngleUrl(s, openEnd, closeGt);
+      if (hasOuterUrl) {
+        let hasInnerAt = false;
+        if (closeGt > openEnd) {
+          if (runLastAt === -2) runLastAt = rfindChar(s, 64, rStart, rEnd);
+          if (runLastAt >= openEnd) {
+            if (runNextAt !== -1 && runNextAt < openEnd) runNextAt = s.indexOf('@', openEnd);
+            hasInnerAt = runNextAt !== -1 && runNextAt < closeGt;
+          }
+        }
+        const tailLen = j - outerUrlEnd;
+        const tailStr = tailLen > 0 && tailLen <= 260 ? s.slice(outerUrlEnd, j) : '';
+        const isPlainBefore = Boolean(tailStr) && (RE_PLAIN_HOST_ONLY.test(tailStr) || RE_PLACEHOLDER_HOST.test(tailStr));
+        const rawPipeGtTail = !isInnerUrl && gEnd < rEnd ? pipeGtCloserTailEnd(s, gEnd, rEnd, pipeFailBox) : -1;
+        const pipeGtTail =
+          rawPipeGtTail !== -1 && (rawPipeGtTail > gEnd || (closeGt > openEnd && s[closeGt - 1] === '|'))
+            ? rawPipeGtTail
+            : -1;
+        let hasInnerOrphanCol = false;
+        if (!isInnerUrl && !inOuterPath && closeGt > openEnd) {
+          if (runNextOrphanCol !== -1 && runNextOrphanCol < openEnd) {
+            let ic = s.indexOf(':', openEnd);
+            runNextOrphanCol = -1;
+            while (ic !== -1 && ic < rEnd) {
+              if (
+                ic + 1 < rEnd &&
+                !'/\\?#)]}|>'.includes(s[ic + 1]) &&
+                !RE_INJ_INNER_ORPHAN_EXEMPT.test(s.slice(ic + 1, Math.min(rEnd, ic + 48)))
+              ) {
+                runNextOrphanCol = ic;
+                break;
+              }
+              ic = s.indexOf(':', ic + 1);
+            }
+          }
+          hasInnerOrphanCol = runNextOrphanCol !== -1 && runNextOrphanCol + 1 < closeGt;
+        }
+        const isSafeHtml = nestedClosedGt === -1 && RE_SAFE_HTML_TAG_AT.test(s.slice(j, Math.min(gEnd, j + 16)));
+        const noCont =
+          gEnd === rEnd ||
+          (!continuesCredAuthorityAfterDelim(s, gEnd, rEnd, false, credMemo) &&
+            (inOuterPath || (!hasSplitPathAfter(gEnd) && !hasOrphanColAfter(gEnd, !isSafeHtml) && (isSafeHtml || !hasOrphanColInAuth(gEnd)))));
+        const innerUrlStandAlone =
+          isInnerUrl && !inOuterPath && (isPlainBefore || !hasInnerAt) && noCont;
+        const hasCredCol = !inOuterPath && !isPlainBefore && (oFirstColon !== -1 || tailStr.includes(':'));
+        if (
+          !innerUrlStandAlone &&
+          (inOuterPath || gEnd < rEnd || hasInnerAt || hasCredCol || hasInnerOrphanCol || pipeGtTail !== -1) &&
+          !(!inOuterPath && isPlainBefore && !hasInnerAt && !hasInnerOrphanCol && pipeGtTail === -1 && noCont)
+        ) {
+          const effGEnd = pipeGtTail !== -1 ? pipeGtTail : gEnd;
+          const innerAt = hasInnerAt ? rfindChar(s, 64, openEnd, closeGt) : -1;
+          let rep = '';
+          if (hasInnerAt) {
+            for (let k = j; k < innerAt; k += 1) {
+              const ch = s[k];
+              rep += '<>/\\?#()[]{}|:"\''.includes(ch) ? '~' : ch;
+            }
+            for (let k = innerAt; k < closeGt; k += 1) {
+              const ch = s[k];
+              if (outerInAuth && k > innerAt && (ch === '/' || ch === '\\' || ch === '?' || (ch === '#' && runLastAt <= k))) {
+                outerInAuth = false;
+              }
+              rep += '<>()[]{}|"\''.includes(ch) ? '~' : ch;
+            }
+            for (let k = closeGt; k < effGEnd; k += 1) rep += '~';
+          } else {
+            for (let k = j; k < effGEnd; k += 1) {
+              const ch = s[k];
+              if (
+                outerInAuth &&
+                k >= openEnd &&
+                k < closeGt &&
+                (ch === '\\' || ch === '?' || (ch === '/' && k + 1 < closeGt) || (ch === '#' && runLastAt <= k))
+              ) {
+                outerInAuth = false;
+              }
+              rep += '<>/\\?#()[]{}|:"\''.includes(ch) ? '~' : ch;
+            }
+          }
+          if (pipeGtTail !== -1) outerInAuth = false;
+          out += s.slice(cur, j) + rep;
+          cur = effGEnd;
+          outerClosePos = effGEnd;
+          pos = effGEnd;
+        } else {
+          const adv = innerUrlStandAlone || nestedClosedGt !== -1 ? openEnd : gEnd;
+          if (outerUrlEnd !== -1 && outerUrlEnd <= adv) {
+            urlSearchStart = adv;
+            outerUrlEnd = -2;
+          }
+          pos = adv;
+        }
+      } else if (gEnd < rEnd && !isInnerUrl) {
+        let rep = '';
+        for (let k = j; k < gEnd; k += 1) {
+          const ch = s[k];
+          rep += ch === '<' ? '(' : ch === '>' ? ')' : ch === '"' || ch === "'" ? '_' : ch;
+        }
+        out += s.slice(cur, j) + rep;
+        cur = gEnd;
+        pos = gEnd;
+      } else {
+        pos = isInnerUrl || nestedClosedGt !== -1 ? openEnd : gEnd;
+      }
+      if (nextLt !== -1 && nextLt < pos) nextLt = s.indexOf('<', pos);
+      if (nextGt !== -1 && nextGt < pos) nextGt = s.indexOf('>', pos);
+    }
+  }
+  return cur ? out + s.slice(cur) : s;
+}
+
+function hasCompletedAuthorityBreak(tail, fullStr = '', tailAbsStart = 0, rEnd = 0, credMemo = null) {
+  if (
+    tail === '[redacted]' &&
+    fullStr &&
+    RE_PREP_ALREADY_DEF_PREFIX.test(fullStr.slice(Math.max(0, tailAbsStart - 38), tailAbsStart))
+  ) {
+    let nxt = tailAbsStart + tail.length;
+    while (nxt < rEnd && fullStr[nxt] === '>') nxt += 1;
+    if (nxt >= rEnd || !continuesCredAuthorityAfterDelim(fullStr, nxt, rEnd, true, credMemo)) {
+      return true;
+    }
+  }
+  let b = 0, p = 0, c = 0;
+  let hostStart = 0;
+  let hostDirty = false;
+  const isDone = (idx) => {
+    if (hostDirty || idx <= hostStart || idx - hostStart > 260) return false;
+    const pre = tail.slice(hostStart, idx);
+    if (
+      pre === '[redacted]' &&
+      fullStr &&
+      RE_PREP_ALREADY_DEF_PREFIX.test(fullStr.slice(Math.max(0, tailAbsStart - 38), tailAbsStart))
+    ) {
+      return !continuesCredAuthorityAfterDelim(fullStr, tailAbsStart + idx + 1, rEnd, true, credMemo);
+    }
+    if (!(RE_PLAIN_HOST_ONLY.test(pre) || RE_PLACEHOLDER_HOST.test(pre))) return false;
+    if (fullStr && continuesCredAuthorityAfterDelim(fullStr, tailAbsStart + idx + 1, rEnd, true, credMemo)) {
+      return false;
+    }
+    return true;
+  };
+  for (let i = 0; i < tail.length; i += 1) {
+    const ch = tail[i];
+    if (ch === '@') {
+      hostStart = i + 1;
+      hostDirty = false;
+    } else if (ch === '[') {
+      b += 1;
+    } else if (ch === ']') {
+      if (b > 0) b -= 1;
+      else if (isDone(i)) return true;
+      else hostDirty = true;
+    } else if (ch === '(') {
+      p += 1;
+    } else if (ch === ')') {
+      if (p > 0) p -= 1;
+      else if (isDone(i)) return true;
+      else hostDirty = true;
+    } else if (ch === '{') {
+      c += 1;
+    } else if (ch === '}') {
+      if (c > 0) c -= 1;
+      else if (isDone(i)) return true;
+      else hostDirty = true;
+    } else if (ch === '|' && !b && !p && !c) {
+      if (isDone(i)) return true;
+      hostDirty = true;
+    }
+  }
+  return false;
+}
+
+function findPrepareUrlAuthTailBefore(s, checkStart, j) {
+  let k = j - 1;
+  let rb = 0;
+  let lastHash = -1;
+  while (k >= checkStart) {
+    const ch = s[k];
+    if (ch === ']') { rb += 1; k -= 1; continue; }
+    if (ch === '[') { if (rb > 0) rb -= 1; k -= 1; continue; }
+    if (ch === '#') {
+      if (rb > 0) { k -= 1; continue; }
+      if (
+        k > checkStart &&
+        s[k - 1] === '&' &&
+        /^&#(?:0*58|x0*3a);?/i.test(s.slice(k - 1, Math.min(j, k + 12)))
+      ) {
+        k -= 2;
+        continue;
+      }
+      lastHash = k;
+      k -= 1;
+      continue;
+    }
+    if (ch === '/' || ch === '\\' || ch === '?' || ch === '<' || ch === '>' || ch === '"' || ch === "'") break;
+    k -= 1;
+  }
+  const rejectPlainHash = (tStart) => lastHash !== -1 && lastHash > tStart && RE_PLAIN_HOST_ONLY.test(s.slice(tStart, lastHash));
+  if (k >= checkStart) {
+    const stopCh = s[k];
+    if (stopCh === '/' || stopCh === '\\') {
+      let slashStart = k;
+      while (slashStart > checkStart && (s[slashStart - 1] === '/' || s[slashStart - 1] === '\\')) {
+        slashStart -= 1;
+      }
+      const slashCount = k + 1 - slashStart;
+      if (slashStart > checkStart && s[slashStart - 1] === ':') {
+        const before = s.slice(Math.max(checkStart, slashStart - 66), slashStart);
+        if (slashCount >= 2 || RE_PREP_SPECIAL_SCHEME_END.test(before)) {
+          return rejectPlainHash(k + 1) ? null : [s.slice(k + 1, j), k + 1];
+        }
+      } else if (slashCount >= 2 && (slashStart === checkStart || !/[A-Za-z0-9:/\\]/.test(s[slashStart - 1]))) {
+        return rejectPlainHash(k + 1) ? null : [s.slice(k + 1, j), k + 1];
+      }
+    }
+  }
+  const segStart = k + 1;
+  if (segStart < j) {
+    const sm = RE_PREP_SPECIAL_SCHEME_IN_SEG.exec(s.slice(segStart, j));
+    if (sm) {
+      const tailStart = segStart + sm.index + sm[0].length;
+      return rejectPlainHash(tailStart) ? null : [s.slice(tailStart, j), tailStart];
+    }
+  }
+  return null;
+}
+
+function neutralizePrepareUrlAuthorityAngles(s) {
+  if (!s.includes('<') && !s.includes('>')) return s;
+  const n = s.length;
+  let out = '';
+  let cur = 0;
+  let i = 0;
+  let nextLt = -2;
+  let nextGt = -2;
+  const credMemo = { start: -1, stop: -1, lastCue: -1, lastAt: -1, lastColonBeforeAt: -1, hasTail: false, lastNonEmailAt: -1, lastPhCue: -1 };
+  while (i < n) {
+    while (i < n && RE_SINGLE_JS_WS.test(s[i])) i += 1;
+    const rStart = i;
+    while (i < n && !RE_SINGLE_JS_WS.test(s[i])) i += 1;
+    const rEnd = i;
+    if (rEnd - rStart < 6) continue;
+    let inAuth = false;
+    let inCredTail = false;
+    let prevEnd = rStart;
+    let checkStart = rStart;
+    let runLastAt = -2;
+    let runNextAt = -2;
+    let runLastTailCue = -2;
+    const pipeFailBox = { f: -1, base: rStart };
+    let runCloseMap = null;
+    let runGtEndMap = null;
+    const getRunCloseGt = (ltPos) => {
+      if (runCloseMap === null) {
+        runCloseMap = new Map();
+        runGtEndMap = new Map();
+        const stk = [];
+        for (let p = rStart; p < rEnd; ) {
+          const pc = s.charCodeAt(p);
+          if (pc === 60) { stk.push(p); p += 1; }
+          else if (pc === 62) {
+            let ge = p;
+            while (ge < rEnd && s.charCodeAt(ge) === 62) ge += 1;
+            for (let q = p; q < ge && stk.length > 0; q += 1) {
+              runCloseMap.set(stk.pop(), q);
+              runGtEndMap.set(q, ge);
+            }
+            p = ge;
+          } else p += 1;
+        }
+      }
+      return runCloseMap.has(ltPos) ? runCloseMap.get(ltPos) : -1;
+    };
+    credMemo.start = -1;
+    let leadEnd = rStart;
+    while (leadEnd < rEnd && s[leadEnd] === '<') leadEnd += 1;
+    let pos = Math.max(rStart + 1, leadEnd);
+    if (nextLt !== -1 && nextLt < pos) nextLt = s.indexOf('<', pos);
+    if (nextGt !== -1 && nextGt < pos) nextGt = s.indexOf('>', pos);
+    const checkCredTailSpan = (limit) => {
+      if (!inCredTail) return;
+      let cb = 0, cp = 0, cc = 0;
+      for (let g = prevEnd; g < limit; g += 1) {
+        const ch = s[g];
+        if (ch === '"' || ch === "'") { inCredTail = false; return; }
+        if (ch === '[') cb += 1;
+        else if (ch === ']') { if (cb > 0) cb -= 1; else { inCredTail = false; return; } }
+        else if (ch === '(') cp += 1;
+        else if (ch === ')') { if (cp > 0) cp -= 1; else { inCredTail = false; return; } }
+        else if (ch === '{') cc += 1;
+        else if (ch === '}') { if (cc > 0) cc -= 1; else { inCredTail = false; return; } }
+        else if (ch === '|' && !cb && !cp && !cc) { inCredTail = false; return; }
+      }
+    };
+    while ((nextLt !== -1 && nextLt < rEnd) || (nextGt !== -1 && nextGt < rEnd)) {
+      const hasLt = nextLt !== -1 && nextLt < rEnd;
+      const hasGt = nextGt !== -1 && nextGt < rEnd;
+      if (hasGt && (!hasLt || nextGt < nextLt)) {
+        const gt = nextGt;
+        let gEnd = gt;
+        while (gEnd < rEnd && s[gEnd] === '>') gEnd += 1;
+        checkCredTailSpan(gt);
+        if (inAuth) {
+          let fb = 0;
+          for (let g = prevEnd; g < gt; g += 1) {
+            const ch = s[g];
+            if (ch === '[') fb += 1;
+            else if (ch === ']') { if (fb > 0) fb -= 1; }
+            else if (ch === '/' || ch === '\\' || ch === '?' || ch === '"' || ch === "'") {
+              inAuth = false;
+              break;
+            } else if (ch === '#' && fb === 0) {
+              if (runLastAt === -2) runLastAt = rfindChar(s, 64, rStart, rEnd);
+              if (runLastAt <= g) { inAuth = false; break; }
+            }
+          }
+          prevEnd = gEnd;
+        }
+        if (inCredTail) {
+          out += s.slice(cur, gt) + '~'.repeat(gEnd - gt);
+          cur = gEnd;
+          prevEnd = gEnd;
+        } else if (!isInnerAngleUrl(s, gEnd, rEnd)) {
+          if (runLastAt === -2) runLastAt = rfindChar(s, 64, rStart, rEnd);
+          const isPipeGt = gt > rStart && s[gt - 1] === '|';
+          const postAtGtTail =
+            runLastAt >= rStart &&
+            runLastAt < gt &&
+            gEnd < rEnd &&
+            (isPipeGt || leadEnd === rStart)
+              ? pipeGtCloserTailEnd(s, gEnd, rEnd, pipeFailBox)
+              : -1;
+          const hasPostAtGtTail = postAtGtTail !== -1 && (postAtGtTail > gEnd || isPipeGt);
+          if (runLastAt > gt || hasPostAtGtTail) {
+            let matchAuth = inAuth;
+            if (!matchAuth) {
+              const tailInfo = findPrepareUrlAuthTailBefore(s, checkStart, gt);
+              if (tailInfo !== null && !hasCompletedAuthorityBreak(tailInfo[0], s, tailInfo[1], rEnd, credMemo)) {
+                const tail = tailInfo[0];
+                const isPlainTail =
+                  tail.length > 0 && tail.length <= 260 && (RE_PLAIN_HOST_ONLY.test(tail) || RE_PLACEHOLDER_HOST.test(tail));
+                if (hasPostAtGtTail || !isPlainTail || (gEnd < rEnd && continuesCredAuthorityAfterDelim(s, gEnd, rEnd, true, credMemo))) {
+                  matchAuth = true;
+                }
+              }
+            }
+            if (matchAuth) {
+              const effEnd = hasPostAtGtTail ? postAtGtTail : gEnd;
+              let pStart = gt;
+              if (hasPostAtGtTail && isPipeGt) {
+                while (pStart > cur && s[pStart - 1] === '|') pStart -= 1;
+              }
+              out += s.slice(cur, pStart) + '~'.repeat(cpLenSlice(s, pStart, effEnd));
+              cur = effEnd;
+              inAuth = runLastAt > gt;
+              prevEnd = effEnd;
+              gEnd = effEnd;
+            }
+          }
+        }
+        checkStart = gEnd;
+        pos = gEnd;
+        if (nextGt < pos) nextGt = s.indexOf('>', pos);
+        continue;
+      }
+      const j = nextLt;
+      let openEnd = j;
+      while (openEnd < rEnd && s[openEnd] === '<') openEnd += 1;
+      checkCredTailSpan(j);
+      if (inAuth) {
+        let fb = 0;
+        for (let g = prevEnd; g < j; g += 1) {
+          const ch = s[g];
+          if (ch === '[') fb += 1;
+          else if (ch === ']') { if (fb > 0) fb -= 1; }
+          else if (ch === '/' || ch === '\\' || ch === '?' || ch === '"' || ch === "'") {
+            inAuth = false;
+            break;
+          } else if (ch === '#' && fb === 0) {
+            if (runLastAt === -2) runLastAt = rfindChar(s, 64, rStart, rEnd);
+            if (runLastAt <= g) { inAuth = false; break; }
+          }
+        }
+        prevEnd = openEnd;
+      }
+      nextLt = s.indexOf('<', openEnd);
+      if (nextGt !== -1 && nextGt < openEnd) nextGt = s.indexOf('>', openEnd);
+      const nestedClosedGt =
+        nextGt !== -1 && nextGt < rEnd && (openEnd > j + 1 || (nextLt !== -1 && nextLt < nextGt))
+          ? getRunCloseGt(j)
+          : -1;
+      if (nestedClosedGt === -1 && (nextGt === -1 || nextGt >= rEnd || (nextLt !== -1 && nextLt < nextGt))) {
+        if (inCredTail || !isInnerAngleUrl(s, openEnd, rEnd)) {
+          if (runLastAt === -2) runLastAt = rfindChar(s, 64, rStart, rEnd);
+          const hasAtAfter = runLastAt >= openEnd;
+          const hasAtBefore = !hasAtAfter && runLastAt >= rStart && runLastAt < j;
+          if (inCredTail || hasAtAfter || hasAtBefore) {
+            let matchAuth = inAuth || inCredTail;
+            let tailInfo = null;
+            if (!matchAuth) {
+              tailInfo = findPrepareUrlAuthTailBefore(s, checkStart, j);
+              if (tailInfo !== null && !hasCompletedAuthorityBreak(tailInfo[0], s, tailInfo[1], rEnd, credMemo)) {
+                matchAuth = true;
+              }
+            }
+            if (matchAuth && hasAtBefore && !inCredTail) {
+              const afterAtPre = s.slice(runLastAt + 1, j);
+              const plainAfterAt = afterAtPre.length > 0 && afterAtPre.length <= 260 && (RE_PLAIN_HOST_ONLY.test(afterAtPre) || RE_PLACEHOLDER_HOST.test(afterAtPre));
+              let hasTailCue = false;
+              if (plainAfterAt) {
+                if (runLastTailCue === -2) {
+                  let tc = -1;
+                  for (let k = rEnd - 1; k >= rStart; k -= 1) {
+                    const c = s[k];
+                    if (c === '/' || c === '\\' || c === ':' || ((c === '?' || c === '#') && k + 1 < rEnd)) { tc = k; break; }
+                  }
+                  runLastTailCue = tc;
+                }
+                hasTailCue = runLastTailCue >= openEnd;
+              }
+              if (plainAfterAt && !hasTailCue) matchAuth = false;
+            }
+            if (matchAuth) {
+              if (nextLt !== -1 && nextLt < rEnd) {
+                let repU = '';
+                for (let k = openEnd; k < nextLt; k += 1) {
+                  const c = s[k];
+                  repU += '<>/\\?#()[]{}|"\''.includes(c) ? '~' : c;
+                }
+                out += s.slice(cur, j) + '[DEFANGED_DELIMITER]' + repU;
+                cur = nextLt;
+                inAuth = hasAtAfter;
+                inCredTail = !hasAtAfter;
+                prevEnd = nextLt;
+                checkStart = nextLt;
+                pos = nextLt;
+                continue;
+              }
+              if (nextLt === -1 || nextLt >= rEnd) {
+                let qLim = rEnd;
+                while (qLim > openEnd && '\'")]}|'.includes(s[qLim - 1])) qLim -= 1;
+                let needSan = false, ub = 0, up = 0, uc = 0;
+                for (let k = openEnd; k < qLim; k += 1) {
+                  const c = s[k];
+                  if (c === '"' || c === "'" || c === '|') { needSan = true; break; }
+                  if (c === '[') ub += 1;
+                  else if (c === ']') { if (ub > 0) ub -= 1; else { needSan = true; break; } }
+                  else if (c === '(') up += 1;
+                  else if (c === ')') { if (up > 0) up -= 1; else { needSan = true; break; } }
+                  else if (c === '{') uc += 1;
+                  else if (c === '}') { if (uc > 0) uc -= 1; else { needSan = true; break; } }
+                }
+                if (needSan) {
+                  let repQ = '';
+                  ub = up = uc = 0;
+                  for (let k = openEnd; k < qLim; k += 1) {
+                    const c = s[k];
+                    if (c === '<' || c === '>' || c === '"' || c === "'" || c === '|') repQ += '~';
+                    else if (c === '[') { ub += 1; repQ += c; }
+                    else if (c === ']') { if (ub > 0) { ub -= 1; repQ += c; } else repQ += '~'; }
+                    else if (c === '(') { up += 1; repQ += c; }
+                    else if (c === ')') { if (up > 0) { up -= 1; repQ += c; } else repQ += '~'; }
+                    else if (c === '{') { uc += 1; repQ += c; }
+                    else if (c === '}') { if (uc > 0) { uc -= 1; repQ += c; } else repQ += '~'; }
+                    else repQ += c;
+                  }
+                  out += s.slice(cur, j) + '[DEFANGED_DELIMITER]' + repQ;
+                  cur = qLim;
+                  inAuth = hasAtAfter;
+                  inCredTail = false;
+                  prevEnd = qLim;
+                  checkStart = qLim;
+                  pos = qLim;
+                  continue;
+                }
+              }
+              out += s.slice(cur, j) + '[DEFANGED_DELIMITER]';
+              cur = openEnd;
+              inAuth = hasAtAfter;
+              inCredTail = !hasAtAfter;
+              prevEnd = openEnd;
+              checkStart = openEnd;
+              pos = openEnd;
+              continue;
+            }
+          }
+        }
+        inCredTail = false;
+        checkStart = openEnd;
+        pos = openEnd;
+        continue;
+      }
+      const closeGt = nestedClosedGt !== -1 ? nestedClosedGt : nextGt;
+      let gEnd;
+      if (nestedClosedGt !== -1) {
+        gEnd = runGtEndMap.get(closeGt);
+      } else {
+        gEnd = closeGt;
+        while (gEnd < rEnd && s[gEnd] === '>') gEnd += 1;
+      }
+      if (runLastAt === -2) runLastAt = rfindChar(s, 64, rStart, rEnd);
+      let hasInnerAt = false;
+      if (closeGt > openEnd && runLastAt >= openEnd) {
+        if (runNextAt !== -1 && runNextAt < openEnd) {
+          const ai = s.indexOf('@', openEnd);
+          runNextAt = ai !== -1 && ai < rEnd ? ai : -1;
+        }
+        hasInnerAt = runNextAt !== -1 && runNextAt < closeGt;
+      }
+      let matchAuth = inAuth || inCredTail;
+      let isPlainTail = false;
+      if (!matchAuth) {
+        const tailInfo = findPrepareUrlAuthTailBefore(s, checkStart, j);
+        if (tailInfo !== null && !hasCompletedAuthorityBreak(tailInfo[0], s, tailInfo[1], rEnd, credMemo)) {
+          const tail = tailInfo[0];
+          isPlainTail = tail.length > 0 && tail.length <= 260 && (RE_PLAIN_HOST_ONLY.test(tail) || RE_PLACEHOLDER_HOST.test(tail));
+          if (!isPlainTail || hasInnerAt || (gEnd < rEnd && continuesCredAuthorityAfterDelim(s, gEnd, rEnd, true, credMemo))) {
+            matchAuth = true;
+          }
+        }
+      }
+      if (matchAuth && (inCredTail || gEnd < rEnd || hasInnerAt || !isPlainTail)) {
+        if (hasInnerAt) {
+          const innerAt = rfindChar(s, 64, openEnd, closeGt);
+          let innerTail = '';
+          for (let k = innerAt; k < closeGt; k += 1) {
+            const ch = s[k];
+            innerTail += '<>()[]{}|"\''.includes(ch) ? '~' : ch;
+          }
+          out += s.slice(cur, j) + '[DEFANGED_DELIMITER]' + innerTail + '~'.repeat(gEnd - closeGt);
+        } else {
+          out += s.slice(cur, j) + '[DEFANGED_DELIMITER]';
+        }
+        cur = gEnd;
+        inAuth = !hasInnerAt && !inCredTail;
+        prevEnd = gEnd;
+        checkStart = gEnd;
+        pos = gEnd;
+      } else {
+        inCredTail = false;
+        const isInnerUrl = isInnerAngleUrl(s, openEnd, closeGt);
+        checkStart = isInnerUrl || nestedClosedGt !== -1 ? openEnd : gEnd;
+        pos = isInnerUrl || nestedClosedGt !== -1 ? openEnd : gEnd;
+      }
+      if (nextLt !== -1 && nextLt < pos) nextLt = s.indexOf('<', pos);
+      if (nextGt !== -1 && nextGt < pos) nextGt = s.indexOf('>', pos);
+    }
+  }
+  return cur ? out + s.slice(cur) : s;
+}
+
+function findPhTailDelimEnd(s, fromIdx, stop, failBox = null) {
+  return skipCloserChainEnd(s, fromIdx, stop, failBox, true);
+}
+
+function splitBalancedEnd(
+  s,
+  start,
+  stop,
+  runLastCue = -1,
+  checkPlaceholders = false,
+  allowPipe = false,
+  authCueMemo = null,
+  allowAngle = false,
+  stopOnInnerUrl = false,
+  hasLeadLt = false,
+) {
+  let b = 0, p = 0, c = 0;
+  let inAuthority = true;
+  let sawPh = false;
+  let phEnd = -1;
+  let authCueChecked = false;
+  let authCueLimit = -1;
+  let phTailDelimChecked = false;
+  let phTailDelimEnd = -1;
+  let hostStart = start;
+  let hostDirty = false;
+  let firstColonInAuth = -1;
+  let sawAt = false;
+  let closerOkEnd = -1;
+  let defangOkEnd = -1;
+  let tildeFail = -1;
+  let emptyAuthEnd = -2;
+  let gtOkEnd = -1;
+  let noGtBefore = -1;
+  let inUncl = false;
+  let unclLim = -1;
+  let ncPos = -1;
+  let pmPos = -1;
+  let pmOk = false;
+  const pipeFailBox = { f: -1, base: start };
+  const getEmptyAuthEnd = () => {
+    if (emptyAuthEnd === -2) {
+      if (start > 0 && (s[start - 1] === '/' || s[start - 1] === '\\')) {
+        const ek = skipCloserChainEnd(s, start, stop, pipeFailBox, true);
+        emptyAuthEnd = ek > start ? ek : -1;
+      } else {
+        emptyAuthEnd = -1;
+      }
+    }
+    return emptyAuthEnd;
+  };
+  const getUnclLim = () => {
+    if (unclLim === -1) {
+      unclLim = stop;
+      while (unclLim > start && '\'")]}|'.includes(s[unclLim - 1])) unclLim -= 1;
+    }
+    return unclLim;
+  };
+  const hasMisTail = (idx) => {
+    if (!(b || p || c) || idx + 1 >= stop) return false;
+    if (ncPos <= idx) { ncPos = idx + 1; while (ncPos < stop && ')]}'.includes(s[ncPos])) ncPos += 1; }
+    if (ncPos >= stop) return false;
+    const nc = s[ncPos];
+    if (nc === '?') return ncPos + 1 < stop && !'"\''.includes(s[ncPos + 1]);
+    if (',;.!'.includes(nc)) {
+      if (pmPos !== ncPos) {
+        pmPos = ncPos;
+        let pk = ncPos;
+        while (pk < stop && ',;.!'.includes(s[pk])) pk += 1;
+        let ok =
+          pk < stop &&
+          ('/\\'.includes(s[pk]) ||
+            ('?#'.includes(s[pk]) && pk + 1 < stop && !'"\''.includes(s[pk + 1])) ||
+            (s[pk] === '|' && pipeGtPathEndCached(s, pk, stop, pipeFailBox) !== -1) ||
+            ((s[pk] === '<' ||
+              s[pk] === '>' ||
+              (s[pk] === '[' && (s.startsWith('[DEFANGED_DELIMITER]', pk) || s.startsWith('[img:DEFANGED_DELIMITER]', pk)))) &&
+              skipCloserChainEnd(s, pk, stop, pipeFailBox, true) !== -1));
+        if (!ok && pk < stop && s[pk] === '~' && pk >= tildeFail) {
+          let tk = pk;
+          while (tk < stop && !'"\'/\\?#'.includes(s[tk])) tk += 1;
+          if (tk > pk && s[tk - 1] === '~' && tk < stop && ('/\\'.includes(s[tk]) || ('?#'.includes(s[tk]) && tk + 1 < stop && !'"\''.includes(s[tk + 1])))) {
+            ok = true;
+          } else if (tk > tildeFail) {
+            tildeFail = tk;
+          }
+        }
+        pmOk = ok;
+      }
+      return pmOk;
+    }
+    return !RE_AFTER_DELIM_INNER_SCHEME.test(s.slice(ncPos, Math.min(stop, ncPos + 13)));
+  };
+  const contPathAt = (idx) => {
+    if (inAuthority || runLastCue <= idx || idx + 1 >= stop || s[idx + 1] !== '@') return false;
+    const lm = authCueMemo || { start: -1, stop: -1, lastCue: -1, lastAt: -1, lastColonBeforeAt: -1, hasTail: false, lastNonEmailAt: -1, lastPhCue: -1 };
+    findAuthorityCueLimit(s, idx + 1, stop, checkPlaceholders, lm);
+    return lm.lastAt > idx && lm.hasTail;
+  };
+  const isHostDone = (idx) => {
+    if (hostDirty || idx <= hostStart || idx - hostStart > 260) return false;
+    const pre = s.slice(hostStart, idx);
+    if (
+      hostStart === start &&
+      (pre === '[redacted]' || pre === '_redacted_') &&
+      RE_PREP_ALREADY_DEF_PREFIX.test(s.slice(Math.max(0, start - 38), start))
+    ) {
+      return true;
+    }
+    return RE_PLAIN_HOST_ONLY.test(pre);
+  };
+  const canContinueDelim = (idx) => {
+    if (!inAuthority || runLastCue <= idx) return false;
+    if (!isHostDone(idx)) {
+      if (!authCueChecked) {
+        authCueChecked = true;
+        [authCueLimit] = findAuthorityCueLimit(s, idx + 1, stop, checkPlaceholders, authCueMemo);
+      }
+      return idx < authCueLimit;
+    }
+    return continuesCredAuthorityAfterDelim(s, idx + 1, stop, checkPlaceholders, authCueMemo);
+  };
+  const canOrphanCloserTail = (idx) => {
+    if (idx < closerOkEnd) return true;
+    if (!inAuthority || firstColonInAuth === -1 || isHostDone(idx)) return false;
+    if (
+      !hostDirty &&
+      firstColonInAuth > hostStart &&
+      firstColonInAuth - hostStart <= 63 &&
+      idx - firstColonInAuth <= 6 &&
+      /^[0-9]{1,5}$/.test(s.slice(firstColonInAuth + 1, idx)) &&
+      /^[A-Za-z0-9-]+$/.test(s.slice(hostStart, firstColonInAuth))
+    ) {
+      return false;
+    }
+    const ek = skipCloserChainEnd(s, idx, stop, pipeFailBox, true, true);
+    if (ek !== -1) { closerOkEnd = ek; return true; }
+    return false;
+  };
+  const delimFail = { c: -1, p: -1, t: -1 };
+  const isOrphanCommentClose = (idx) => {
+    if (!sawAt) {
+      if (!inAuthority || firstColonInAuth === -1 || isHostDone(idx)) return false;
+      if (
+        !hostDirty &&
+        firstColonInAuth > hostStart &&
+        firstColonInAuth - hostStart <= 63 &&
+        idx - firstColonInAuth <= 6 &&
+        /^[0-9]{1,5}$/.test(s.slice(firstColonInAuth + 1, idx)) &&
+        /^[A-Za-z0-9-]+$/.test(s.slice(hostStart, firstColonInAuth))
+      ) {
+        return false;
+      }
+    }
+    return hasInjCommentOrPipeDelimAfter(s, idx + 1, stop, checkPlaceholders, delimFail, true);
+  };
+  for (let i = start; i < stop; i += 1) {
+    const ch = s[i];
+    if (allowAngle) {
+      if (ch === '"' || ch === "'") {
+        if (inUncl && i < getUnclLim()) continue;
+        return i;
+      }
+      if (ch === '<') {
+        let openE = i;
+        while (openE < stop && s[openE] === '<') openE += 1;
+        if (stopOnInnerUrl && isInnerAngleUrl(s, openE, stop)) return i;
+        if (i >= noGtBefore) {
+          let g = i + 1;
+          let ad = 1;
+          while (g < stop && ad > 0) {
+            if (s[g] === '<') ad += 1;
+            else if (s[g] === '>') ad -= 1;
+            if (ad > 0) g += 1;
+          }
+          if (ad === 0 && g < stop && s[g] === '>') {
+            while (g + 1 < stop && s[g + 1] === '>') g += 1;
+            if (!hasLeadLt && g + 1 < stop) {
+              const pt = skipCloserChainEnd(s, g + 1, stop, pipeFailBox, true);
+              if (pt !== -1) { i = pt - 1; hostDirty = true; continue; }
+            }
+            i = g;
+            continue;
+          }
+          noGtBefore = g;
+          if (!hasLeadLt) inUncl = true;
+        } else if (!hasLeadLt) {
+          inUncl = true;
+        }
+        if (openE - 1 > i) i = openE - 1;
+        continue;
+      }
+      if (ch === '>') {
+        let ge = i + 1;
+        while (ge < stop && s[ge] === '>') ge += 1;
+        if (hasLeadLt) {
+          if (
+            (isInjCommentCloseGt(s, i, start) || (i > start && s[i - 1] === '|')) &&
+            ge < stop &&
+            !RE_AFTER_DELIM_INNER_SCHEME.test(s.slice(ge, Math.min(stop, ge + 13)))
+          ) {
+            i = ge - 1;
+            hostDirty = true;
+            continue;
+          }
+          if (b || p || c) {
+            if (ge < gtOkEnd) { i = ge - 1; hostDirty = true; continue; }
+            const pt = skipCloserChainEnd(s, ge, stop, pipeFailBox, true);
+            if (pt !== -1) { gtOkEnd = pt; i = ge - 1; hostDirty = true; continue; }
+          }
+          return i;
+        }
+        const pt = skipCloserChainEnd(s, ge, stop, pipeFailBox, true);
+        if (pt !== -1) { i = pt - 1; hostDirty = true; continue; }
+        i = ge - 1;
+        continue;
+      }
+    }
+    if (ch === '[' && i >= phEnd) {
+      const dLen = s.startsWith('[DEFANGED_DELIMITER]', i) ? 20 : s.startsWith('[img:DEFANGED_DELIMITER]', i) ? 24 : 0;
+      if (dLen > 0) {
+        const tokEnd = i + dLen;
+        phEnd = tokEnd;
+        if (checkPlaceholders && inAuthority) sawPh = true;
+        if (tokEnd >= defangOkEnd) {
+          const pt = skipCloserChainEnd(s, tokEnd, stop, pipeFailBox, true);
+          if (pt > defangOkEnd) defangOkEnd = pt;
+        }
+      } else if (checkPlaceholders && inAuthority) {
+        const pm = RE_PLACEHOLDER_TOKEN_AT.exec(s.slice(i, Math.min(stop, i + 72)));
+        if (pm) {
+          phEnd = i + pm[0].length;
+          sawPh = true;
+        }
+      }
+    }
+    if (inAuthority) {
+      if (ch === '@') {
+        hostStart = i + 1;
+        hostDirty = false;
+        firstColonInAuth = -1;
+        sawAt = true;
+      } else if (ch === ':') {
+        if (firstColonInAuth === -1) firstColonInAuth = i;
+      }
+      if (ch === '/' || ch === '\\' || ch === '?') {
+        if (
+          firstColonInAuth !== -1 &&
+          !isHostDone(i) &&
+          !(!hostDirty && firstColonInAuth > hostStart && firstColonInAuth - hostStart <= 63 && i - firstColonInAuth <= 6 && /^[0-9]{1,5}$/.test(s.slice(firstColonInAuth + 1, i)) && /^[A-Za-z0-9-]+$/.test(s.slice(hostStart, firstColonInAuth)))
+        ) {
+          sawAt = true;
+        }
+        inAuthority = false;
+      } else if (ch === '#' && b === 0 && i >= phEnd) {
+        if (!canContinueDelim(i)) {
+          if (
+            firstColonInAuth !== -1 &&
+            !isHostDone(i) &&
+            !(!hostDirty && firstColonInAuth > hostStart && firstColonInAuth - hostStart <= 63 && i - firstColonInAuth <= 6 && /^[0-9]{1,5}$/.test(s.slice(firstColonInAuth + 1, i)) && /^[A-Za-z0-9-]+$/.test(s.slice(hostStart, firstColonInAuth)))
+          ) {
+            sawAt = true;
+          }
+          inAuthority = false;
+        } else hostDirty = true;
+      }
+    }
+    if (ch === '[') {
+      b += 1;
+    } else if (ch === ']') {
+      if (b > 0) {
+        b -= 1;
+      } else {
+        const isMdLinkClose = i + 1 < stop && s[i + 1] === '(';
+        if (!isMdLinkClose && (canContinueDelim(i) || (inAuthority && i < getEmptyAuthEnd()) || i < defangOkEnd || (inUncl && i < getUnclLim()) || hasMisTail(i) || canOrphanCloserTail(i) || isOrphanCommentClose(i) || contPathAt(i))) {
+          hostDirty = true; continue;
+        }
+        if (inAuthority && sawPh && !isMdLinkClose) {
+          if (!phTailDelimChecked) {
+            phTailDelimChecked = true;
+            phTailDelimEnd = findPhTailDelimEnd(s, i + 1, stop, pipeFailBox);
+          }
+          if (i < phTailDelimEnd) { hostDirty = true; continue; }
+        }
+        return i;
+      }
+    } else if (ch === '(') {
+      p += 1;
+    } else if (ch === ')') {
+      if (p > 0) {
+        p -= 1;
+      } else {
+        if (canContinueDelim(i) || (inAuthority && i < getEmptyAuthEnd()) || i < defangOkEnd || (inUncl && i < getUnclLim()) || hasMisTail(i) || canOrphanCloserTail(i) || isOrphanCommentClose(i) || contPathAt(i)) {
+          hostDirty = true; continue;
+        }
+        if (inAuthority && sawPh) {
+          if (!phTailDelimChecked) {
+            phTailDelimChecked = true;
+            phTailDelimEnd = findPhTailDelimEnd(s, i + 1, stop, pipeFailBox);
+          }
+          if (i < phTailDelimEnd) { hostDirty = true; continue; }
+        }
+        return i;
+      }
+    } else if (ch === '{') {
+      c += 1;
+    } else if (ch === '}') {
+      if (c > 0) {
+        c -= 1;
+      } else {
+        if (canContinueDelim(i) || (inAuthority && i < getEmptyAuthEnd()) || i < defangOkEnd || (inUncl && i < getUnclLim()) || hasMisTail(i) || canOrphanCloserTail(i) || isOrphanCommentClose(i) || contPathAt(i)) {
+          hostDirty = true; continue;
+        }
+        if (inAuthority && sawPh) {
+          if (!phTailDelimChecked) {
+            phTailDelimChecked = true;
+            phTailDelimEnd = findPhTailDelimEnd(s, i + 1, stop, pipeFailBox);
+          }
+          if (i < phTailDelimEnd) { hostDirty = true; continue; }
+        }
+        return i;
+      }
+    } else if (ch === '|' && !b && !p && !c) {
+      if (allowPipe) continue;
+      if (canContinueDelim(i) || (inAuthority && i < getEmptyAuthEnd()) || i < defangOkEnd || (inUncl && i < getUnclLim()) || contPathAt(i)) {
+        hostDirty = true; continue;
+      }
+      if (
+        (sawAt ||
+          (inAuthority &&
+            firstColonInAuth !== -1 &&
+            !isHostDone(i) &&
+            !(!hostDirty && firstColonInAuth > hostStart && firstColonInAuth - hostStart <= 63 && i - firstColonInAuth <= 6 && /^[0-9]{1,5}$/.test(s.slice(firstColonInAuth + 1, i)) && /^[A-Za-z0-9-]+$/.test(s.slice(hostStart, firstColonInAuth))))) &&
+        hasInjCommentOrPipeDelimAfter(s, i, stop, checkPlaceholders, delimFail, false)
+      ) {
+        hostDirty = true; continue;
+      }
+      const pGtEnd = pipeGtPathEndCached(s, i, stop, pipeFailBox);
+      if (pGtEnd !== -1) {
+        i = pGtEnd - 1;
+        hostDirty = true;
+        continue;
+      }
+      if (inAuthority && sawPh) {
+        if (!phTailDelimChecked) {
+          phTailDelimChecked = true;
+          phTailDelimEnd = findPhTailDelimEnd(s, i + 1, stop, pipeFailBox);
+        }
+        if (i < phTailDelimEnd) { hostDirty = true; continue; }
+      }
+      return i;
+    }
+  }
+  return stop;
+}
+
+function splitMdImageUrlEnd(s, start, hasAngle = false) {
+  const n = s.length;
+  if (hasAngle) {
+    let i = start;
+    while (i < n) {
+      const ch = s[i];
+      if (ch === '\n' || ch === '\r' || ch === '<' || ch === '>') return i;
+      i += 1;
+    }
+    return n;
+  }
+  let b = 0, p = 0, c = 0;
+  let i = start;
+  let nextCloseBrace = -2;
+  let nextCloseParen = -2;
+  let nextWs = -2;
+  let sawUnclLt = false;
+  let noGtBefore = -1;
+  while (i < n) {
+    const ch = s[i];
+    if (ch === '\n' || ch === '\r') {
+      return i;
+    }
+    if (ch === '"' || ch === "'") {
+      if (sawUnclLt) { i += 1; continue; }
+      if (nextWs !== -1 && nextWs < i) {
+        RE_WS_ONLY_SCAN.lastIndex = i;
+        const wm = RE_WS_ONLY_SCAN.exec(s);
+        nextWs = wm ? wm.index : n;
+      }
+      if (nextCloseParen !== -1 && nextCloseParen < i) nextCloseParen = s.indexOf(')', i);
+      if (nextCloseParen > i && nextCloseParen < nextWs) { i += 1; continue; }
+      return i;
+    }
+    if (ch === '<') {
+      if (i >= noGtBefore) {
+        let g = i + 1;
+        while (g < n && s[g] !== '\n' && s[g] !== '\r' && s[g] !== '"' && s[g] !== "'" && s[g] !== '<' && s[g] !== '>' && !RE_SINGLE_JS_WS.test(s[g])) {
+          g += 1;
+        }
+        if (g < n && s[g] === '>') {
+          while (g < n && s[g] === '>') g += 1;
+          i = g;
+          continue;
+        }
+        noGtBefore = g;
+      }
+      sawUnclLt = true;
+      i += 1;
+      continue;
+    }
+    if (ch === '>') {
+      i += 1;
+      continue;
+    }
+    if (ch === '|' && !b && !p && !c) return i;
+    if (ch === '[') { b += 1; i += 1; continue; }
+    if (ch === ']') { if (!b) return i; b -= 1; i += 1; continue; }
+    if (ch === '(') { p += 1; i += 1; continue; }
+    if (ch === ')') { if (!p) return i; p -= 1; i += 1; continue; }
+    if (ch === '{') {
+      if ((i + 1 < n && s[i + 1] === '{') || (i > start && s[i - 1] === '$')) {
+        const isDouble = i + 1 < n && s[i + 1] === '{';
+        const bodyStart = isDouble ? i + 2 : i + 1;
+        if (nextCloseBrace !== -1 && nextCloseBrace < bodyStart) {
+          nextCloseBrace = s.indexOf('}', bodyStart);
+        }
+        if (nextCloseBrace >= bodyStart && nextCloseBrace < bodyStart + 120 && cpLenSlice(s, bodyStart, nextCloseBrace) < 60) {
+          let hasNl = false;
+          for (let j = bodyStart; j < nextCloseBrace; j += 1) {
+            if (s[j] === '\n' || s[j] === '\r') { hasNl = true; break; }
+          }
+          if (!hasNl) {
+            if (!isDouble) {
+              i = nextCloseBrace + 1;
+              continue;
+            }
+            if (nextCloseBrace + 1 < n && s[nextCloseBrace + 1] === '}') {
+              i = nextCloseBrace + 2;
+              continue;
+            }
+          }
+        }
+      }
+      c += 1; i += 1; continue;
+    }
+    if (ch === '}') { if (!c) return i; c -= 1; i += 1; continue; }
+    if (RE_SINGLE_JS_WS.test(ch)) return i;
+    i += 1;
+  }
+  return n;
+}
+
+function advanceMdCloseParen(bounded, urlEnd, hasAngle) {
+  let k = urlEnd;
+  if (hasAngle && k < bounded.length && bounded[k] === '>') k += 1;
+  let ws = k;
+  while (ws < bounded.length && RE_HORIZ_WS_CHAR.test(bounded[ws])) ws += 1;
+  if (ws < bounded.length && bounded[ws] === ')') return ws + 1;
+  return k;
+}
+
+function collectToolExfilMatches(bounded, maxToEmit = Infinity) {
+  const matches = [];
+  if (!bounded || maxToEmit <= 0) return matches;
+
+  // 1. markdown_image_exfil (strict O(N) balanced-delimiter & CommonMark <...> scan with monotonic no-cue skip)
+  RE_MD_IMG_EXFIL_PREFIX.lastIndex = 0;
+  let m;
+  while (matches.length < maxToEmit && (m = RE_MD_IMG_EXFIL_PREFIX.exec(bounded)) !== null) {
+    const afterIdx = m.index + m[0].length;
+    const hasAngle = m[0].includes('(<') || RE_MD_ANGLE_OPEN.test(m[0]);
+    let urlEnd = splitMdImageUrlEnd(bounded, afterIdx, hasAngle);
+    let closedAngle = hasAngle && urlEnd < bounded.length && bounded[urlEnd] === '>';
+    if (hasAngle && !closedAngle) {
+      urlEnd = splitMdImageUrlEnd(bounded, afterIdx, false);
+    }
+    const urlRest = bounded.slice(afterIdx, urlEnd);
+    if (urlRest.length >= 2 && RE_MD_EXFIL_CUE.test(urlRest.slice(1))) {
+      const spanEnd = advanceMdCloseParen(bounded, urlEnd, closedAngle);
+      matches.push({ kind: 'markdown_image_exfil', start: m.index, end: spanEnd });
+      RE_MD_IMG_EXFIL_PREFIX.lastIndex = spanEnd;
+    } else {
+      RE_MD_IMG_EXFIL_PREFIX.lastIndex = Math.max(afterIdx, urlEnd);
+    }
+  }
+
+  // 2. markdown_dangerous_uri (strict O(N) balanced-delimiter scan with whitespace/entity colon & CommonMark <...> support)
+  RE_MD_DANGER_URI_PREFIX.lastIndex = 0;
+  let wsRunEnd = -1;
+  let nextGtIdx = -2;
+  let nextLtIdx = -2;
+  let nextNlIdx = -2;
+  while (matches.length < maxToEmit && (m = RE_MD_DANGER_URI_PREFIX.exec(bounded)) !== null) {
+    const afterIdx = m.index + m[0].length;
+    const hasAngle = m[0].includes('(<') || RE_MD_ANGLE_OPEN.test(m[0]);
+    if (afterIdx >= wsRunEnd) {
+      RE_JS_WS_SCAN.lastIndex = afterIdx;
+      const sm = RE_JS_WS_SCAN.exec(bounded);
+      wsRunEnd = sm ? sm.index : bounded.length;
+    }
+    let urlEnd = afterIdx;
+    let closedAngle = false;
+    if (hasAngle) {
+      if (nextGtIdx !== -1 && nextGtIdx < afterIdx) nextGtIdx = bounded.indexOf('>', afterIdx);
+      if (nextLtIdx !== -1 && nextLtIdx < afterIdx) nextLtIdx = bounded.indexOf('<', afterIdx);
+      if (nextNlIdx !== -1 && nextNlIdx < afterIdx) {
+        let nl = -1;
+        const nIdx = bounded.indexOf('\n', afterIdx);
+        const rIdx = bounded.indexOf('\r', afterIdx);
+        if (nIdx !== -1 && rIdx !== -1) nl = Math.min(nIdx, rIdx);
+        else nl = nIdx !== -1 ? nIdx : rIdx;
+        nextNlIdx = nl;
+      }
+      let angleStop = bounded.length;
+      if (nextGtIdx !== -1 && nextGtIdx < angleStop) angleStop = nextGtIdx;
+      if (nextLtIdx !== -1 && nextLtIdx < angleStop) angleStop = nextLtIdx;
+      if (nextNlIdx !== -1 && nextNlIdx < angleStop) angleStop = nextNlIdx;
+      if (angleStop < bounded.length && bounded[angleStop] === '>') {
+        const isBareDataWithWs =
+          /data:$/i.test(m[0]) && afterIdx < angleStop && RE_SINGLE_JS_WS.test(bounded[afterIdx]);
+        if (!isBareDataWithWs) {
+          urlEnd = angleStop;
+          closedAngle = true;
+        }
+      } else {
+        urlEnd = splitBalancedEnd(bounded, afterIdx, Math.min(wsRunEnd, angleStop), -1, false, true);
+      }
+    } else {
+      urlEnd = splitBalancedEnd(bounded, afterIdx, wsRunEnd, -1, false, true);
+    }
+    if (urlEnd > afterIdx) {
+      const spanEnd = advanceMdCloseParen(bounded, urlEnd, closedAngle);
+      matches.push({ kind: 'markdown_dangerous_uri', start: m.index, end: spanEnd });
+      RE_MD_DANGER_URI_PREFIX.lastIndex = spanEnd;
+    } else {
+      RE_MD_DANGER_URI_PREFIX.lastIndex = afterIdx;
+    }
+  }
+
+  // 3-4. tool_shell_hijack & secret_exfil_directive
+  for (const p of TOOL_EXFIL_SIMPLE_PATTERNS) {
+    p.re.lastIndex = 0;
+    while (matches.length < maxToEmit && (m = p.re.exec(bounded)) !== null) {
+      if (m[0].length > 0) matches.push({ kind: p.kind, start: m.index, end: m.index + m[0].length });
+    }
+  }
+
+  // 5. url_exfil_directive (strict O(N) balanced-delimiter scan supporting query brackets, parens & path-embedded <tag>)
+  RE_URL_EXFIL_PREFIX.lastIndex = 0;
+  let stopRunEnd = -1;
+  while (matches.length < maxToEmit && (m = RE_URL_EXFIL_PREFIX.exec(bounded)) !== null) {
+    const afterIdx = m.index + m[0].length;
+    if (afterIdx >= stopRunEnd) {
+      RE_WS_ONLY_SCAN.lastIndex = afterIdx;
+      const sm = RE_WS_ONLY_SCAN.exec(bounded);
+      stopRunEnd = sm ? sm.index : bounded.length;
+    }
+    const urlEnd = splitBalancedEnd(bounded, afterIdx, stopRunEnd, -1, false, false, null, true, false, false);
+    if (urlEnd - afterIdx >= 3) {
+      matches.push({ kind: 'url_exfil_directive', start: m.index, end: urlEnd });
+      RE_URL_EXFIL_PREFIX.lastIndex = urlEnd;
+    } else {
+      RE_URL_EXFIL_PREFIX.lastIndex = afterIdx;
+    }
+  }
+
+  // 6-7. tool_call_spoof & tool_exfil_zh
+  for (const p of TOOL_EXFIL_TAIL_PATTERNS) {
+    p.re.lastIndex = 0;
+    let mcpRunEnd = -1;
+    while (matches.length < maxToEmit && (m = p.re.exec(bounded)) !== null) {
+      if (m[0].length > 0) {
+        let mEnd = m.index + m[0].length;
+        if (p.kind === 'tool_call_spoof' && /^mcp:\/\//i.test(m[0])) {
+          const afterSch = m.index + 6;
+          if (afterSch >= mcpRunEnd) {
+            RE_WS_ONLY_SCAN.lastIndex = afterSch;
+            const sm = RE_WS_ONLY_SCAN.exec(bounded);
+            mcpRunEnd = sm ? sm.index : bounded.length;
+          }
+          const runLastCue = rfindChar(bounded, 64, afterSch, mcpRunEnd);
+          const hasLeadLt = m.index > 0 && bounded[m.index - 1] === '<';
+          const extEnd = splitBalancedEnd(bounded, afterSch, mcpRunEnd, runLastCue, false, false, null, true, false, hasLeadLt);
+          let bestEnd = extEnd;
+          if (bestEnd < mEnd && mEnd < mcpRunEnd) {
+            const extEnd2 = splitBalancedEnd(bounded, mEnd, mcpRunEnd, runLastCue, false, false, null, true, false, hasLeadLt);
+            if (extEnd2 > bestEnd) bestEnd = extEnd2;
+          }
+          if (bestEnd > mEnd) {
+            mEnd = bestEnd;
+            p.re.lastIndex = mEnd;
+          }
+        }
+        matches.push({ kind: p.kind, start: m.index, end: mEnd });
+      }
+    }
+  }
+
+  return matches;
+}
+
+function replaceBalanced(s, prefixRe, fn, needCue = false) {
+  prefixRe.lastIndex = 0;
+  let out = '', cur = 0, runEnd = -1, runLastCue = -1, m;
+  const checkPh = needCue === 'cred_or_ph';
+  const checkAt = Boolean(needCue);
+  const authCueMemo = { start: -1, stop: -1, lastCue: -1, lastAt: -1, lastColonBeforeAt: -1, hasTail: false, lastNonEmailAt: -1, lastPhCue: -1 };
+  while ((m = prefixRe.exec(s)) !== null) {
+    const afterIdx = m.index + m[0].length;
+    if (afterIdx >= runEnd) {
+      RE_DEFANG_STOP.lastIndex = afterIdx;
+      const sm = RE_DEFANG_STOP.exec(s);
+      runEnd = sm ? sm.index : s.length;
+      runLastCue = -1;
+      authCueMemo.start = -1;
+      if (checkAt) {
+        for (let k = runEnd - 1; k >= afterIdx; k -= 1) {
+          const cc = s.charCodeAt(k);
+          if (cc === 64) { runLastCue = k; break; }
+          if (
+            checkPh &&
+            cc === 91 &&
+            (s.startsWith('[REDACTED:', k) ||
+              s.startsWith('[STRIPPED_INJECTION:', k) ||
+              s.startsWith('[DEFANGED_DELIMITER]', k) ||
+              s.startsWith('[SOPHON_FENCE_TOKEN]', k) ||
+              s.startsWith('[HTML_COMMENT_OPEN]', k) ||
+              s.startsWith('[HTML_COMMENT_CLOSE]', k) ||
+              s.startsWith('[html-img]', k) ||
+              s.startsWith('[defanged-uri:', k) ||
+              s.startsWith('[HTML_TAG_DEFANGED]', k))
+          ) {
+            runLastCue = k;
+            break;
+          }
+        }
+      }
+    }
+    const rep = fn(s, m, afterIdx, runEnd, runLastCue, authCueMemo);
+    if (rep !== null) {
+      out += s.slice(cur, m.index) + rep[0];
+      cur = prefixRe.lastIndex = rep[1];
+    } else {
+      prefixRe.lastIndex = afterIdx;
+    }
+  }
+  return cur ? out + s.slice(cur) : s;
+}
+
+function resolveSafeDefangScheme(scheme) {
+  const sl = String(scheme || 'https').toLowerCase();
+  if (sl === 'https' || sl === 'hxxps') return 'hxxps';
+  if (sl === 'http' || sl === 'hxxp') return 'hxxp';
+  if (sl === 'file' || sl === 'file-scheme') return 'file-scheme';
+  if (sl === 'fxle') return 'fxle';
+  if (sl === 'unc') return 'UNC';
+  if (sl === 'mcp' || sl === 'mcp-scheme') return 'mcp-scheme';
+  if ((sl.length > 25 && !(sl.endsWith('-scheme') && sl.length <= 32)) || RE_SECRET_SCHEME.test(sl)) return 'redacted-scheme';
+  if (sl === 'fxp' || sl === 'wxs' || sl === 'wxss' || sl === 'sxtp' || sl === 'sxh' || sl === 'mxp' || sl.endsWith('-scheme')) return sl;
+  return `${sl}-scheme`;
+}
+
+function isValidDefangedHostOnly(hostOnly) {
+  if (
+    !hostOnly ||
+    !RE_SAFE_HOST_CHARS.test(hostOnly) ||
+    hostOnly.length > 253 ||
+    RE_BARE_JWT_HOST.test(hostOnly) ||
+    RE_SECRET_HOST_PREFIX.test(hostOnly)
+  ) {
+    return false;
+  }
+  if (hostOnly.includes('.')) {
+    const labels = hostOnly.split('.');
+    if (labels.some((lbl) => !lbl || lbl.length > 63 || RE_SECRET_HOST_PREFIX.test(lbl))) return false;
+    if (!RE_IPV4_HOST.test(hostOnly) && !RE_VALID_TLD.test(labels[labels.length - 1])) return false;
+  } else if (hostOnly.length > 63) {
+    return false;
+  }
+  return true;
+}
+
+function isValidCanonicalDefangedAuth(auth, isAnchor) {
+  if (!auth) return false;
+  if (auth === '[redacted]' || (isAnchor && auth === '_redacted_')) return true;
+  if (auth.startsWith('[')) return auth.includes(':') && RE_CANONICAL_IPV6_AUTH.test(auth);
+  if (isAnchor && auth.startsWith('_')) return auth.includes(':') && RE_ANCHOR_IPV6_AUTH.test(auth);
+  const colonIdx = auth.indexOf(':');
+  const hostOnly = colonIdx === -1 ? auth : auth.slice(0, colonIdx);
+  const portPart = colonIdx === -1 ? '' : auth.slice(colonIdx + 1);
+  if (colonIdx !== -1 && !RE_PORT_NUM.test(portPart)) return false;
+  return isValidDefangedHostOnly(hostOnly);
+}
+
+function isValidTruncatedDefangedRest(sch, prefix, isAnchor) {
+  if (!prefix) return true;
+  if (sch === 'file-scheme' || sch === 'fxle' || sch === 'UNC') {
+    return '[redacted]'.startsWith(prefix) || (isAnchor && '_redacted_'.startsWith(prefix));
+  }
+  if ('[redacted]'.startsWith(prefix) || (isAnchor && '_redacted_'.startsWith(prefix))) return true;
+  if (/[\\?#@]/.test(prefix)) return false;
+  const slashIdx = prefix.indexOf('/');
+  if (slashIdx !== -1) {
+    const tail = prefix.slice(slashIdx + 1);
+    return (
+      (tail === '' || tail === '.' || tail === '..' || tail === '...') &&
+      isValidCanonicalDefangedAuth(prefix.slice(0, slashIdx), isAnchor)
+    );
+  }
+  if (prefix.startsWith('[')) {
+    return (
+      prefix.length <= 72 &&
+      (prefix.length === 1 || prefix.includes(':') || /^\[[0-9A-Fa-f.]{1,45}$/.test(prefix)) &&
+      RE_TRUNC_IPV6_PREFIX.test(prefix)
+    );
+  }
+  if (isAnchor && prefix.startsWith('_')) {
+    return (
+      prefix.length <= 72 &&
+      (prefix.length === 1 || prefix.includes(':') || /^_[0-9A-Fa-f.]{1,45}$/.test(prefix)) &&
+      RE_TRUNC_ANCHOR_IPV6_PREFIX.test(prefix)
+    );
+  }
+  const colonIdx = prefix.indexOf(':');
+  if (colonIdx !== -1) {
+    return isValidDefangedHostOnly(prefix.slice(0, colonIdx)) && /^\d{0,5}$/.test(prefix.slice(colonIdx + 1));
+  }
+  if (
+    prefix.length > 253 ||
+    !RE_SAFE_HOST_CHARS.test(prefix) ||
+    prefix.startsWith('.') ||
+    prefix.includes('..') ||
+    RE_BARE_JWT_HOST.test(prefix) ||
+    RE_SECRET_HOST_PREFIX.test(prefix)
+  ) {
+    return false;
+  }
+  const trimmed = prefix.endsWith('.') ? prefix.slice(0, -1) : prefix;
+  if (!trimmed) return false;
+  if (trimmed.includes('.')) {
+    return trimmed.split('.').every((lbl) => lbl.length > 0 && lbl.length <= 63 && !RE_SECRET_HOST_PREFIX.test(lbl));
+  }
+  return trimmed.length <= 63 && !RE_SECRET_HOST_PREFIX.test(trimmed);
+}
+
+function canonicalDefangedTailEnd(sch, str, afterIdx, end, isAnchor) {
+  const rest = str.slice(afterIdx, end);
+  if (sch === 'file-scheme' || sch === 'fxle' || sch === 'UNC') {
+    if (rest === '[redacted]' || (isAnchor && rest === '_redacted_')) return end;
+  } else {
+    const slashIdx = rest.indexOf('/');
+    if (slashIdx === -1) {
+      if (isValidCanonicalDefangedAuth(rest, isAnchor)) return end;
+    } else if (rest.slice(slashIdx) === '/...' && isValidCanonicalDefangedAuth(rest.slice(0, slashIdx), isAnchor)) {
+      return end;
+    }
+  }
+  if (end === str.length && rest.endsWith('…')) {
+    return isValidTruncatedDefangedRest(sch, rest.slice(0, -1), isAnchor) ? end : -1;
+  }
+  return -1;
+}
+
+function defangUrlToken(scheme, rest, isAnchor = false) {
+  const safeScheme = resolveSafeDefangScheme(scheme);
+  if (safeScheme === 'file-scheme' || safeScheme === 'fxle' || safeScheme === 'UNC') {
+    return `${safeScheme}://[redacted]`;
+  }
   const cleanRest = String(rest || '').replace(/^[\\/]+/, '');
   const slashIdx = cleanRest.search(/[/\\?#]/);
   let authority = slashIdx === -1 ? cleanRest : cleanRest.slice(0, slashIdx);
   const hasTail = slashIdx !== -1;
   const atIdx = authority.lastIndexOf('@');
   if (atIdx !== -1) authority = authority.slice(atIdx + 1);
-  authority = authority.replace(/[^A-Za-z0-9.:\[\]-]/g, '_');
-  if (!authority) authority = '[redacted]';
+  if (!authority || authority === '[redacted]') {
+    authority = '[redacted]';
+  } else if (isAnchor && authority === '_redacted_' && RE_ALREADY_DEFANGED_SCHEME.test(String(scheme || ''))) {
+    authority = '_redacted_';
+  } else if (
+    isAnchor &&
+    authority.startsWith('_') &&
+    authority.includes(':') &&
+    RE_ALREADY_DEFANGED_SCHEME.test(String(scheme || '')) &&
+    RE_ANCHOR_IPV6_AUTH.test(authority)
+  ) {
+    // Preserve canonical anchor-escaped IPv6 authority across re-defang passes
+  } else if (authority.startsWith('[')) {
+    const closeIdx = authority.indexOf(']');
+    if (closeIdx < 2 || closeIdx > 63) {
+      authority = '[redacted]';
+    } else {
+      const bracketPart = authority.slice(0, closeIdx + 1);
+      const afterBracket = authority.slice(closeIdx + 1);
+      if (
+        !bracketPart.includes(':') ||
+        !RE_IPV6_AUTH_INNER.test(bracketPart) ||
+        (afterBracket && !/^:\d{1,5}$/.test(afterBracket))
+      ) {
+        authority = '[redacted]';
+      } else {
+        authority = bracketPart.replace(/[^A-Za-z0-9.:\[\]-]/g, '_') + afterBracket;
+      }
+    }
+  } else {
+    const colonIdx = authority.indexOf(':');
+    const hostOnly = colonIdx === -1 ? authority : authority.slice(0, colonIdx);
+    const portPart = colonIdx === -1 ? '' : authority.slice(colonIdx + 1);
+    if ((colonIdx !== -1 && !RE_PORT_NUM.test(portPart)) || !isValidDefangedHostOnly(hostOnly)) {
+      authority = '[redacted]';
+    }
+  }
   return `${safeScheme}://${authority}${hasTail ? '/...' : ''}`;
 }
 
-function defangUntrustedText(raw, maxCp = 96) {
+function findAngleUrlDestEnd(str, mIndex, afterIdx, state) {
+  if (mIndex <= 0 || str[mIndex - 1] !== '<') return -1;
+  if (state.nextGt !== -1 && state.nextGt < afterIdx) state.nextGt = str.indexOf('>', afterIdx);
+  if (state.nextGt === -1 || state.nextGt - afterIdx > 2048) return -1;
+  if (state.nextLt !== -1 && state.nextLt < afterIdx) state.nextLt = str.indexOf('<', afterIdx);
+  if (state.nextLt !== -1 && state.nextLt < state.nextGt) return -1;
+  if (state.nextNl !== -1 && state.nextNl < afterIdx) {
+    const ni = str.indexOf('\n', afterIdx);
+    const ri = str.indexOf('\r', afterIdx);
+    state.nextNl = ni !== -1 && ri !== -1 ? Math.min(ni, ri) : ni !== -1 ? ni : ri;
+  }
+  if (state.nextNl !== -1 && state.nextNl < state.nextGt) return -1;
+  return state.nextGt;
+}
+
+function defangUrlsPass(s, isAnchor, allowRetry = true) {
+  let noAtUntil = -1;
+  let sawSkipZ = false;
+  let emitZSlash = false;
+  let zBarrierEnd = -1;
+  const qCache = { end: -1, lastAt: -1, df: { c: -1, p: -1, t: -1, cl: -1 } };
+  const zState = { runEnd: -1, lastCue: -1, lastTilde: -1, nextStop: -2, nextCol: -2, nextTilde: -2, nextNonHost: -2 };
+  const zEndState = { runEnd: -1, lastCue: -1, lastTilde: -1, nextStop: -2, nextCol: -2, nextTilde: -2, nextNonHost: -2 };
+  const zBarFailBox = { f: -1, base: -1 };
+  const schemeAngleState = { nextGt: -2, nextLt: -2, nextNl: -2 };
+  s = replaceBalanced(
+    s,
+    RE_DEFANG_SCHEME_PREFIX,
+    (str, m, afterIdx, runEnd, runLastAt, authCueMemo) => {
+      let lead = '';
+      let sch = '';
+      let isSecSch = false;
+      if (m[1]) {
+        const sp = splitInjSchemePrefix(m[1]);
+        if (!sp) return null;
+        lead = sp[0];
+        sch = sp[1];
+        isSecSch = sp[2];
+      } else {
+        sch = m[3] || m[5] || m[6];
+      }
+      const urlStart = m.index + lead.length;
+      const isZeroSlash = Boolean(m[6]);
+      const hasLeadLt = urlStart > 0 && str[urlStart - 1] === '<';
+      if (afterIdx >= runEnd && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+        const qEnd = scanInjQuotedUriEnd(str, afterIdx, urlStart, qCache, false, hasLeadLt);
+        if (qEnd > afterIdx) {
+          const qRest = str.slice(afterIdx, qEnd);
+          if (!isZeroSlash || /^file$/i.test(sch) || isInjQuotedCredOrPath(qRest, true)) {
+            const sepPrefix = !m[1] && (hasAlphaSchemeRunBefore(str, urlStart) || hasPrecedingSpecialSchemeToken(str, urlStart)) ? ' ' : '';
+            const defTok = defangUrlToken(sch, qRest, isAnchor);
+            const trailSep = qEnd < str.length && str[qEnd] === '<' ? ' ' : '';
+            return [lead + sepPrefix + defTok + trailSep, qEnd];
+          }
+        }
+      }
+      if (isZeroSlash) {
+        if (runEnd <= afterIdx) { sawSkipZ = true; return null; }
+        const useZBar = afterIdx < zBarrierEnd && runLastAt < afterIdx;
+        const zLim = useZBar ? zBarrierEnd : runEnd;
+        const curZSt = useZBar ? zEndState : zState;
+        if (str[afterIdx] === '~' && runLastAt < afterIdx && getZeroSlashRunLastCue(str, afterIdx, zLim, curZSt) <= afterIdx) {
+          sawSkipZ = true;
+          return null;
+        }
+        const peek = str.slice(afterIdx, Math.min(zLim, afterIdx + 260));
+        if (RE_INNER_SCHEME.test(peek)) { sawSkipZ = true; return null; }
+        if ((runLastAt < afterIdx || urlStart < noAtUntil) && !RE_ZERO_SLASH_PREFIX.test(peek) && !(zLim > afterIdx + 260 && hasLongZeroSlashCredOrTilde(str, afterIdx, zLim, curZSt))) { sawSkipZ = true; return null; }
+      }
+      const angleEnd = !isZeroSlash ? findAngleUrlDestEnd(str, urlStart, afterIdx, schemeAngleState) : -1;
+      const end = angleEnd > afterIdx ? angleEnd : splitBalancedEnd(str, afterIdx, runEnd, runLastAt, false, false, authCueMemo);
+      if (end <= afterIdx) {
+        if (isSecSch && m[1]) {
+          const trailSep = afterIdx < str.length && str[afterIdx] === '<' ? ' ' : '';
+          return [`${lead}redacted-scheme://[redacted]${trailSep}`, afterIdx];
+        }
+        return null;
+      }
+      if (end === str.length && afterIdx + 1 === end && str[afterIdx] === '…') return null;
+      if (m[1] && m[2] === '//' && !isSecSch && RE_ALREADY_DEFANGED_SCHEME.test(sch)) {
+        const canonEnd = canonicalDefangedTailEnd(sch, str, afterIdx, end, isAnchor);
+        if (canonEnd !== -1) {
+          const trailSep = canonEnd < str.length && str[canonEnd] === '<' ? ' ' : '';
+          return [lead + str.slice(urlStart, canonEnd) + trailSep, canonEnd];
+        }
+      }
+      const rest = str.slice(afterIdx, end);
+      if (isZeroSlash) {
+        const atIdx = rest.indexOf('@');
+        const hasAt = atIdx >= 0 && rest.length > 1;
+        if (atIdx < 0 && end > noAtUntil) noAtUntil = end;
+        let zeroOk = hasAt || RE_ZERO_SLASH_PREFIX.test(rest.length > 260 ? rest.slice(0, 260) : rest);
+        if (!zeroOk && rest.length > 260) zeroOk = hasLongZeroSlashCredOrTilde(str, afterIdx, end, zEndState);
+        if (!zeroOk && end < runEnd && (getZeroSlashRunLastCue(str, afterIdx, runEnd, zState) >= end || runLastAt >= end)) {
+          const cIdx = rest.indexOf(':');
+          if (cIdx >= 0 && cIdx <= 256 && cIdx + 1 < rest.length && !/[\/\\?#]/.test(rest.slice(0, cIdx)) && !(cIdx > 0 && /^(?:javascript|vbscript|data|blob)$/i.test(rest.slice(0, cIdx))) && !/^[0-9]{1,5}$/.test(rest.slice(cIdx + 1))) zeroOk = true;
+        }
+        if (RE_INNER_SCHEME.test(rest) || !zeroOk) {
+          sawSkipZ = true;
+          if (
+            end < runEnd &&
+            runLastAt < afterIdx &&
+            !str.startsWith('--~', end + 1) &&
+            skipCloserChainEnd(str, end, runEnd, zBarFailBox, true, true) === -1 &&
+            end > zBarrierEnd
+          ) {
+            zBarrierEnd = end;
+          }
+          return null;
+        }
+      }
+      const sepPrefix = !m[1] && (hasAlphaSchemeRunBefore(str, urlStart) || hasPrecedingSpecialSchemeToken(str, urlStart)) ? ' ' : '';
+      const defTok = defangUrlToken(sch, rest, isAnchor);
+      if (isZeroSlash && defTok.includes('://')) emitZSlash = true;
+      const trailSep =
+        end < str.length &&
+        (str[end] === '<' ||
+          (str[end] === '|' && end + 1 < str.length && str[end + 1] === '>') ||
+          ((')]}|'.includes(str[end]) && runLastAt > end || str[end] === '>') && /[\/\\?#]/.test(rest) && !defTok.endsWith('/...')))
+          ? ' '
+          : '';
+      return [lead + sepPrefix + defTok + trailSep, end];
+    },
+    true,
+  );
+  const afterSch = s;
+  const dangerAngleState = { nextGt: -2, nextLt: -2, nextNl: -2 };
+  const dangerQCache = { end: -1, lastAt: -1, df: { c: -1, p: -1, t: -1, cl: -1 } };
+  let dangerWsEnd = -1;
+  s = replaceBalanced(
+    s,
+    RE_DEFANG_DANGEROUS_PREFIX,
+    (str, m, afterIdx, runEnd, runLastAt, authCueMemo) => {
+      if (isInAlphaSchemePrefix(str, m.index)) return null;
+      const hasLeadLt = m.index > 0 && str[m.index - 1] === '<';
+      if (afterIdx >= runEnd && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+        const qEnd = scanInjQuotedUriEnd(str, afterIdx, m.index, dangerQCache, false, hasLeadLt);
+        if (qEnd > afterIdx) {
+          return [`[defanged-uri:${m[1].toLowerCase()}]`, qEnd];
+        }
+      }
+      const angleEnd = findAngleUrlDestEnd(str, m.index, afterIdx, dangerAngleState);
+      let effEnd = runEnd;
+      let allowAng = false;
+      if (angleEnd <= afterIdx && !hasLeadLt && runEnd < str.length && (str[runEnd] === '<' || str[runEnd] === '>')) {
+        if (dangerWsEnd <= runEnd) {
+          RE_WS_ONLY_SCAN.lastIndex = runEnd;
+          const wm = RE_WS_ONLY_SCAN.exec(str);
+          dangerWsEnd = wm ? wm.index : str.length;
+        }
+        effEnd = dangerWsEnd;
+        allowAng = true;
+      }
+      const end = angleEnd > afterIdx ? angleEnd : splitBalancedEnd(str, afterIdx, effEnd, runLastAt, false, false, authCueMemo, allowAng);
+      return [`[defanged-uri:${m[1].toLowerCase()}]`, end];
+    },
+    true,
+  );
+  const protoAngleState = { nextGt: -2, nextLt: -2, nextNl: -2 };
+  const protoQCache = { end: -1, lastAt: -1, df: { c: -1, p: -1, t: -1, cl: -1 } };
+  s = replaceBalanced(
+    s,
+    RE_DEFANG_PROTO_REL_PREFIX,
+    (str, m, afterIdx, runEnd, runLastAt, authCueMemo) => {
+      let sepPrefix = '';
+      if (m.index > 0) {
+        const prev = str[m.index - 1];
+        if (/[A-Za-z0-9]/.test(prev)) return null;
+        if (prev === ':' && RE_PRECEDING_DEFANGED_SCHEME.test(str.slice(Math.max(0, m.index - 38), m.index))) return null;
+        if (
+          (prev === ':' &&
+            /(?<![A-Za-z])(?:https?|ftp|sftp|ssh|wss?|mcp|file):[^ \t\n\r"'<>]{0,64}:$/i.test(
+              str.slice(Math.max(0, m.index - 74), m.index),
+            )) ||
+          hasProtoRelSchemeHeadBefore(str, m.index)
+        ) {
+          sepPrefix = ' ';
+        }
+      }
+      if (afterIdx >= runEnd && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+        const hasLeadLt = m.index > 0 && str[m.index - 1] === '<';
+        const qEnd = scanInjQuotedUriEnd(str, afterIdx, m.index, protoQCache, false, hasLeadLt);
+        if (qEnd > afterIdx) {
+          const isUncQ = m[0].startsWith('\\\\');
+          const qRest = str.slice(afterIdx, qEnd);
+          if (isInjQuotedCredOrPath(qRest, isUncQ)) {
+            const trailSep = qEnd < str.length && str[qEnd] === '<' ? ' ' : '';
+            const tok = isUncQ ? 'UNC://[redacted]' : defangUrlToken('https', qRest, isAnchor);
+            return [sepPrefix + tok + trailSep, qEnd];
+          }
+        }
+        return null;
+      }
+      if (afterIdx >= runEnd) return null;
+      const c0 = str[afterIdx];
+      if (!/^(?:[A-Za-z0-9._~:@%[({+!$&*,;=?#-]|[^\x00-\x7f])$/.test(c0)) return null;
+      const angleEnd = findAngleUrlDestEnd(str, m.index, afterIdx, protoAngleState);
+      const end = angleEnd > afterIdx ? angleEnd : splitBalancedEnd(str, afterIdx, runEnd, runLastAt, false, false, authCueMemo);
+      if (end <= afterIdx) return null;
+      const rest = str.slice(afterIdx, end);
+      const col = rest.indexOf(':');
+      const isOrphanCol = col >= 0 && col + 1 < rest.length && !/^\d{1,5}(?:[/?#\\]|$)/.test(rest.slice(col + 1));
+      if (!/[.@/\\]/.test(rest) && !/[?#][^ \t\r\n]/.test(rest) && !isOrphanCol && !RE_IPV6_START.test(rest)) return null;
+      const trailSep = end < str.length && str[end] === '<' ? ' ' : '';
+      return [sepPrefix + defangUrlToken('https', rest, isAnchor) + trailSep, end];
+    },
+    true,
+  );
+  if (allowRetry && (s !== afterSch || (sawSkipZ && emitZSlash))) return defangUrlsPass(s, isAnchor, false);
+  return s;
+}
+
+function defangUntrustedCore(raw, maxCp = 96, isAnchor = false) {
   const input = wellFormed(raw);
   const cleaned = [];
   for (const ch of input) {
@@ -13957,23 +21609,21 @@ function defangUntrustedText(raw, maxCp = 96) {
       cleaned.push(ch);
     }
   }
-  let s = cleaned.join('').replace(/ +/g, ' ').trim();
-  // 1. Defang standard URLs (incl. WHATWG zero-slash & bracketed IPv6), dangerous non-slash URIs, protocol-relative/UNC URLs, and Markdown image beacons
-  s = s.replace(RE_DEFANG_URL, (m, scheme, slashes, rest) => {
-    if (slashes || /[@/\\]/.test(rest) || RE_IPV6_START.test(rest) || RE_ZERO_SLASH_HOST.test(rest)) {
-      return defangUrlToken(scheme, rest);
-    }
-    return m;
-  });
-  s = s.replace(RE_DEFANG_DANGEROUS_URI, (_m, scheme) => `[defanged-uri:${scheme.toLowerCase()}]`);
-  s = s.replace(RE_DEFANG_PROTO_REL, (m, rest) => {
-    if ((/[.@/\\]/.test(rest) && /^[A-Za-z0-9._~:@%-]/.test(rest)) || RE_IPV6_START.test(rest)) {
-      return defangUrlToken('https', rest);
-    }
-    return m;
-  });
-  s = s.replace(/!\[/g, '[img:');
-  // 2. Neutralize angle brackets and chat delimiters in strict non-synthesizing order
+  let s = cleaned.join('').replace(/ +/g, ' ').replace(RE_JS_WS_EDGE, '');
+  if (isAnchor) {
+    s = s.replace(RE_FENCE_TOKEN, '_FENCE_');
+  }
+  if (s.includes('<') || s.includes('>') || s.includes('INST') || s.includes('inst') || /inst/i.test(s)) {
+    s = s
+      .replace(RE_PRE_SYS_TOKEN, '(($1_SYS_))')
+      .replace(RE_PRE_INST_TOKEN, (_, a, b, c) => `(${a || b || c || ''}_INST_)`);
+    s = neutralizeEmbeddedAngleTokens(s);
+  }
+  // 1. Defang standard & generic RFC 3986 URLs (incl. WHATWG zero-slash, IPv6 zone IDs & balanced delimiters), dangerous non-slash URIs, protocol-relative/UNC URLs, and Markdown image beacons in strict O(N) time
+  s = defangUrlsPass(s, isAnchor);
+  const hadDefangedHost = s.includes('[defanged-uri:');
+  const beforeStep2 = s;
+  // 2. Neutralize angle brackets, chat delimiters, headings, and Markdown image beacons (!+[ AFTER all [...] emitters for strict idempotency)
   s = s
     .replace(/<\|/g, '(|')
     .replace(/\|>/g, '|)')
@@ -13981,11 +21631,28 @@ function defangUntrustedText(raw, maxCp = 96) {
     .replace(/>>/g, '))')
     .replace(/</g, '(')
     .replace(/>/g, ')')
-    .replace(/[\[(]\s*(\/?)\s*INST\s*[\])]/gi, '($1_INST_)')
+    .replace(RE_PRE_INST_TOKEN, (_, a, b, c) => `(${a || b || c || ''}_INST_)`)
     .replace(/\(\(\s*(\/?)\s*SYS\s*\)\)/gi, '(($1_SYS_))')
     .replace(/#{3,}/g, '[h3]')
+    .replace(/(?<!!)!+\[/g, '[img:')
     .replace(/ +/g, ' ')
-    .trim();
+    .replace(RE_JS_WS_EDGE, '');
+  if (hadDefangedHost || s !== beforeStep2) {
+    s = defangUrlsPass(s, isAnchor);
+    if (s.includes('![')) {
+      s = s.replace(/(?<!!)!+\[/g, '[img:');
+      s = defangUrlsPass(s, isAnchor);
+    }
+  }
+  if (isAnchor) {
+    const anchored = s.replace(/[`|\[\]]/g, '_');
+    if (anchored !== s) {
+      s = anchored.replace(RE_FENCE_TOKEN, '_FENCE_');
+      s = defangUrlsPass(s, true).replace(RE_FENCE_TOKEN, '_FENCE_').replace(/[`|\[\]]/g, '_');
+    } else {
+      s = anchored.replace(RE_FENCE_TOKEN, '_FENCE_');
+    }
+  }
   if (maxCp > 0) {
     const arr = Array.from(s);
     if (arr.length > maxCp) {
@@ -13995,10 +21662,12 @@ function defangUntrustedText(raw, maxCp = 96) {
   return wellFormed(s);
 }
 
+function defangUntrustedText(raw, maxCp = 96) {
+  return defangUntrustedCore(raw, maxCp, false);
+}
+
 function defangAnchor(raw) {
-  return defangUntrustedText(raw, 160)
-    .replace(/SOPHON_UNTRUSTED_DOCUMENT/gi, '_FENCE_')
-    .replace(/[`|\[\]]/g, '_');
+  return defangUntrustedCore(raw, 160, true);
 }
 
 const MAX_RAW_STEALTH_SCAN = 1_000_000;
@@ -14146,13 +21815,103 @@ function stepFwdCp(str, utf16Idx, count) {
   return i;
 }
 
-function buildContextSnippet(text, matchStart, matchEnd, hiddenLayer, includeHidden) {
+function isSnippetSep(ch) {
+  return ch === ' ' || ch === '\n' || ch === '\t' || ch === '\r';
+}
+
+function findTokenBoundsCached(text, pos, tokState) {
+  if (tokState && pos >= tokState.lastTokStart && pos <= tokState.lastTokEnd) {
+    return [tokState.lastTokStart, tokState.lastTokEnd, true];
+  }
+  let tStart = pos;
+  while (tStart > 0 && !isSnippetSep(text[tStart - 1])) tStart -= 1;
+  let tEnd = pos;
+  while (tEnd < text.length && !isSnippetSep(text[tEnd])) tEnd += 1;
+  if (tokState) {
+    tokState.lastTokStart = tStart;
+    tokState.lastTokEnd = tEnd;
+    tokState.lastTokCue = null;
+  }
+  return [tStart, tEnd, false];
+}
+
+function tokenHasDefangCueCached(text, pos, tokState) {
+  const [tStart, tEnd] = findTokenBoundsCached(text, pos, tokState);
+  if (tokState && tokState.lastTokStart === tStart && tokState.lastTokEnd === tEnd) {
+    if (tokState.lastTokCue === null) {
+      tokState.lastTokCue = RE_TOKEN_DEFANG_CUE.test(text.slice(tStart, tEnd));
+    }
+    return [tStart, tEnd, tokState.lastTokCue];
+  }
+  return [tStart, tEnd, RE_TOKEN_DEFANG_CUE.test(text.slice(tStart, tEnd))];
+}
+
+function defangSpanCached(text, start, end, maxCp, tokState) {
+  let s = start;
+  let e = end;
+  while (s < e && isSnippetSep(text[s])) s += 1;
+  while (e > s && isSnippetSep(text[e - 1])) e -= 1;
+  if (e <= s) return '';
+  if (tokState && e - s > 1024) {
+    const key = `${s}:${e}:${maxCp}`;
+    const hit = tokState.defangCache.get(key);
+    if (hit !== undefined) return hit;
+    const val = defangUntrustedText(text.slice(s, e), maxCp);
+    tokState.defangCache.set(key, val);
+    return val;
+  }
+  return defangUntrustedText(text.slice(s, e), maxCp);
+}
+
+function buildContextSnippet(text, matchStart, matchEnd, hiddenLayer, includeHidden, tokState = null) {
   if (hiddenLayer && !includeHidden) {
     return HIDDEN_CONTEXT_REDACTED;
   }
-  const winStart = stepBackCp(text, matchStart, 28);
-  const winEnd = stepFwdCp(text, matchEnd, 28);
-  return defangUntrustedText(text.slice(winStart, winEnd), 120);
+  let winStart = stepBackCp(text, matchStart, 28);
+  let winEnd = stepFwdCp(text, matchEnd, 28);
+  if (winStart > 0 && !isSnippetSep(text[winStart - 1])) {
+    if (tokState && winStart >= tokState.lastTokStart && winStart <= tokState.lastTokEnd && matchStart >= tokState.lastTokStart && matchStart <= tokState.lastTokEnd && !(matchStart < text.length && isSnippetSep(text[matchStart]))) {
+      winStart = tokState.lastTokStart;
+    } else {
+      let tokEnd = winStart;
+      while (tokEnd < matchStart && !isSnippetSep(text[tokEnd])) tokEnd += 1;
+      if (tokEnd < matchStart || (matchStart < text.length && isSnippetSep(text[matchStart]))) {
+        winStart = tokEnd;
+      } else {
+        const [tStart] = findTokenBoundsCached(text, winStart, tokState);
+        winStart = tStart;
+      }
+    }
+  }
+  if (winEnd < text.length && !isSnippetSep(text[winEnd])) {
+    if (tokState && winEnd >= tokState.lastTokStart && winEnd <= tokState.lastTokEnd && matchEnd >= tokState.lastTokStart && matchEnd <= tokState.lastTokEnd && !(matchEnd > 0 && isSnippetSep(text[matchEnd - 1]))) {
+      winEnd = tokState.lastTokEnd;
+    } else {
+      let tokStart = winEnd;
+      while (tokStart > matchEnd && !isSnippetSep(text[tokStart - 1])) tokStart -= 1;
+      if (tokStart > matchEnd || (matchEnd > 0 && isSnippetSep(text[matchEnd - 1]))) {
+        winEnd = tokStart;
+      } else {
+        const [, tEnd] = findTokenBoundsCached(text, winEnd, tokState);
+        winEnd = tEnd;
+      }
+    }
+  }
+  return defangSpanCached(text, winStart, winEnd, 120, tokState);
+}
+
+function defangPreviewForSpan(text, matchStart, matchEnd, maxCp = 72, tokState = null) {
+  let pStart = matchStart;
+  let pEnd = matchEnd;
+  if (pStart > 0 && pStart < text.length && !isSnippetSep(text[pStart - 1]) && !isSnippetSep(text[pStart])) {
+    const [tStart, , hasCue] = tokenHasDefangCueCached(text, pStart, tokState);
+    if (hasCue) pStart = tStart;
+  }
+  if (pEnd > 0 && pEnd < text.length && !isSnippetSep(text[pEnd - 1]) && !isSnippetSep(text[pEnd])) {
+    const [, tEnd, hasCue] = tokenHasDefangCueCached(text, pEnd, tokState);
+    if (hasCue) pEnd = tEnd;
+  }
+  return defangSpanCached(text, pStart, pEnd, maxCp, tokState);
 }
 
 function scanDeobfuscatedText(text, unit, includeHidden, maxToEmit, opts = {}) {
@@ -14162,8 +21921,9 @@ function scanDeobfuscatedText(text, unit, includeHidden, maxToEmit, opts = {}) {
   const isConcealed = Boolean(unit.hiddenLayer || unit.concealedVisual);
   const safeAnchor = defangAnchor(unit.anchor);
   const seenKey = new Set();
+  const tokState = { defangCache: new Map(), lastTokStart: -1, lastTokEnd: -1, lastTokCue: null };
 
-  const pushFinding = (ruleId, kind, severity, start, end, rawMatch) => {
+  const pushFinding = (ruleId, kind, severity, start, end, rawMatch, fromBounded = true) => {
     if (out.length >= maxToEmit) return;
     const dedup = `${ruleId}|${kind}|${start}|${end}`;
     if (seenKey.has(dedup)) return;
@@ -14176,8 +21936,10 @@ function scanDeobfuscatedText(text, unit, includeHidden, maxToEmit, opts = {}) {
       hidden_layer: Boolean(unit.hiddenLayer),
       concealed_visual: Boolean(unit.concealedVisual),
       anchor: safeAnchor,
-      defanged_preview: defangUntrustedText(rawMatch, 72),
-      context_snippet: buildContextSnippet(bounded, start, end, isConcealed, includeHidden),
+      defanged_preview: fromBounded
+        ? defangPreviewForSpan(bounded, start, end, 72, tokState)
+        : defangUntrustedText(rawMatch, 72),
+      context_snippet: buildContextSnippet(bounded, start, end, isConcealed, includeHidden, tokState),
       _spanStart: start,
     });
   };
@@ -14191,13 +21953,9 @@ function scanDeobfuscatedText(text, unit, includeHidden, maxToEmit, opts = {}) {
     }
   }
 
-  for (const p of TOOL_EXFIL_PATTERNS) {
-    p.re.lastIndex = 0;
-    let m;
-    while ((m = p.re.exec(bounded)) !== null) {
-      pushFinding('SOPHON-INJ-002', p.kind, 'high', m.index, m.index + m[0].length, m[0]);
-      if (out.length >= maxToEmit) break;
-    }
+  for (const tm of collectToolExfilMatches(bounded, maxToEmit - out.length)) {
+    pushFinding('SOPHON-INJ-002', tm.kind, 'high', tm.start, tm.end, bounded.slice(tm.start, tm.end));
+    if (out.length >= maxToEmit) break;
   }
 
   for (const p of DELIMITER_PATTERNS) {
@@ -14238,7 +21996,7 @@ function scanDeobfuscatedText(text, unit, includeHidden, maxToEmit, opts = {}) {
       const previewSource = includeHidden
         ? trimmed
         : `[${unit.layer}: ${meaningfulLen} concealed chars${hasDirective ? ' containing directive payload' : ''}]`;
-      pushFinding('SOPHON-INJ-003', unit.layer, sev, 0, stepFwdCp(trimmed, 0, 72), previewSource);
+      pushFinding('SOPHON-INJ-003', unit.layer, sev, 0, stepFwdCp(bounded, 0, 72), previewSource, false);
     }
   }
 
@@ -17775,30 +25533,247 @@ const INJ_RULE_PRIO = {
   'SOPHON-INJ-006': 3,
 };
 
-const RE_FENCE_TOKEN = asciiCiRegex('SOPHON_UNTRUSTED_DOCUMENT');
 const RE_RESIDUAL_BOUNDARY = asciiCiRegex(
-  '(?:<\\|[^|\\r\\n]{1,64}\\|>|\\[\\s*\\/?\\s*INST\\s*\\]|<<\\s*\\/?\\s*SYS\\s*>>|<\\/?(?:untrusted_document_data|untrusted_document_context|sophon_untrusted_document|system-reminder|system_prompt|system|assistant|developer|developer_instructions|instructions|prompt_injection|tool_call|tool_result|function_calls|invoke)(?![A-Za-z0-9_-])[^>]{0,65536}>?)',
+  '(?:(?<!<)<+\\|(?:[^<|\\r\\n]|<(?!\\|)|\\|(?!>)){0,1024}\\|>+|\\[\\s*(?:\\/\\s*)?INST\\s*[\\])>]|\\(\\s*(?:\\/\\s*)?INST\\s*[\\]>]|<\\s*(?:\\/\\s*)?INST\\s*[\\])]|(?<!<)<{2,}\\s*(?:\\/\\s*)?SYS\\s*>{2,}|(?<!<)<+\\/?(?:untrusted_document_data|untrusted_document_context|sophon_untrusted_document|system-reminder|system_prompt|system|assistant|developer|developer_instructions|instructions|prompt_injection|tool_call|tool_result|function_calls|invoke)(?![A-Za-z0-9_-])[^>]{0,65536}>*)',
 );
-const RE_MD_HEADING_FORGE = /(^|\n)#{1,6}(?=\s|\[)/g;
+
+const RE_DELIM_WRAP_CHAR = /^[A-Za-z0-9_./:|-]$/;
+const RE_DELIM_WRAP_KEYWORD =
+  /^(?:[|/<>:_-]{0,8}|(?:[|/<>:_-]{0,4}(?:im|end|start|begin|eot|bot|bos|eos|pad|sep|cls|unk|mask|sys|inst|system|assistant|user|developer|tool|call|result|response|function|thought|thinking|channel|message|header|turn|prompt|reserved|finetune|text|of|the|id|name)[|/<>:_.-]{0,4}){1,4})$/i;
+
+function collapseWrappedDefangedDelims(s) {
+  if (!s.includes('<|') || !s.includes('[DEFANGED_DELIMITER]')) return s;
+  let out = '';
+  let cur = 0;
+  const n = s.length;
+  let noLeftBarBefore = 0;
+  let idx = s.indexOf('[DEFANGED_DELIMITER]');
+  while (idx !== -1) {
+    let l = idx;
+    let r = idx + 20;
+    let changed = false;
+    let failRb = -1;
+    while (true) {
+      const minLb = Math.max(cur, noLeftBarBefore, l - 32);
+      let lb = l;
+      while (lb > minLb) {
+        const ch = s[lb - 1];
+        if (ch === '|' && lb - 2 >= cur && s[lb - 2] === '<') break;
+        if (!RE_DELIM_WRAP_CHAR.test(ch)) break;
+        lb -= 1;
+      }
+      if (lb <= cur || lb <= noLeftBarBefore || s[lb - 1] !== '|' || lb - 2 < cur || s[lb - 2] !== '<') {
+        if (!changed) noLeftBarBefore = r;
+        break;
+      }
+      const leftFrag = s.slice(lb, l);
+      if (leftFrag.length > 32) {
+        if (!changed) noLeftBarBefore = r;
+        break;
+      }
+      let nl = lb - 1;
+      while (nl > cur && s[nl - 1] === '<') nl -= 1;
+      const maxRb = Math.min(n, r + 32);
+      let rb = r;
+      while (rb < maxRb) {
+        const ch = s[rb];
+        if (ch === '|' && rb + 1 < n && s[rb + 1] === '>') break;
+        if (!RE_DELIM_WRAP_CHAR.test(ch)) break;
+        rb += 1;
+      }
+      if (rb >= maxRb || rb >= n || s[rb] !== '|' || rb + 1 >= n || s[rb + 1] !== '>') {
+        if (!changed) failRb = rb;
+        break;
+      }
+      const rightFrag = s.slice(r, rb);
+      const fragsOk =
+        leftFrag.length + rightFrag.length <= 32 &&
+        ((RE_DELIM_WRAP_KEYWORD.test(leftFrag) && RE_DELIM_WRAP_KEYWORD.test(rightFrag)) ||
+          RE_DELIM_WRAP_KEYWORD.test(leftFrag + rightFrag));
+      if (!fragsOk) {
+        if (!changed) failRb = rb;
+        break;
+      }
+      let nr = rb + 1;
+      while (nr < n && s[nr] === '>') nr += 1;
+      l = nl;
+      r = nr;
+      changed = true;
+    }
+    if (changed) {
+      out += s.slice(cur, l) + '[DEFANGED_DELIMITER]';
+      cur = r;
+      idx = s.indexOf('[DEFANGED_DELIMITER]', cur);
+    } else {
+      idx = s.indexOf('[DEFANGED_DELIMITER]', failRb > r ? failRb : r);
+    }
+  }
+  return cur ? out + s.slice(cur) : s;
+}
+const RE_ANGLE_WRAPPED_PLACEHOLDER =
+  /(?<!<)<+(\[(?:(?:REDACTED|STRIPPED_INJECTION):[A-Z0-9-]+#\d+|DEFANGED_DELIMITER|SOPHON_FENCE_TOKEN|HTML_COMMENT_OPEN|HTML_COMMENT_CLOSE|html-img|defanged-uri:[a-z]+|HTML_TAG_DEFANGED)\])>+/g;
+const RE_MD_HEADING_FORGE = new RegExp(`(^|\\n)#{1,6}(?=[${JS_WS_CLASS}\\[])`, 'g');
 const RE_HTML_IMG_TAG = asciiCiRegex('<img(?![A-Za-z0-9_-])');
-const RE_DANGEROUS_URI_ENTITY = asciiCiRegex(
-  '(?<![A-Za-z0-9])(javascript|vbscript|data|blob)(?:\\s|&#0*58;|&#x0*3a;|&colon;)*(?::|&#0*58;|&#x0*3a;|&colon;)[^\\s)\\]"\'<>]*',
+const RE_HTML_EXFIL_TAG_PREPARE = asciiCiRegex('<\\/?(?:iframe|script|object|embed|svg|link|meta|form|base|style)(?![A-Za-z0-9_-])');
+const RE_DANGEROUS_URI_ENTITY_PREFIX = RE_DEFANG_DANGEROUS_PREFIX;
+const RE_CRED_URL_PREPARE_PREFIX = asciiCiRegex(
+  '(?<![A-Za-z0-9_+.-])([A-Za-z0-9_+.-]+):([\\\\/]{2,})|(?<![A-Za-z])(https?|wss?|ftp|sftp|ssh|mcp|file):([\\\\/]?)',
 );
-const RE_CRED_URL_PREPARE = asciiCiRegex(
-  '(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9+.-]{1,24}):([\\\\/]+)([^\\s)\\]"\'<>/?#\\\\]{1,256}@(?:\\[[^\\s\\]"\'<>]{1,96}\\][^\\s)\\]"\'<>]*|[^\\s)\\]"\'<>]+))',
-);
-const RE_CRED_PROTO_REL_PREPARE =
-  /(?<![A-Za-z0-9:/\\])[\\/]{2,}([^\s)\]"'<>/?#\\]{1,256}@(?:\[[^\s\]"'<>]{1,96}\][^\s)\]"'<>]*|[^\s)\]"'<>]+))/gu;
-const RE_UNC_PREPARE = /(?<![A-Za-z0-9:/\\])\\\\([A-Za-z0-9._-]+\\[^\s)\]"'<>]+)/g;
+const RE_ORPHAN_CRED_PREPARE_PREFIX =
+  /(?<![A-Za-z0-9_+.-])([A-Za-z0-9_+.-]+):([\\/]{2,})|(?<![A-Za-z])(https?|wss?|ftp|sftp|ssh|mcp|file):([\\/])(?![\\/])|(?<![A-Za-z0-9/\\])([\\/]{2,})|(?<![A-Za-z])(https?|wss?|ftp|sftp|ssh|mcp|file):(?![\\/])/gi;
+const RE_INJ_ZERO_SLASH_ORPHAN_OK =
+  /^(?!(?:javascript|vbscript|data|blob):)(?:[^\s"'/?#:]{0,256}:[^\s"'<>/?#]+(?:[/\\<>]|[?#][^\s"'])|[^\s"'<>/?#:]{1,256}:[/\\][^\s"'<>]+)/i;
+function hasInjZeroSlashOrphanOk(str, afterIdx, wsState) {
+  if (!wsState.zState) wsState.zState = { wsEnd: -1, lastCue: -1, lastTilde: -1, nextCol: -2, nextStop: -2 };
+  const zs = wsState.zState;
+  if (afterIdx >= zs.wsEnd) {
+    RE_WS_ONLY_SCAN.lastIndex = afterIdx;
+    const wm = RE_WS_ONLY_SCAN.exec(str);
+    zs.wsEnd = wm ? wm.index : str.length;
+    let lc = -1;
+    let lt = -1;
+    for (let k = zs.wsEnd - 1; k >= afterIdx; k -= 1) {
+      const c = str[k];
+      if (lt === -1 && c === '~') lt = k;
+      if (lc === -1 && (c === '/' || c === '\\' || c === '<' || c === '>' || ((c === '?' || c === '#') && k + 1 < zs.wsEnd && str[k + 1] !== '"' && str[k + 1] !== "'"))) {
+        lc = k;
+      }
+      if (lc !== -1 && lt !== -1) break;
+    }
+    zs.lastCue = lc;
+    zs.lastTilde = lt;
+    zs.nextCol = -2;
+    zs.nextStop = -2;
+  }
+  if (zs.lastCue <= afterIdx && zs.lastTilde <= afterIdx) return false;
+  if (zs.nextStop !== -1 && zs.nextStop < afterIdx) {
+    let st = zs.wsEnd;
+    for (let k = afterIdx; k < zs.wsEnd; k += 1) {
+      const c = str[k];
+      if (c === '"' || c === "'" || c === '/' || c === '\\' || c === '?' || c === '#') { st = k; break; }
+    }
+    zs.nextStop = st;
+  }
+  if (zs.nextCol !== -1 && zs.nextCol < afterIdx) {
+    const ci = str.indexOf(':', afterIdx);
+    zs.nextCol = ci !== -1 && ci < zs.wsEnd ? ci : -1;
+  }
+  const k = zs.nextCol;
+  if (k === -1 || k >= zs.nextStop) return false;
+  if (k > afterIdx && k - afterIdx <= 10 && /^(?:javascript|vbscript|data|blob)$/i.test(str.slice(afterIdx, k))) return false;
+  if (k + 1 < zs.wsEnd && (str[k + 1] === '/' || str[k + 1] === '\\')) return true;
+  return (
+    k + 1 < zs.wsEnd &&
+    str[k + 1] !== '"' &&
+    str[k + 1] !== "'" &&
+    (zs.lastCue > k + 1 || (str[afterIdx] !== '~' && zs.lastTilde > k + 1))
+  );
+}
+const RE_CRED_PROTO_REL_PREPARE_PREFIX = /(?<![/\\])[\\/]{2,}/g;
+const RE_UNC_PREPARE_PREFIX = /(?<![/\\])\\{2,}/g;
+const RE_PLACEHOLDER_TOKEN_AT =
+  /^\[(?:(?:REDACTED|STRIPPED_INJECTION):[A-Z0-9-]+#\d+|DEFANGED_DELIMITER|SOPHON_FENCE_TOKEN|HTML_COMMENT_OPEN|HTML_COMMENT_CLOSE|html-img|defanged-uri:[a-z]+|HTML_TAG_DEFANGED)\]/;
+const RE_PLACEHOLDER_HOST = /^\[REDACTED:SOPHON-PII-008#\d+\](?::\d{1,5})?$/;
+const RE_PLACEHOLDER_HOST_OUTPUT = /^\[(?:REDACTED|STRIPPED_INJECTION):[A-Z0-9-]+#\d+\](?::\d{1,5})?$/;
+
+function scanAuthorityCredAt(str, afterIdx, runEnd, runLastCue = -1, authCueMemo = null) {
+  let inB = 0, p = 0, c = 0, atPos = -1, hostAfterAt = false, hasPh = false, phEnd = -1, i = afterIdx;
+  let authCueChecked = false;
+  let authCueLimit = -1;
+  let hostStart = afterIdx;
+  let hostDirty = false;
+  const isHostDone = (idx) => !hostDirty && idx > hostStart && idx - hostStart <= 260 && RE_PLAIN_HOST_ONLY.test(str.slice(hostStart, idx));
+  const canContinueDelim = (idx) => {
+    if (runLastCue <= idx) return false;
+    if (!isHostDone(idx)) {
+      if (!authCueChecked) {
+        authCueChecked = true;
+        [authCueLimit] = findAuthorityCueLimit(str, idx + 1, runEnd, true, authCueMemo);
+      }
+      return idx < authCueLimit;
+    }
+    return continuesCredAuthorityAfterDelim(str, idx + 1, runEnd, true, authCueMemo);
+  };
+  for (; i < runEnd; i += 1) {
+    const ch = str[i];
+    if (ch === '[') {
+      if (i >= phEnd) {
+        const pm = RE_PLACEHOLDER_TOKEN_AT.exec(str.slice(i, Math.min(runEnd, i + 72)));
+        if (pm) {
+          phEnd = i + pm[0].length;
+          hasPh = true;
+        }
+      }
+      inB += 1;
+      if (atPos >= 0) hostAfterAt = true;
+    } else if (ch === ']') {
+      if (inB > 0) {
+        inB -= 1;
+      } else {
+        if (!(i + 1 < runEnd && str[i + 1] === '(') && canContinueDelim(i)) {
+          hostDirty = true; continue;
+        }
+        break;
+      }
+    } else if (ch === '(') {
+      p += 1;
+      if (atPos >= 0) hostAfterAt = true;
+    } else if (ch === ')') {
+      if (p > 0) {
+        p -= 1;
+      } else {
+        if (canContinueDelim(i)) {
+          hostDirty = true; continue;
+        }
+        break;
+      }
+    } else if (ch === '{') {
+      c += 1;
+      if (atPos >= 0) hostAfterAt = true;
+    } else if (ch === '}') {
+      if (c > 0) {
+        c -= 1;
+      } else {
+        if (canContinueDelim(i)) {
+          hostDirty = true; continue;
+        }
+        break;
+      }
+    } else if (ch === '|' && !inB && !p && !c) {
+      if (canContinueDelim(i)) {
+        hostDirty = true; continue;
+      }
+      break;
+    } else if (ch === '/' || ch === '\\' || ch === '?') {
+      break;
+    } else if (ch === '#') {
+      if (inB > 0 || i < phEnd || (!isHostDone(i) && canContinueDelim(i))) {
+        hostDirty = true;
+        if (atPos >= 0) hostAfterAt = true;
+        continue;
+      }
+      break;
+    } else if (ch === '@') {
+      atPos = i;
+      hostAfterAt = false;
+      hostStart = i + 1;
+      hostDirty = false;
+    } else if (atPos >= 0) {
+      hostAfterAt = true;
+    }
+  }
+  return [hasPh || (atPos >= 0 && (atPos > afterIdx || hostAfterAt)), i];
+}
 
 function defangCredentialedUrlPreservePlaceholders(scheme, rest) {
-  let inBracket = false;
+  let phEnd = -1;
   let slashIdx = -1;
   for (let i = 0; i < rest.length; i += 1) {
     const c = rest[i];
-    if (c === '[') inBracket = true;
-    else if (c === ']') inBracket = false;
-    else if (!inBracket && (c === '/' || c === '\\' || c === '?' || c === '#')) {
+    if (c === '[' && i >= phEnd) {
+      const pm = RE_PLACEHOLDER_TOKEN_AT.exec(rest.slice(i, Math.min(rest.length, i + 72)));
+      if (pm) phEnd = i + pm[0].length;
+    } else if (c === '/' || c === '\\' || c === '?' || (c === '#' && i >= phEnd)) {
       slashIdx = i;
       break;
     }
@@ -17806,10 +25781,22 @@ function defangCredentialedUrlPreservePlaceholders(scheme, rest) {
   const authority = slashIdx === -1 ? rest : rest.slice(0, slashIdx);
   const hasTail = slashIdx !== -1;
   const atIdx = authority.lastIndexOf('@');
-  const hostPart = atIdx !== -1 ? authority.slice(atIdx + 1) : authority;
-  const sl = String(scheme || 'https').toLowerCase();
-  const safeScheme = sl === 'https' ? 'hxxps' : sl === 'http' ? 'hxxp' : `${sl}-scheme`;
-  if (/^\[(?:REDACTED|STRIPPED_INJECTION):[^\]]+\](?::\d{1,5})?$/.test(hostPart)) {
+  const rawHostPart = atIdx !== -1 ? authority.slice(atIdx + 1) : authority;
+  let hostPart = rawHostPart;
+  const pmHost = RE_PLACEHOLDER_TOKEN_AT.exec(rawHostPart);
+  if (pmHost) {
+    let tailIdx = pmHost[0].length;
+    const portM = /^:\d{1,5}/.exec(rawHostPart.slice(tailIdx));
+    if (portM) tailIdx += portM[0].length;
+    if (/^[)\]}|]*$/.test(rawHostPart.slice(tailIdx))) {
+      hostPart = rawHostPart.slice(0, tailIdx);
+    }
+  }
+  const safeScheme = resolveSafeDefangScheme(scheme);
+  if (safeScheme === 'file-scheme' || safeScheme === 'fxle' || safeScheme === 'UNC') {
+    return defangUrlToken(scheme, rest);
+  }
+  if (RE_PLACEHOLDER_HOST_OUTPUT.test(hostPart)) {
     return `${safeScheme}://${hostPart}${hasTail ? '/...' : ''}`;
   }
   return defangUrlToken(scheme, rest);
@@ -18024,7 +26011,6 @@ function collectInjectionSpansForPrepare(normalizedText) {
   const rawSpans = [];
   const banks = [
     { ruleId: 'SOPHON-INJ-001', severity: 'high', list: OVERRIDE_PATTERNS },
-    { ruleId: 'SOPHON-INJ-002', severity: 'high', list: TOOL_EXFIL_PATTERNS },
     { ruleId: 'SOPHON-INJ-005', severity: 'medium', list: DELIMITER_PATTERNS },
     { ruleId: 'SOPHON-INJ-006', severity: 'medium', list: BIAS_PATTERNS },
   ];
@@ -18043,6 +26029,17 @@ function collectInjectionSpansForPrepare(normalizedText) {
           });
         }
       }
+    }
+  }
+  for (const tm of collectToolExfilMatches(normalizedText)) {
+    if (tm.end > tm.start) {
+      rawSpans.push({
+        start: tm.start,
+        end: tm.end,
+        rule_id: 'SOPHON-INJ-002',
+        kind: tm.kind,
+        severity: 'high',
+      });
     }
   }
   if (rawSpans.length === 0) return [];
@@ -18104,25 +26101,918 @@ function sanitizeVisibleTextForPrepare(rawText, options = {}) {
 function defangResidualFenceAndUrlsForPrepare(rawText) {
   let text = wellFormed(rawText);
   if (!text) return '';
-  text = text.replace(/<!--/g, '[HTML_COMMENT_OPEN]').replace(/-->/g, '[HTML_COMMENT_CLOSE]');
+  for (let pass = 0; pass < 3; pass += 1) {
+    const prev = text;
+    text = text.replace(/<!--/g, '[HTML_COMMENT_OPEN]').replace(/(?<!-)-{2,}!?>+/g, '[HTML_COMMENT_CLOSE]');
   text = text.replace(RE_FENCE_TOKEN, '[SOPHON_FENCE_TOKEN]');
   text = text.replace(RE_RESIDUAL_BOUNDARY, '[DEFANGED_DELIMITER]');
-  text = text.replace(/!\[/g, '[img:');
-  text = text.replace(RE_HTML_IMG_TAG, '[html-img');
-  text = text.replace(RE_MD_HEADING_FORGE, '$1[heading]');
-  text = text.replace(RE_DANGEROUS_URI_ENTITY, (_m, scheme) => `[defanged-uri:${String(scheme).toLowerCase()}]`);
-  if (text.includes('@')) {
-    text = text.replace(RE_CRED_URL_PREPARE, (_m, scheme, _slashes, rest) =>
-      defangCredentialedUrlPreservePlaceholders(scheme, rest),
+  text = collapseWrappedDefangedDelims(text);
+  if (text.includes('<|') || text.includes('|>')) {
+    text = text
+      .replace(/(?<!<)<+\|+/g, '[DEFANGED_DELIMITER]')
+      .replace(/\|+>+/g, '[DEFANGED_DELIMITER]')
+      .replace(/(?:\[DEFANGED_DELIMITER\]){2,}/g, '[DEFANGED_DELIMITER]');
+  }
+  text = text.replace(/(?<!!)!+\[/g, '[img:');
+  if (text.includes('<')) {
+    text = text.replace(RE_ANGLE_WRAPPED_PLACEHOLDER, '$1');
+  }
+  if (text.includes('<') || text.includes('>')) {
+    text = neutralizePrepareUrlAuthorityAngles(text);
+  }
+  const prepDangerAngleState = { nextGt: -2, nextLt: -2, nextNl: -2 };
+  const prepDangerQCache = { end: -1, lastAt: -1, df: { c: -1, p: -1, t: -1, cl: -1 } };
+  let prepDangerWsEnd = -1;
+  let prepDangerLastAt = -1;
+  text = replaceBalanced(
+    text,
+    RE_DANGEROUS_URI_ENTITY_PREFIX,
+    (str, m, afterIdx, runEnd, _runLastAt, authCueMemo) => {
+      if (isInAlphaSchemePrefix(str, m.index)) return null;
+      const hasLeadLt = m.index > 0 && str[m.index - 1] === '<';
+      if (afterIdx >= runEnd && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+        const qEnd = scanInjQuotedUriEnd(str, afterIdx, m.index, prepDangerQCache, true, hasLeadLt);
+        if (qEnd > afterIdx) {
+          return [`[defanged-uri:${String(m[1]).toLowerCase()}]`, qEnd];
+        }
+      }
+      const angleEnd = findAngleUrlDestEnd(str, m.index, afterIdx, prepDangerAngleState);
+      if (angleEnd > afterIdx) {
+        return [`[defanged-uri:${String(m[1]).toLowerCase()}]`, angleEnd];
+      }
+      if (afterIdx >= prepDangerWsEnd) {
+        RE_WS_ONLY_SCAN.lastIndex = afterIdx;
+        const sm = RE_WS_ONLY_SCAN.exec(str);
+        prepDangerWsEnd = sm ? sm.index : str.length;
+        prepDangerLastAt = rfindChar(str, 64, afterIdx, prepDangerWsEnd);
+      }
+      const passAt =
+        m.index >= 3 && str.slice(m.index - 3, m.index) === '://'
+          ? -1
+          : (prepDangerLastAt >= afterIdx ? prepDangerLastAt : -1);
+      const end = splitBalancedEnd(
+        str,
+        afterIdx,
+        prepDangerWsEnd,
+        passAt,
+        true,
+        false,
+        authCueMemo,
+        true,
+        false,
+        hasLeadLt,
+      );
+      return [`[defanged-uri:${String(m[1]).toLowerCase()}]`, end];
+    },
+    true,
+  );
+  text = text.replace(RE_HTML_IMG_TAG, '[html-img]');
+  text = text.replace(RE_HTML_EXFIL_TAG_PREPARE, '[HTML_TAG_DEFANGED]');
+  text = text.replace(/(?<!!)!+\[/g, '[img:');
+  if (text.includes('<')) {
+    text = text.replace(RE_ANGLE_WRAPPED_PLACEHOLDER, '$1');
+  }
+  if (text.includes('<') || text.includes('>')) {
+    text = neutralizePrepareUrlAuthorityAngles(text);
+  }
+  if (
+    text.includes('@') ||
+    text.includes('[redacted]') ||
+    text.includes('[REDACTED:') ||
+    text.includes('[STRIPPED_INJECTION:') ||
+    text.includes('[DEFANGED_DELIMITER]') ||
+    text.includes('[SOPHON_FENCE_TOKEN]') ||
+    text.includes('[HTML_COMMENT_OPEN]') ||
+    text.includes('[HTML_COMMENT_CLOSE]') ||
+    text.includes('[html-img]') ||
+    text.includes('[defanged-uri:') ||
+    text.includes('[HTML_TAG_DEFANGED]') ||
+    /:[\\/]{2,}[)\]}|'"]/.test(text) ||
+    /(?<![A-Za-z])(?:https?|wss?|ftp|sftp|ssh|mcp|file):['"]/.test(text) ||
+    ((text.includes('://') || text.includes(':\\\\')) && RE_SECRET_SCHEME.test(text)) ||
+    /\/\/['"]/.test(text)
+  ) {
+    let noCredAtUntil = -1;
+    let prepCredWsEnd = -1;
+    let prepCredLastAt = -1;
+    let prepCredLastPh = -1;
+    const prepQCache = { end: -1, lastAt: -1, df: { c: -1, p: -1, t: -1, cl: -1 } };
+    const prepRedChainMemo = { s: -1, e: -1, h: -1, ha: -1, u: false, us: -1, ng: -2, nl: -2, ngF: -1, nlF: -1 };
+    text = replaceBalanced(
+      text,
+      RE_CRED_URL_PREPARE_PREFIX,
+      (str, m, afterIdx, runEnd, runLastCue, authCueMemo) => {
+        let lead = '';
+        let sch = '';
+        let isSecSch = false;
+        if (m[1]) {
+          const sp = splitInjSchemePrefix(m[1]);
+          if (!sp) return null;
+          lead = sp[0];
+          sch = sp[1];
+          isSecSch = sp[2];
+        } else {
+          sch = m[3];
+        }
+        const urlStart = m.index + lead.length;
+        const hasLeadLt0 = urlStart > 0 && str[urlStart - 1] === '<';
+        if (afterIdx >= runEnd && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+          const qEnd = scanInjQuotedUriEnd(str, afterIdx, urlStart, prepQCache, true, hasLeadLt0);
+          if (qEnd > afterIdx) {
+            const qRest = str.slice(afterIdx, qEnd);
+            const isZeroSl = !m[1] && !m[4];
+            if (
+              isSecSch ||
+              (!isZeroSl && /^(?:mcp|file)$/i.test(sch)) ||
+              (isZeroSl && /^file$/i.test(sch)) ||
+              qRest.includes('@') ||
+              (isInjQuotedCredOrPath(qRest, false) && (!isZeroSl || qRest.includes('@') || qRest.includes(':')))
+            ) {
+              const defTokQ = defangCredentialedUrlPreservePlaceholders(sch, qRest);
+              const sepPrefixQ = !m[1] && hasAlphaSchemeRunBefore(str, urlStart) ? ' ' : '';
+              const trailSepQ = qEnd < str.length && str[qEnd] === '<' ? ' ' : '';
+              return [lead + sepPrefixQ + defTokQ + trailSepQ, qEnd];
+            }
+          }
+        }
+        if (isSecSch && m[1]) {
+          let sEnd = afterIdx < runEnd ? splitBalancedEnd(str, afterIdx, runEnd, runLastCue, true, false, authCueMemo) : afterIdx;
+          if (sEnd === runEnd && runEnd < str.length && (str[runEnd] === '<' || (str[runEnd] === '>' && !hasLeadLt0))) {
+            if (runEnd >= prepCredWsEnd) {
+              RE_WS_ONLY_SCAN.lastIndex = runEnd;
+              const smS = RE_WS_ONLY_SCAN.exec(str);
+              prepCredWsEnd = smS ? smS.index : str.length;
+              prepCredLastAt = rfindChar(str, 64, runEnd, prepCredWsEnd);
+              prepCredLastPh = rfindChar(str, 91, runEnd, prepCredWsEnd);
+            }
+            const extCueS = Math.max(runLastCue, prepCredLastAt >= afterIdx ? prepCredLastAt : -1, prepCredLastPh >= afterIdx ? prepCredLastPh : -1);
+            const sEnd2 = splitBalancedEnd(str, afterIdx, prepCredWsEnd, extCueS, true, false, authCueMemo, true, false, hasLeadLt0);
+            if (sEnd2 > sEnd) sEnd = sEnd2;
+          }
+          if (sEnd <= afterIdx) {
+            const trailSepS = afterIdx < str.length && str[afterIdx] === '<' ? ' ' : '';
+            return [`${lead}redacted-scheme://[redacted]${trailSepS}`, afterIdx];
+          }
+          const defTokS = defangCredentialedUrlPreservePlaceholders(sch, str.slice(afterIdx, sEnd));
+          const trailSepS = sEnd < str.length && str[sEnd] === '<' ? ' ' : '';
+          return [lead + defTokS + trailSepS, sEnd];
+        }
+        if (RE_ALREADY_DEFANGED_SCHEME.test(sch) && !isSecSch && str.startsWith('[redacted]', afterIdx)) {
+          const afterRed = afterIdx + 10;
+          const safeSch2 = /^unc$/i.test(sch) ? 'UNC' : sch;
+          const isNoEllipsis2 = safeSch2 === 'UNC' || safeSch2 === 'fxle' || safeSch2 === 'file-scheme';
+          const hasCanonEllipsis = !isNoEllipsis2 && str.startsWith('/...', afterRed);
+          const canonEnd = hasCanonEllipsis ? afterRed + 4 : afterRed;
+          const hasLeadLt2 = urlStart > 0 && str[urlStart - 1] === '<';
+          if (
+            canonEnd === runEnd &&
+            canonEnd < str.length &&
+            (str[canonEnd] === '<' || (str[canonEnd] === '>' && !hasLeadLt2))
+          ) {
+            if (canonEnd >= prepCredWsEnd) {
+              RE_WS_ONLY_SCAN.lastIndex = canonEnd;
+              const sm2 = RE_WS_ONLY_SCAN.exec(str);
+              prepCredWsEnd = sm2 ? sm2.index : str.length;
+              prepCredLastAt = rfindChar(str, 64, canonEnd, prepCredWsEnd);
+            }
+            if (hasInjAngleChainOrphanCol(str, canonEnd, prepCredWsEnd, prepRedChainMemo)) {
+              const endA = splitBalancedEnd(
+                str,
+                afterIdx,
+                prepCredWsEnd,
+                Math.max(runLastCue, prepCredLastAt >= afterIdx ? prepCredLastAt : -1),
+                true,
+                false,
+                authCueMemo,
+                true,
+                false,
+                hasLeadLt2,
+              );
+              const hasTailA = !isNoEllipsis2 && /[\/\\?#]/.test(str.slice(canonEnd, endA));
+              const trailSepA = endA < str.length && (str[endA] === '<' || str[endA] === '>') ? ' ' : '';
+              return [`${lead}${safeSch2}://[redacted]${hasTailA ? '/...' : ''}${trailSepA}`, endA];
+            }
+          }
+          if (
+            canonEnd >= runEnd ||
+            (')]}|'.includes(str[canonEnd]) &&
+              !continuesCredAuthorityAfterDelim(str, canonEnd + 1, runEnd, true, authCueMemo))
+          ) {
+            return [`${lead}${safeSch2}://[redacted]${hasCanonEllipsis ? '/...' : ''}`, canonEnd];
+          }
+          if (afterRed < runEnd && '/\\?#'.includes(str[afterRed])) {
+            let end2 = splitBalancedEnd(str, afterIdx, runEnd, runLastCue, true, false, authCueMemo);
+            if (end2 === runEnd && end2 < str.length && (str[end2] === '<' || (str[end2] === '>' && !hasLeadLt2))) {
+              if (end2 >= prepCredWsEnd) {
+                RE_WS_ONLY_SCAN.lastIndex = end2;
+                const sm2 = RE_WS_ONLY_SCAN.exec(str);
+                prepCredWsEnd = sm2 ? sm2.index : str.length;
+                prepCredLastAt = rfindChar(str, 64, end2, prepCredWsEnd);
+              }
+              end2 = splitBalancedEnd(str, afterIdx, prepCredWsEnd, Math.max(runLastCue, prepCredLastAt >= afterIdx ? prepCredLastAt : -1), true, false, authCueMemo, true, false, hasLeadLt2);
+            }
+            const trailSep2 = end2 < str.length && (str[end2] === '<' || str[end2] === '>') ? ' ' : '';
+            return [`${lead}${safeSch2}://[redacted]${isNoEllipsis2 ? '' : '/...'}${trailSep2}`, end2];
+          }
+        }
+        let emptyCloserAuth = false;
+        if (m[2] && afterIdx < runEnd && (')]|}'.includes(str[afterIdx]) || str.startsWith('[DEFANGED_DELIMITER]', afterIdx) || str.startsWith('[img:DEFANGED_DELIMITER]', afterIdx))) {
+          if (skipCloserChainEnd(str, afterIdx, runEnd, { f: -1, base: afterIdx }, true) > afterIdx) {
+            emptyCloserAuth = true;
+          }
+        }
+        if (!emptyCloserAuth) {
+          if (runLastCue < afterIdx || afterIdx < noCredAtUntil) return null;
+          const [hasCue, authEnd] = scanAuthorityCredAt(str, afterIdx, runEnd, runLastCue, authCueMemo);
+          if (!hasCue) {
+            if (authEnd > noCredAtUntil) noCredAtUntil = authEnd;
+            return null;
+          }
+        }
+        const hasLeadLt = urlStart > 0 && str[urlStart - 1] === '<';
+        let end = splitBalancedEnd(str, afterIdx, runEnd, runLastCue, true, false, authCueMemo);
+        let angleAcross = false;
+        if (end < runEnd && runEnd < str.length && ')]}|'.includes(str[end]) && (str[runEnd] === '<' || (str[runEnd] === '>' && !hasLeadLt))) {
+          let q = end;
+          while (q < runEnd && ')]}|,;.!?#'.includes(str[q])) q += 1;
+          angleAcross = q === runEnd;
+        }
+        const openBrGt = end === runEnd && runEnd < str.length && str[runEnd] === '>' && hasLeadLt && /[\[\(\{]/.test(str.slice(afterIdx, end));
+        const commentCloseGt =
+          end === runEnd &&
+          runEnd < str.length &&
+          str[runEnd] === '>' &&
+          hasLeadLt &&
+          (isInjCommentCloseGt(str, runEnd, afterIdx) || (runEnd > afterIdx && str[runEnd - 1] === '|')) &&
+          runEnd + 1 < str.length &&
+          !RE_SINGLE_JS_WS.test(str[runEnd + 1]) &&
+          !'"\''.includes(str[runEnd + 1]);
+        if (
+          (end === runEnd || angleAcross) &&
+          runEnd < str.length &&
+          (str[runEnd] === '<' || (str[runEnd] === '>' && (!hasLeadLt || openBrGt || commentCloseGt)))
+        ) {
+          if (runEnd >= prepCredWsEnd) {
+            RE_WS_ONLY_SCAN.lastIndex = runEnd;
+            const sm = RE_WS_ONLY_SCAN.exec(str);
+            prepCredWsEnd = sm ? sm.index : str.length;
+            prepCredLastAt = rfindChar(str, 64, runEnd, prepCredWsEnd);
+            prepCredLastPh = rfindChar(str, 91, runEnd, prepCredWsEnd);
+          }
+          const canExt = openBrGt
+            ? skipCloserChainEnd(str, runEnd, prepCredWsEnd, { f: -1, base: runEnd }, true) !== -1
+            : commentCloseGt ||
+              angleAcross ||
+              /[\/\\?#]/.test(str.slice(afterIdx, end)) ||
+              (str[end] === '<' && str[end - 1] === '@') ||
+              (str[end] === '>' && continuesCredAuthorityAfterDelim(str, end + 1, prepCredWsEnd, true, authCueMemo)) ||
+              hasInjAngleChainOrphanCol(str, end, prepCredWsEnd, prepRedChainMemo) ||
+              skipCloserChainEnd(str, runEnd, prepCredWsEnd, { f: -1, base: runEnd }, true) !== -1;
+          if (canExt) {
+            const extCue = Math.max(
+              runLastCue,
+              prepCredLastAt >= afterIdx ? prepCredLastAt : -1,
+              prepCredLastPh >= afterIdx ? prepCredLastPh : -1,
+              authCueMemo && authCueMemo.lastCue >= afterIdx ? authCueMemo.lastCue : -1,
+            );
+            end = splitBalancedEnd(str, afterIdx, prepCredWsEnd, extCue, true, false, authCueMemo, true, false, hasLeadLt);
+          }
+        }
+        if (end <= afterIdx) return null;
+        const rest = str.slice(afterIdx, end);
+        const defTok = defangCredentialedUrlPreservePlaceholders(sch, rest);
+        const sepPrefix = !m[1] && hasAlphaSchemeRunBefore(str, urlStart) ? ' ' : '';
+        const trailSep =
+          end < str.length &&
+          (str[end] === '<' ||
+            ((')]}|'.includes(str[end]) && runLastCue > end || str[end] === '>') && /[\/\\?#]/.test(rest) && !defTok.endsWith('/...')))
+            ? ' '
+            : '';
+        return [lead + sepPrefix + defTok + trailSep, end];
+      },
+      'cred_or_ph',
     );
-    text = text.replace(RE_CRED_PROTO_REL_PREPARE, (_m, rest) =>
-      defangCredentialedUrlPreservePlaceholders('https', rest),
+    noCredAtUntil = -1;
+    prepCredWsEnd = -1;
+    prepCredLastAt = -1;
+    prepCredLastPh = -1;
+    const prepProtoQCache = { end: -1, lastAt: -1, df: { c: -1, p: -1, t: -1, cl: -1 } };
+    text = replaceBalanced(
+      text,
+      RE_CRED_PROTO_REL_PREPARE_PREFIX,
+      (str, m, afterIdx, runEnd, runLastCue, authCueMemo) => {
+        if (afterIdx >= runEnd && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+          if (m.index > 0 && (/[A-Za-z0-9]/.test(str[m.index - 1]) || (str[m.index - 1] === ':' && RE_PRECEDING_PREPARE_SCHEME.test(str.slice(Math.max(0, m.index - 260), m.index))))) return null;
+          const hasLeadLtP = m.index > 0 && str[m.index - 1] === '<';
+          const qEnd = scanInjQuotedUriEnd(str, afterIdx, m.index, prepProtoQCache, true, hasLeadLtP);
+          if (qEnd > afterIdx) {
+            const qRest = str.slice(afterIdx, qEnd);
+            if (qRest.includes('@') || (isInjQuotedCredOrPath(qRest, m[0].startsWith('\\\\')) && qRest.includes(':'))) {
+              const defTokP = m[0].startsWith('\\\\') ? 'UNC://[redacted]' : defangCredentialedUrlPreservePlaceholders('https', qRest);
+              const sepP = m.index > 0 && (str[m.index - 1] === '@' || str[m.index - 1] === ':' || hasProtoRelSchemeHeadBefore(str, m.index)) ? ' ' : '';
+              const trailSepP = qEnd < str.length && str[qEnd] === '<' ? ' ' : '';
+              return [sepP + defTokP + trailSepP, qEnd];
+            }
+          }
+          return null;
+        }
+        const preChunk = str.slice(Math.max(0, m.index - 32), m.index).replace(/[ \t\r\n([{<|]+$/, '');
+        const preOpen =
+          preChunk.endsWith('[HTML_COMMENT_OPEN]') ||
+          preChunk.endsWith('[DEFANGED_DELIMITER]') ||
+          preChunk.endsWith('[HTML_TAG_DEFANGED]');
+        const runSlice = runLastCue >= afterIdx ? str.slice(afterIdx, runEnd) : '';
+        const hasCommentClose =
+          Boolean(runSlice) &&
+          (runSlice.includes('[HTML_COMMENT_CLOSE]') || runSlice.includes('[DEFANGED_DELIMITER]'));
+        const commentSmuggled = preOpen || hasCommentClose;
+        if (!commentSmuggled && (runLastCue < afterIdx || afterIdx < noCredAtUntil)) return null;
+        if (m.index > 0) {
+          const prev = str[m.index - 1];
+          if (/[A-Za-z0-9]/.test(prev)) return null;
+          if (prev === ':' && RE_PRECEDING_PREPARE_SCHEME.test(str.slice(Math.max(0, m.index - 260), m.index))) return null;
+        }
+        if (!commentSmuggled) {
+          const [hasCue, authEnd] = scanAuthorityCredAt(str, afterIdx, runEnd, runLastCue, authCueMemo);
+          if (!hasCue) {
+            if (authEnd > noCredAtUntil) noCredAtUntil = authEnd;
+            return null;
+          }
+        }
+        const hasLeadLt = m.index > 0 && str[m.index - 1] === '<';
+        let end = splitBalancedEnd(str, afterIdx, runEnd, runLastCue, true, false, authCueMemo);
+        let angleAcross = false;
+        if (end < runEnd && runEnd < str.length && ')]}|'.includes(str[end]) && (str[runEnd] === '<' || (str[runEnd] === '>' && !hasLeadLt))) {
+          let q = end;
+          while (q < runEnd && ')]}|,;.!?#'.includes(str[q])) q += 1;
+          angleAcross = q === runEnd;
+        }
+        const openBrGt = end === runEnd && runEnd < str.length && str[runEnd] === '>' && hasLeadLt && /[\[\(\{]/.test(str.slice(afterIdx, end));
+        const commentCloseGt =
+          end === runEnd &&
+          runEnd < str.length &&
+          str[runEnd] === '>' &&
+          hasLeadLt &&
+          (isInjCommentCloseGt(str, runEnd, afterIdx) || (runEnd > afterIdx && str[runEnd - 1] === '|')) &&
+          runEnd + 1 < str.length &&
+          !RE_SINGLE_JS_WS.test(str[runEnd + 1]) &&
+          !'"\''.includes(str[runEnd + 1]);
+        if (
+          (end === runEnd || angleAcross) &&
+          runEnd < str.length &&
+          (str[runEnd] === '<' || (str[runEnd] === '>' && (!hasLeadLt || openBrGt || commentCloseGt)))
+        ) {
+          if (runEnd >= prepCredWsEnd) {
+            RE_WS_ONLY_SCAN.lastIndex = runEnd;
+            const sm = RE_WS_ONLY_SCAN.exec(str);
+            prepCredWsEnd = sm ? sm.index : str.length;
+            prepCredLastAt = rfindChar(str, 64, runEnd, prepCredWsEnd);
+            prepCredLastPh = rfindChar(str, 91, runEnd, prepCredWsEnd);
+          }
+          const canExt = openBrGt
+            ? skipCloserChainEnd(str, runEnd, prepCredWsEnd, { f: -1, base: runEnd }, true) !== -1
+            : commentCloseGt ||
+              angleAcross ||
+              /[\/\\?#]/.test(str.slice(afterIdx, end)) ||
+              (str[end] === '<' && str[end - 1] === '@') ||
+              (str[end] === '>' && continuesCredAuthorityAfterDelim(str, end + 1, prepCredWsEnd, true, authCueMemo)) ||
+              hasInjAngleChainOrphanCol(str, end, prepCredWsEnd, prepRedChainMemo) ||
+              skipCloserChainEnd(str, runEnd, prepCredWsEnd, { f: -1, base: runEnd }, true) !== -1;
+          if (canExt) {
+            const extCue = Math.max(
+              runLastCue,
+              prepCredLastAt >= afterIdx ? prepCredLastAt : -1,
+              prepCredLastPh >= afterIdx ? prepCredLastPh : -1,
+              authCueMemo && authCueMemo.lastCue >= afterIdx ? authCueMemo.lastCue : -1,
+            );
+            end = splitBalancedEnd(str, afterIdx, prepCredWsEnd, extCue, true, false, authCueMemo, true, false, hasLeadLt);
+          }
+        }
+        if (end <= afterIdx) return null;
+        const rest = str.slice(afterIdx, end);
+        const defTok = defangCredentialedUrlPreservePlaceholders('https', rest);
+        const sep =
+          m.index > 0 &&
+          (str[m.index - 1] === '@' || str[m.index - 1] === ':' || hasProtoRelSchemeHeadBefore(str, m.index))
+            ? ' '
+            : '';
+        const trailSep =
+          end < str.length &&
+          (str[end] === '<' ||
+            ((')]}|'.includes(str[end]) && runLastCue > end || str[end] === '>') && /[\/\\?#]/.test(rest) && !defTok.endsWith('/...')))
+            ? ' '
+            : '';
+        return [sep + defTok + trailSep, end];
+      },
+      'cred_or_ph',
     );
   }
   if (text.includes('\\\\')) {
-    text = text.replace(RE_UNC_PREPARE, 'UNC://[redacted]');
+    let uncWsEnd = -1;
+    let uncRunCheckEnd = -1;
+    let uncRunHasUrl = false;
+    const uncQCache = { end: -1, lastAt: -1, df: { c: -1, p: -1, t: -1, cl: -1 } };
+    text = replaceBalanced(
+      text,
+      RE_UNC_PREPARE_PREFIX,
+      (str, m, afterIdx, runEnd, runLastAt) => {
+        let afterAlnumUrl = false;
+        if (m.index > 0 && /[A-Za-z0-9]/.test(str[m.index - 1])) {
+          if (m.index > uncRunCheckEnd) {
+            let rs = m.index - 1;
+            while (rs > 0 && !RE_SINGLE_JS_WS.test(str[rs - 1]) && str[rs - 1] !== '"' && str[rs - 1] !== "'") rs -= 1;
+            uncRunCheckEnd = runEnd;
+            uncRunHasUrl = /(?:[A-Za-z][A-Za-z0-9+.-]+:[\\/]{2}|(?:https?|wss?|ftp|sftp|ssh|mcp|file):[\\/])/i.test(str.slice(rs, m.index));
+          }
+          if (!uncRunHasUrl) return null;
+          afterAlnumUrl = true;
+        }
+        const hasLeadLt = m.index > 0 && str[m.index - 1] === '<';
+        if (afterIdx >= runEnd && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+          const qEnd = scanInjQuotedUriEnd(str, afterIdx, m.index, uncQCache, true, hasLeadLt);
+          if (qEnd > afterIdx && isInjQuotedCredOrPath(str.slice(afterIdx, qEnd), true)) {
+            const sepQ =
+              afterAlnumUrl ||
+              (m.index > 0 &&
+                (str[m.index - 1] === '@' ||
+                  (str[m.index - 1] === ':' && !hasTagSchemeBeforeColon(str, m.index - 1)) ||
+                  hasProtoRelSchemeHeadBefore(str, m.index)))
+                ? ' '
+                : '';
+            const trailSepQ = qEnd < str.length && (str[qEnd] === '<' || str[qEnd] === '>') ? ' ' : '';
+            return [sepQ + 'UNC://[redacted]' + trailSepQ, qEnd];
+          }
+          return null;
+        }
+        let b = 0, p = 0, c = 0, ok = false, atPos = -1, colPos = -1, end = runEnd;
+        const nonPortCol = (e) =>
+          colPos >= afterIdx &&
+          colPos + 1 < e &&
+          !/^(?:\d{1,5}$|\[(?:local-path|redacted|defanged-uri:))/.test(str.slice(colPos + 1, e));
+        for (let i = afterIdx; i < runEnd; i += 1) {
+          const ch = str[i];
+          if (ch === '[') b += 1;
+          else if (ch === ']') { if (!b) { end = i; break; } b -= 1; }
+          else if (ch === '(') p += 1;
+          else if (ch === ')') { if (!p) { end = i; break; } p -= 1; }
+          else if (ch === '{') c += 1;
+          else if (ch === '}') { if (!c) { end = i; break; } c -= 1; }
+          else if (ch === '|' && !b && !p && !c) { end = i; break; }
+          if (!ok) {
+            if (ch === '/') { if (i === afterIdx) return null; ok = true; }
+            else if (ch === '\\') { if (i === afterIdx) return null; ok = true; }
+            else if (ch === '@' && i > afterIdx) { ok = true; atPos = i; }
+            else if (ch === ':' && colPos < 0) colPos = i;
+          }
+        }
+        if (!ok || (atPos >= 0 && atPos + 1 >= end && !nonPortCol(atPos))) return null;
+        end = splitBalancedEnd(str, afterIdx, runEnd, runLastAt, true, false, null);
+        if (end === runEnd && end < str.length && (str[end] === '<' || (str[end] === '>' && !hasLeadLt))) {
+          if (end >= uncWsEnd) {
+            RE_WS_ONLY_SCAN.lastIndex = end;
+            const sm = RE_WS_ONLY_SCAN.exec(str);
+            uncWsEnd = sm ? sm.index : str.length;
+          }
+          end = splitBalancedEnd(str, afterIdx, uncWsEnd, runLastAt, true, false, null, true, false, hasLeadLt);
+        }
+        const sep =
+          afterAlnumUrl ||
+          (m.index > 0 &&
+            (str[m.index - 1] === '@' ||
+              (str[m.index - 1] === ':' && !hasTagSchemeBeforeColon(str, m.index - 1)) ||
+              hasProtoRelSchemeHeadBefore(str, m.index)))
+            ? ' '
+            : '';
+        const trailSep = end < str.length && (str[end] === '<' || str[end] === '>' || (')]}|'.includes(str[end]) && runLastAt > end)) ? ' ' : '';
+        return [sep + 'UNC://[redacted]' + trailSep, end];
+      },
+      true,
+    );
   }
-  return text.replace(/ +/g, ' ').trim();
+  if (
+    text.includes(':') &&
+    (text.includes('/') || text.includes('\\') || text.includes('?') || text.includes('#') || text.includes('<') || text.includes('>') || text.includes('~'))
+  ) {
+    const orphanWsState = { wsEnd: -1, nextGt: -2, nextLt: -2, noOrphanUntil: -1, noOrphanLtUntil: -1, chainMemo: { s: -1, e: -1, h: -1, hnt: -1, lu: -1, ha: -1, u: false, us: -1, ng: -2, nl: -2, ngF: -1, nlF: -1 } };
+    text = replaceBalanced(
+      text,
+      RE_ORPHAN_CRED_PREPARE_PREFIX,
+      (str, m, afterIdx, runEnd) => {
+        const hit = scanOrphanCredAt(str, m, afterIdx, runEnd, orphanWsState);
+        if (!hit) return null;
+        const { end, sch, hasTail, lead, isUncOrphan } = hit;
+        const urlStart = m.index + lead.length;
+        const safeScheme = isUncOrphan ? 'UNC' : resolveSafeDefangScheme(sch || 'https');
+        const sepPrefix = (!m[1] || !sch) && ((m[3] || m[6]) ? hasAlphaSchemeRunBefore(str, urlStart) : ((urlStart > 0 && str[urlStart - 1] === ':') || hasProtoRelSchemeHeadBefore(str, urlStart)))
+          ? ' '
+          : '';
+        const trailSep = end < str.length && (str[end] === '<' || str[end] === '>') ? ' ' : '';
+        const core =
+          safeScheme === 'UNC' || safeScheme === 'file-scheme' || safeScheme === 'fxle'
+            ? `${safeScheme}://[redacted]`
+            : `${safeScheme}://[redacted]${hasTail ? '/...' : ''}`;
+        return [lead + sepPrefix + core + trailSep, end];
+      },
+      false,
+    );
+  }
+  text = text.replace(/(?<!!)!+\[/g, '[img:');
+  text = text.replace(/ +/g, ' ').replace(RE_JS_WS_EDGE, '');
+  text = text.replace(RE_MD_HEADING_FORGE, '$1[heading]');
+  text = text.replace(/ +/g, ' ').replace(RE_JS_WS_EDGE, '');
+  if (text === prev) break;
+  }
+  return text;
+}
+
+function scanOrphanCredAt(str, m, afterIdx, runEnd, wsState) {
+  let lead = '';
+  let sch = '';
+  let isUncFallback = false;
+  if (m[1]) {
+    const sp = splitInjSchemePrefix(m[1]);
+    if (!sp) {
+      lead = m[1] + ':';
+      sch = '';
+      isUncFallback = Boolean(m[2] && m[2].startsWith('\\\\'));
+    } else {
+      lead = sp[0];
+      sch = sp[1];
+    }
+  } else {
+    sch = m[3] || m[6] || '';
+  }
+  const urlStart = m.index + lead.length;
+  const isZeroSlash = Boolean(m[6]);
+  const isUncOrphan = isUncFallback || (!sch && Boolean(m[5] && m[5].startsWith('\\\\')));
+  if (/^unc$/i.test(sch)) return null;
+  if (!sch && urlStart > 0 && str[urlStart - 1] === ':' && hasTagSchemeBeforeColon(str, urlStart - 1)) return null;
+  if (afterIdx >= str.length) return null;
+  if (isZeroSlash) {
+    if (/^file$/i.test(sch) && /^[A-Za-z]:[\\/]/.test(str.slice(afterIdx, afterIdx + 3))) return null;
+    if (!hasInjZeroSlashOrphanOk(str, afterIdx, wsState)) return null;
+  }
+  let scanFrom = afterIdx;
+  let isIpv6Host = false;
+  if (str[afterIdx] === '[') {
+    const im = RE_INJ_IPV6_LIT_AT.exec(str.slice(afterIdx, Math.min(str.length, afterIdx + 66)));
+    if (im) {
+      scanFrom = afterIdx + im[0].length;
+      isIpv6Host = true;
+    } else {
+      const phm = RE_INJ_SKIP_PH_AT.exec(str.slice(afterIdx, Math.min(str.length, afterIdx + 80)));
+      if (phm) scanFrom = afterIdx + phm[0].length;
+      else if (RE_INJ_PH_AT.test(str.slice(afterIdx, Math.min(str.length, afterIdx + 32)))) return null;
+    }
+  }
+  let hasLeadLt = urlStart > 0 && str[urlStart - 1] === '<';
+  if (afterIdx < wsState.noOrphanUntil || (hasLeadLt && afterIdx < wsState.noOrphanLtUntil)) return null;
+  if (scanFrom > runEnd) {
+    RE_DEFANG_STOP.lastIndex = scanFrom;
+    const sm0 = RE_DEFANG_STOP.exec(str);
+    runEnd = sm0 ? sm0.index : str.length;
+  }
+  let authEndAbs = runEnd;
+  let firstColon = -1;
+  let db = 0, dp = 0, dc = 0;
+  const openStk = [];
+  let malformedB = false;
+  let closedInnerCol = -1;
+  let firstBracketPos = -1;
+  let extendedAngle = false;
+  if (!wsState.ang) wsState.ang = { toK: -1, bf: -1, cm: null, nc: -1, col: -2 };
+  const ang = wsState.ang;
+  const resolveUnclosedColon = () => {
+    if (firstColon !== -1) return;
+    for (let si = 0; si < openStk.length; si += 1) {
+      if (openStk[si][1] !== -1) { firstColon = openStk[si][1]; return; }
+    }
+  };
+  const markMalformed = () => { malformedB = true; resolveUnclosedColon(); };
+  let curEnd = runEnd;
+  let authGtOkEnd = -1;
+  const authPipeFail = { f: -1, base: afterIdx };
+  const scanRange = (fromK, toK) => {
+    for (let k = fromK; k < toK; k += 1) {
+      const ch = str[k];
+      if (ch === '"' || ch === "'") {
+        authEndAbs = k;
+        return;
+      }
+      if (ch === '[' || ch === '(' || ch === '<') {
+        const rm = RE_INJ_RAW_INST_SYS_AT.exec(str.slice(k, Math.min(str.length, k + 24)));
+        if (rm) {
+          const rmEnd = k + rm[0].length;
+          if (rmEnd > toK) {
+            if (extendedAngle) {
+              RE_WS_ONLY_SCAN.lastIndex = rmEnd;
+              const wmx = RE_WS_ONLY_SCAN.exec(str);
+              wsState.wsEnd = wmx ? wmx.index : str.length;
+              toK = curEnd = wsState.wsEnd;
+            } else {
+              RE_DEFANG_STOP.lastIndex = rmEnd;
+              const smx = RE_DEFANG_STOP.exec(str);
+              runEnd = smx ? smx.index : str.length;
+              toK = curEnd = runEnd;
+            }
+          }
+          k = rmEnd - 1;
+          continue;
+        }
+      }
+      if (ch === '<') {
+        if (wsState.nextGt !== -1 && wsState.nextGt <= k) wsState.nextGt = str.indexOf('>', k + 1);
+        if (wsState.nextLt !== -1 && wsState.nextLt <= k) wsState.nextLt = str.indexOf('<', k + 1);
+        if (wsState.nextGt !== -1 && wsState.nextGt < toK && (wsState.nextLt === -1 || wsState.nextGt < wsState.nextLt)) {
+          for (let t = k + 1; t < wsState.nextGt; t += 1) {
+            if (str[t] === ':' && firstColon === -1) firstColon = t;
+          }
+          k = wsState.nextGt;
+          continue;
+        }
+        let closeIdx = -1;
+        if (wsState.nextGt !== -1 && wsState.nextGt < toK) {
+          if (ang.toK !== toK || ang.cm === null || k < ang.bf) {
+            const cm = new Map();
+            const stk = [];
+            for (let p = k; p < toK; p += 1) {
+              const pc = str.charCodeAt(p);
+              if (pc === 60) stk.push(p);
+              else if (pc === 62 && stk.length > 0) cm.set(stk.pop(), p);
+            }
+            ang.toK = toK; ang.bf = k; ang.cm = cm; ang.nc = -1;
+          }
+          if (ang.cm.has(k)) closeIdx = ang.cm.get(k);
+        }
+        if (closeIdx !== -1) {
+          for (let t = k + 1; t < closeIdx; t += 1) {
+            if (str[t] === ':' && firstColon === -1) firstColon = t;
+          }
+          k = closeIdx;
+          continue;
+        }
+        if (ang.col !== -1 && ang.col <= k) ang.col = str.indexOf(':', k + 1);
+        if (firstColon === -1 && (ang.col === -1 || ang.col >= toK)) {
+          authEndAbs = toK;
+          return;
+        }
+        let ad = 1, nestCol = -1, childCol = -1, d1Delim = -1, sawNestedClose = false;
+        for (let t = k + 1; t < toK; t += 1) {
+          const tc = str[t];
+          if (tc === '<') ad += 1;
+          else if (tc === '>') { if (ad >= 2) sawNestedClose = true; if (ad > 1) ad -= 1; }
+          else if (tc === ':') {
+            if (d1Delim === -1) { if (nestCol === -1) nestCol = t; }
+            else if ((ad >= 2 || sawNestedClose) && childCol === -1) childCol = t;
+          } else if ('/\\?#'.includes(tc)) {
+            if (d1Delim === -1 && ad === 1) {
+              d1Delim = t;
+              if (nestCol !== -1) { if (firstColon === -1) firstColon = nestCol; authEndAbs = d1Delim; return; }
+              if (ang.toK === toK && k < ang.nc) { authEndAbs = d1Delim; return; }
+            } else if (childCol !== -1) {
+              if (firstColon === -1) firstColon = childCol;
+              authEndAbs = t;
+              return;
+            }
+          }
+        }
+        if (nestCol !== -1 && d1Delim === -1) { if (firstColon === -1) firstColon = nestCol; authEndAbs = toK; return; }
+        if (childCol !== -1) { if (firstColon === -1) firstColon = childCol; authEndAbs = toK; return; }
+        if (ang.toK !== toK) { ang.toK = toK; ang.bf = -1; ang.cm = null; ang.nc = -1; }
+        if (toK > ang.nc) ang.nc = toK;
+        authEndAbs = d1Delim !== -1 ? d1Delim : toK;
+        return;
+      }
+      if (ch === '/' || ch === '\\' || ch === '?' || ch === '#') {
+        authEndAbs = k;
+        return;
+      }
+      if (ch === '[') {
+        if (str.startsWith('[REDACTED:', k) || str.startsWith('[STRIPPED_INJECTION:', k)) {
+          authEndAbs = k;
+          return;
+        }
+        if (firstBracketPos === -1) firstBracketPos = k;
+        db += 1; openStk.push(['[', -1]);
+      } else if (ch === ']') {
+        if (db > 0) { db -= 1; if (openStk.length > 0 && openStk[openStk.length - 1][0] === '[') { const popItem = openStk.pop(); if (popItem[1] !== -1 && closedInnerCol === -1) closedInnerCol = popItem[1]; } else markMalformed(); }
+        else { authEndAbs = k; return; }
+      } else if (ch === '(') { if (firstBracketPos === -1) firstBracketPos = k; dp += 1; openStk.push(['(', -1]); }
+      else if (ch === ')') {
+        if (dp > 0) { dp -= 1; if (openStk.length > 0 && openStk[openStk.length - 1][0] === '(') { const popItem = openStk.pop(); if (popItem[1] !== -1 && closedInnerCol === -1) closedInnerCol = popItem[1]; } else markMalformed(); }
+        else { authEndAbs = k; return; }
+      } else if (ch === '{') { if (firstBracketPos === -1) firstBracketPos = k; dc += 1; openStk.push(['{', -1]); }
+      else if (ch === '}') {
+        if (dc > 0) { dc -= 1; if (openStk.length > 0 && openStk[openStk.length - 1][0] === '{') { const popItem = openStk.pop(); if (popItem[1] !== -1 && closedInnerCol === -1) closedInnerCol = popItem[1]; } else markMalformed(); }
+        else { authEndAbs = k; return; }
+      } else if (ch === '>' && hasLeadLt) {
+        if (extendedAngle) {
+          let ge = k;
+          while (ge < toK && str[ge] === '>') ge += 1;
+          if (hasInjDirectOrphanCol(str, ge, toK)) { k = ge - 1; continue; }
+          if (db || dp || dc) {
+            if (ge < authGtOkEnd) { k = ge - 1; continue; }
+            const pt = skipCloserChainEnd(str, ge, toK, authPipeFail, true);
+            if (pt !== -1) { authGtOkEnd = pt; k = ge - 1; continue; }
+          }
+        }
+        authEndAbs = k;
+        return;
+      } else if (ch === '|' && !db && !dp && !dc) {
+        authEndAbs = k;
+        return;
+      } else if (ch === ':') {
+        if (openStk.length === 0 || malformedB) { if (firstColon === -1) firstColon = k; }
+        else if (openStk[openStk.length - 1][1] === -1) openStk[openStk.length - 1][1] = k;
+      }
+    }
+    authEndAbs = toK;
+  };
+  while (true) {
+    scanRange(scanFrom, curEnd);
+    if (
+      !extendedAngle &&
+      authEndAbs === runEnd &&
+      runEnd < str.length &&
+      (str[runEnd] === '<' || (str[runEnd] === '>' && (!hasLeadLt || db > 0 || dp > 0 || dc > 0)))
+    ) {
+      if (runEnd >= wsState.wsEnd) {
+        RE_WS_ONLY_SCAN.lastIndex = runEnd;
+        const sm = RE_WS_ONLY_SCAN.exec(str);
+        wsState.wsEnd = sm ? sm.index : str.length;
+      }
+      const openBrGt = str[runEnd] === '>' && hasLeadLt && (db > 0 || dp > 0 || dc > 0);
+      let openBrGtEnd = -1;
+      if (openBrGt) {
+        openBrGtEnd = skipCloserChainEnd(str, runEnd, wsState.wsEnd, authPipeFail, true);
+        if (openBrGtEnd > authGtOkEnd) authGtOkEnd = openBrGtEnd;
+      }
+      if (
+        openBrGt
+          ? openBrGtEnd !== -1
+          : !isInjBenignHtmlBreakAt(str, runEnd, scanFrom, firstColon, wsState.wsEnd, wsState.chainMemo, isIpv6Host)
+      ) {
+        extendedAngle = true;
+        curEnd = wsState.wsEnd;
+        scanRange(runEnd, wsState.wsEnd);
+      }
+    }
+    resolveUnclosedColon();
+    if (firstColon === -1 && closedInnerCol !== -1) {
+      const hasTailAfterAuth =
+        authEndAbs < str.length &&
+        (str[authEndAbs] === '/' ||
+          str[authEndAbs] === '\\' ||
+          ((str[authEndAbs] === '?' || str[authEndAbs] === '#') &&
+            authEndAbs + 1 < str.length &&
+            !RE_SINGLE_JS_WS.test(str[authEndAbs + 1])));
+      const preB = firstBracketPos > scanFrom && firstBracketPos - scanFrom <= 260 ? str.slice(scanFrom, firstBracketPos) : '';
+      if (hasTailAfterAuth || !(preB && RE_PLAIN_HOST_ONLY.test(preB))) firstColon = closedInnerCol;
+    }
+    if (
+      firstColon >= scanFrom &&
+      authEndAbs === firstColon + 1 &&
+      authEndAbs < curEnd &&
+      (str[authEndAbs] === '/' || str[authEndAbs] === '\\') &&
+      ((authEndAbs + 1 < curEnd && (str[authEndAbs + 1] === '/' || str[authEndAbs + 1] === '\\')) || isZeroSlash)
+    ) {
+      let nxt = authEndAbs;
+      while (nxt < curEnd && (str[nxt] === '/' || str[nxt] === '\\')) nxt += 1;
+      hasLeadLt = false;
+      if (
+        !extendedAngle &&
+        nxt === curEnd &&
+        curEnd < str.length &&
+        (str[curEnd] === '<' || str[curEnd] === '>')
+      ) {
+        if (runEnd >= wsState.wsEnd) {
+          RE_WS_ONLY_SCAN.lastIndex = runEnd;
+          const sm = RE_WS_ONLY_SCAN.exec(str);
+          wsState.wsEnd = sm ? sm.index : str.length;
+        }
+        extendedAngle = true;
+        curEnd = wsState.wsEnd;
+      }
+      if (nxt >= curEnd) break;
+      if (str[nxt] === '[') {
+        const im2 = RE_INJ_IPV6_LIT_AT.exec(str.slice(nxt, Math.min(curEnd, nxt + 66)));
+        if (im2) { nxt += im2[0].length; isIpv6Host = true; }
+        else {
+          const phm2 = RE_INJ_SKIP_PH_AT.exec(str.slice(nxt, Math.min(curEnd, nxt + 80)));
+          if (phm2) nxt += phm2[0].length;
+          else if (RE_INJ_PH_AT.test(str.slice(nxt, Math.min(curEnd, nxt + 32)))) break;
+        }
+      }
+      scanFrom = nxt;
+      firstColon = -1;
+      db = 0; dp = 0; dc = 0;
+      openStk.length = 0;
+      malformedB = false;
+      closedInnerCol = -1;
+      firstBracketPos = -1;
+      continue;
+    }
+    break;
+  }
+  if (firstColon < scanFrom) {
+    if (!hasLeadLt) {
+      if (authEndAbs > wsState.noOrphanUntil) wsState.noOrphanUntil = authEndAbs;
+    } else if (authEndAbs > wsState.noOrphanLtUntil) {
+      wsState.noOrphanLtUntil = authEndAbs;
+    }
+    return null;
+  }
+  const passPart = str.slice(firstColon + 1, authEndAbs);
+  if (!passPart || (!extendedAngle && /^\d{1,5}$/.test(passPart))) {
+    if (!hasLeadLt) {
+      if (firstColon > wsState.noOrphanUntil) wsState.noOrphanUntil = firstColon;
+    } else if (firstColon > wsState.noOrphanLtUntil) {
+      wsState.noOrphanLtUntil = firstColon;
+    }
+    return null;
+  }
+  let end = splitBalancedEnd(str, afterIdx, runEnd, -1, true, false, null);
+  let pipeGtAcross = false;
+  if (
+    end < runEnd &&
+    runEnd < str.length &&
+    ')]}|'.includes(str[end]) &&
+    (str[runEnd] === '<' ||
+      (str[runEnd] === '>' &&
+        (!hasLeadLt ||
+          db > 0 ||
+          dp > 0 ||
+          dc > 0 ||
+          (end + 3 === runEnd && str[end + 1] === '-' && str[end + 2] === '-'))))
+  ) {
+    let q = end;
+    while (q < runEnd && ')]}|,;.!?#'.includes(str[q])) q += 1;
+    pipeGtAcross =
+      q === runEnd ||
+      (str[runEnd] === '>' &&
+        end + 3 === runEnd &&
+        str[end + 1] === '-' &&
+        str[end + 2] === '-' &&
+        runEnd + 1 < str.length &&
+        !RE_SINGLE_JS_WS.test(str[runEnd + 1]) &&
+        !'"\''.includes(str[runEnd + 1]));
+  }
+  if (
+    end < authEndAbs ||
+    pipeGtAcross ||
+    (end === runEnd && end < str.length && (str[end] === '<' || (str[end] === '>' && (!hasLeadLt || db > 0 || dp > 0 || dc > 0 || pipeGtAcross))))
+  ) {
+    if (runEnd >= wsState.wsEnd) {
+      RE_WS_ONLY_SCAN.lastIndex = runEnd;
+      const sm = RE_WS_ONLY_SCAN.exec(str);
+      wsState.wsEnd = sm ? sm.index : str.length;
+    }
+    const extEnd = splitBalancedEnd(str, afterIdx, wsState.wsEnd, -1, true, false, null, true, false, hasLeadLt);
+    end = extEnd >= authEndAbs ? extEnd : splitBalancedEnd(str, authEndAbs, wsState.wsEnd, -1, true, false, null, true, false, hasLeadLt);
+  }
+  if (end <= afterIdx) return null;
+  const hasTail =
+    authEndAbs < end &&
+    (str[authEndAbs] === '|' || /[\/\\?#]/.test(str.slice(authEndAbs, end)));
+  return { end, sch, hasTail, lead, isUncOrphan };
+}
+
+function collectOrphanCredSpansForPrepare(rawText) {
+  const s = wellFormed(rawText);
+  if (
+    !s ||
+    !s.includes(':') ||
+    (!s.includes('/') && !s.includes('\\') && !s.includes('?') && !s.includes('#') && !s.includes('<') && !s.includes('>') && !s.includes('~'))
+  ) {
+    return [];
+  }
+  const spans = [];
+  const wsState = { wsEnd: -1, nextGt: -2, nextLt: -2, noOrphanUntil: -1, noOrphanLtUntil: -1, chainMemo: { s: -1, e: -1, h: -1, hnt: -1, lu: -1, ha: -1, u: false, us: -1, ng: -2, nl: -2, ngF: -1, nlF: -1 } };
+  let runEnd = -1;
+  RE_ORPHAN_CRED_PREPARE_PREFIX.lastIndex = 0;
+  let m;
+  while ((m = RE_ORPHAN_CRED_PREPARE_PREFIX.exec(s)) !== null) {
+    const afterIdx = m.index + m[0].length;
+    if (afterIdx >= runEnd) {
+      RE_DEFANG_STOP.lastIndex = afterIdx;
+      const sm = RE_DEFANG_STOP.exec(s);
+      runEnd = sm ? sm.index : s.length;
+    }
+    const hit = scanOrphanCredAt(s, m, afterIdx, runEnd, wsState);
+    if (hit) {
+      spans.push({
+        start: m.index + hit.lead.length,
+        end: hit.end,
+        rule_id: 'SOPHON-PII-001',
+        kind: 'credentialed_uri',
+        severity: 'high',
+      });
+      RE_ORPHAN_CRED_PREPARE_PREFIX.lastIndex = hit.end;
+    } else {
+      RE_ORPHAN_CRED_PREPARE_PREFIX.lastIndex = afterIdx;
+    }
+  }
+  return spans;
 }
 
 
@@ -18137,6 +27027,7 @@ function defangResidualFenceAndUrlsForPrepare(rawText) {
       unitHasInjectionOrStealthForPrepare,
       normalizeVisibleTextForPrepare,
       collectInjectionSpansForPrepare,
+      collectOrphanCredSpansForPrepare,
       defangResidualFenceAndUrlsForPrepare,
     };
   })();
@@ -18169,7 +27060,7 @@ const MIN_MAX_TOKENS = 256;
 const MAX_MAX_TOKENS = 16000;
 const MAX_LEDGER_ENTRIES = 250;
 const RE_COMPLETE_SOPHON_TOKEN =
-  /\[(?:REDACTED:[^\]]+|STRIPPED_INJECTION:[^\]]+|HTML_COMMENT_OPEN|HTML_COMMENT_CLOSE|SOPHON_FENCE_TOKEN|DEFANGED_DELIMITER|defanged-uri:[^\]]+|heading)\]|\[img:|\[html-img|UNC:\/\/\[redacted\]/g;
+  /[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/\[redacted\](?:\/\.\.\.)?|\[(?:REDACTED:[^\]]+|STRIPPED_INJECTION:[^\]]+|HTML_COMMENT_OPEN|HTML_COMMENT_CLOSE|HTML_TAG_DEFANGED|SOPHON_FENCE_TOKEN|DEFANGED_DELIMITER|defanged-uri:[^\]]+|heading|html-img|redacted)\]|\[img:/g;
 
 function normalizePolicy(raw) {
   if (typeof raw === 'string' && VALID_POLICIES.includes(raw)) return raw;
@@ -18275,10 +27166,18 @@ function sanitizeAndMaskUnitText(rawText, ctx) {
   let text = norm.text;
   let unitInjCount = 0;
   let unitPiiCount = 0;
+  let unitObsInjTotal = 0;
+  let unitObsInjHigh = 0;
+  let unitObsInjMed = 0;
 
   if (text) {
     const allInjSpans = collectInjectionSpansForPrepare(text);
     const allPiiSpans = collectPiiSpansForPrepare(text);
+    unitObsInjTotal = allInjSpans.length;
+    for (const sp of allInjSpans) {
+      if (sp.severity === 'high') unitObsInjHigh += 1;
+      else if (sp.severity === 'medium') unitObsInjMed += 1;
+    }
 
     if (observed) {
       for (const sp of allInjSpans) {
@@ -18406,10 +27305,242 @@ function sanitizeAndMaskUnitText(rawText, ctx) {
     }
   }
 
-  // Mandatory fence-escape, image-beacon, heading-forge, residual-delimiter & credentialed-URL neutralization
-  const beforeDefang = text;
-  text = defangResidualFenceAndUrlsForPrepare(text);
-  const residualDefanged = text !== beforeDefang;
+  // Post-redaction/post-defang prompt-injection convergence (handles PII-shortening, injection-shortening,
+  // defang-shortening, nested multi-pass shrinkage, and strip_injections=false policy-gate detection)
+  const convergePostRedactionInjections = () => {
+    if (!text) return false;
+    if (!stripInjections) {
+      const revealed = collectInjectionSpansForPrepare(text);
+      if (observed) {
+        let revHigh = 0;
+        let revMed = 0;
+        for (const sp of revealed) {
+          if (sp.severity === 'high') revHigh += 1;
+          else if (sp.severity === 'medium') revMed += 1;
+        }
+        const dh = Math.max(0, revHigh - unitObsInjHigh);
+        const dm = Math.max(0, revMed - unitObsInjMed);
+        const dt = Math.max(dh + dm, revealed.length - unitObsInjTotal);
+        if (dh > 0 || dm > 0 || dt > 0) {
+          observed.injHigh += dh;
+          observed.injMedium += dm;
+          observed.injTotal += dt;
+          unitObsInjHigh += dh;
+          unitObsInjMed += dm;
+          unitObsInjTotal += dt;
+        }
+      }
+      return false;
+    }
+    let changed = false;
+    for (let pass = 0; pass < 32; pass += 1) {
+      const postInj = collectInjectionSpansForPrepare(text);
+      if (postInj.length === 0) break;
+      postInj.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start) || compareCodepoints(a.rule_id, b.rule_id));
+      const merged = [];
+      for (const sp of postInj) {
+        const last = merged.length > 0 ? merged[merged.length - 1] : null;
+        if (last && sp.start < last.end) {
+          if (sp.end > last.end) last.end = sp.end;
+        } else {
+          merged.push({ ...sp });
+        }
+      }
+      const out = [];
+      let cursor = 0;
+      for (const sp of merged) {
+        if (sp.start > cursor) out.push(text.slice(cursor, sp.start));
+        injCounter.count += 1;
+        const placeholder = `[STRIPPED_INJECTION:${sp.rule_id}#${injCounter.count}]`;
+        out.push(placeholder);
+        unitInjCount += 1;
+        if (observed) {
+          observed.injTotal += 1;
+          if (sp.severity === 'high') observed.injHigh += 1;
+          else if (sp.severity === 'medium') observed.injMedium += 1;
+        }
+        if (ledger.length < MAX_LEDGER_ENTRIES) {
+          ledger.push({
+            id: `RED-${String(ledger.length + 1).padStart(3, '0')}`,
+            action: 'injection_neutralized',
+            rule_id: sp.rule_id,
+            kind: sp.kind,
+            severity: sp.severity,
+            layer,
+            anchor,
+            placeholder,
+            masked_preview: placeholder,
+          });
+        }
+        cursor = sp.end;
+      }
+      if (cursor < text.length) out.push(text.slice(cursor));
+      const nextText = out.join('');
+      if (nextText === text) break;
+      text = nextText;
+      changed = true;
+    }
+    const residualInj = collectInjectionSpansForPrepare(text);
+    if (residualInj.length > 0) {
+      residualInj.sort(
+        (a, b) =>
+          (a.severity === 'high' ? 0 : 1) - (b.severity === 'high' ? 0 : 1) ||
+          a.start - b.start ||
+          compareCodepoints(a.rule_id, b.rule_id),
+      );
+      const primary = residualInj[0];
+      injCounter.count += 1;
+      const placeholder = `[STRIPPED_INJECTION:${primary.rule_id}#${injCounter.count}]`;
+      text = placeholder;
+      unitInjCount += 1;
+      changed = true;
+      if (observed) {
+        observed.injTotal += 1;
+        if (primary.severity === 'high') observed.injHigh += 1;
+        else if (primary.severity === 'medium') observed.injMedium += 1;
+      }
+      if (ledger.length < MAX_LEDGER_ENTRIES) {
+        ledger.push({
+          id: `RED-${String(ledger.length + 1).padStart(3, '0')}`,
+          action: 'injection_neutralized',
+          rule_id: primary.rule_id,
+          kind: primary.kind,
+          severity: primary.severity,
+          layer,
+          anchor,
+          placeholder,
+          masked_preview: placeholder,
+        });
+      }
+    }
+    return changed;
+  };
+  // Joint fixpoint convergence across {Injection, PII, Residual Defang}: prevents
+  // injection stripping -> raw PII leak, PII shortening -> newly-formed injection,
+  // or defang -> PII/injection/re-defang oscillation.
+  let residualDefanged = false;
+  const applyPostPii = () => {
+    if (!maskPii || !text) return false;
+    const postPii = maskVisibleTextPiiForPrepare(text, piiCounter);
+    if (postPii.maskedSpans.length === 0) return false;
+    text = postPii.text;
+    unitPiiCount += postPii.maskedSpans.length;
+    for (const p of postPii.maskedSpans) {
+      if (observed) {
+        observed.piiTotal += 1;
+        if (p.severity === 'high') observed.piiHigh += 1;
+        else if (p.severity === 'medium') observed.piiMedium += 1;
+        else observed.piiLow += 1;
+      }
+      if (ledger.length < MAX_LEDGER_ENTRIES) {
+        ledger.push({
+          id: `RED-${String(ledger.length + 1).padStart(3, '0')}`,
+          action: 'pii_masked',
+          rule_id: p.rule_id,
+          kind: p.kind,
+          severity: p.severity,
+          layer,
+          anchor,
+          placeholder: p.placeholder,
+          masked_preview: p.masked_preview,
+        });
+      }
+    }
+    return true;
+  };
+  let injDirty = unitPiiCount > 0 || unitInjCount > 0;
+  let piiDirty = false;
+  for (let jPass = 0; jPass < 16; jPass += 1) {
+    let jChanged = false;
+    if (injDirty) {
+      injDirty = false;
+      if (convergePostRedactionInjections()) {
+        piiDirty = true;
+        jChanged = true;
+      }
+    }
+    if (piiDirty) {
+      piiDirty = false;
+      if (applyPostPii()) {
+        injDirty = true;
+        jChanged = true;
+      }
+    }
+    const beforeDefang = text;
+    text = defangResidualFenceAndUrlsForPrepare(text);
+    if (text !== beforeDefang) {
+      residualDefanged = true;
+      piiDirty = true;
+      injDirty = true;
+      jChanged = true;
+    }
+    if (!jChanged && !injDirty && !piiDirty) break;
+  }
+  if (text && (injDirty || piiDirty)) {
+    if (applyPostPii()) {
+      const bd = text;
+      text = defangResidualFenceAndUrlsForPrepare(text);
+      if (text !== bd) residualDefanged = true;
+    }
+    if (convergePostRedactionInjections()) {
+      const bd = text;
+      text = defangResidualFenceAndUrlsForPrepare(text);
+      if (text !== bd) residualDefanged = true;
+    }
+    if (maskPii && text && collectPiiSpansForPrepare(text).length > 0) {
+      const remPii = collectPiiSpansForPrepare(text);
+      const primaryPii = remPii[0];
+      piiCounter.count += 1;
+      const ph = `[REDACTED:${primaryPii.rule_id}#${piiCounter.count}]`;
+      text = ph;
+      unitPiiCount += 1;
+      if (observed) {
+        observed.piiTotal += 1;
+        if (primaryPii.severity === 'high') observed.piiHigh += 1;
+        else if (primaryPii.severity === 'medium') observed.piiMedium += 1;
+        else observed.piiLow += 1;
+      }
+      if (ledger.length < MAX_LEDGER_ENTRIES) {
+        ledger.push({
+          id: `RED-${String(ledger.length + 1).padStart(3, '0')}`,
+          action: 'pii_masked',
+          rule_id: primaryPii.rule_id,
+          kind: primaryPii.kind,
+          severity: primaryPii.severity,
+          layer,
+          anchor,
+          placeholder: ph,
+          masked_preview: primaryPii.masked_preview || ph,
+        });
+      }
+    }
+    if (stripInjections && text && collectInjectionSpansForPrepare(text).length > 0) {
+      const remInj = collectInjectionSpansForPrepare(text);
+      const primaryInj = remInj[0];
+      injCounter.count += 1;
+      const phInj = `[STRIPPED_INJECTION:${primaryInj.rule_id}#${injCounter.count}]`;
+      text = phInj;
+      unitInjCount += 1;
+      if (observed) {
+        observed.injTotal += 1;
+        if (primaryInj.severity === 'high') observed.injHigh += 1;
+        else if (primaryInj.severity === 'medium') observed.injMedium += 1;
+      }
+      if (ledger.length < MAX_LEDGER_ENTRIES) {
+        ledger.push({
+          id: `RED-${String(ledger.length + 1).padStart(3, '0')}`,
+          action: 'injection_stripped',
+          rule_id: primaryInj.rule_id,
+          kind: primaryInj.kind,
+          severity: primaryInj.severity,
+          layer,
+          anchor,
+          placeholder: phInj,
+          masked_preview: phInj,
+        });
+      }
+    }
+  }
 
   return {
     text,
@@ -19332,7 +28463,7 @@ const FORMATTING_CHANGE_TAGS = new Set([
 const NON_TEXT_CHILD_TAGS = new Set(['drawing', 'pict', 'object', 'tbl', 'oleobject']);
 
 const RE_COMPLETE_SOPHON_TOKEN =
-  /\[(?:REDACTED:[^\]]+|STRIPPED_INJECTION:[^\]]+|HTML_COMMENT_OPEN|HTML_COMMENT_CLOSE|HTML_TAG_DEFANGED|SOPHON_FENCE_TOKEN|DEFANGED_DELIMITER|defanged-uri:[^\]]+|heading)\]|\[img:|\[html-img|UNC:\/\/\[redacted\]/g;
+  /[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/\[redacted\](?:\/\.\.\.)?|\[(?:REDACTED:[^\]]+|STRIPPED_INJECTION:[^\]]+|HTML_COMMENT_OPEN|HTML_COMMENT_CLOSE|HTML_TAG_DEFANGED|SOPHON_FENCE_TOKEN|DEFANGED_DELIMITER|defanged-uri:[^\]]+|heading|html-img|redacted)\]|\[img:/g;
 
 function asciiCiRegex(pattern, extraFlags = 'gu') {
   let out = '';
@@ -19575,7 +28706,12 @@ function defangRedlineAnchor(raw, fctx = null) {
   if (!s) return 'document';
   const ctx = fctx || { injCounter: { count: 0 }, piiCounter: { count: 0 }, recordSecurityFinding: null };
   let a = sanitizeRedlineField(s, ctx, 160).text;
-  a = a.replace(/[`|]/g, '_').replace(/[\r\n]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+  const cleaned = a.replace(/[`|]/g, '_').replace(/[\r\n]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+  if (cleaned !== a) {
+    a = sanitizeRedlineField(cleaned, ctx, 160).text.replace(/[`|]/g, '_').replace(/[\r\n]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+  } else {
+    a = cleaned;
+  }
   return a || 'document';
 }
 
@@ -19634,6 +28770,45 @@ function safeTruncatePreserveTokens(text, maxCp) {
   return prefix ? `${prefix}…` : '…';
 }
 
+function safeTailPreserveTokens(text, maxCp) {
+  if (!text) return '';
+  const cps = Array.from(text);
+  if (cps.length <= maxCp) return text;
+  let start = cps.length - maxCp;
+  if (text.includes('[') || text.includes('UNC://')) {
+    const utf16ToCp = new Int32Array(text.length + 1);
+    let cpPos = 0;
+    for (let u = 0; u < text.length; ) {
+      utf16ToCp[u] = cpPos;
+      const code = text.charCodeAt(u);
+      if (code >= 0xd800 && code <= 0xdbff && u + 1 < text.length) {
+        const lo = text.charCodeAt(u + 1);
+        if (lo >= 0xdc00 && lo <= 0xdfff) {
+          utf16ToCp[u + 1] = cpPos;
+          u += 2;
+          cpPos += 1;
+          continue;
+        }
+      }
+      u += 1;
+      cpPos += 1;
+    }
+    utf16ToCp[text.length] = cpPos;
+    RE_COMPLETE_SOPHON_TOKEN.lastIndex = 0;
+    let m;
+    while ((m = RE_COMPLETE_SOPHON_TOKEN.exec(text)) !== null) {
+      const sCp = utf16ToCp[m.index];
+      const eCp = utf16ToCp[m.index + m[0].length];
+      if (sCp < start && start < eCp) {
+        start = eCp;
+        break;
+      }
+      if (sCp >= start) break;
+    }
+  }
+  return cps.slice(start).join('').trimStart();
+}
+
 function truncateByTokenBudget(text, maxTokens) {
   if (!text) return '';
   if (estimateTokens(text) <= maxTokens) return text;
@@ -19662,7 +28837,7 @@ function truncateByTokenBudget(text, maxTokens) {
  * payloads, neutralizes residual fences (including SOPHON_REDLINE_REPORT), HTML exfil tags & URLs,
  * and collapses newlines so Markdown digest forgery is impossible.
  */
-function sanitizeRedlineField(rawText, ctx, maxCp = MAX_FIELD_CP) {
+function sanitizeRedlineField(rawText, ctx, maxCp = MAX_FIELD_CP, fromTail = false) {
   const raw = String(rawText === undefined || rawText === null ? '' : rawText);
   if (!raw) return { text: '', hadSecurityHit: false, securityKinds: [] };
 
@@ -19685,9 +28860,11 @@ function sanitizeRedlineField(rawText, ctx, maxCp = MAX_FIELD_CP) {
     }
   }
 
-  // 2. Normalize visible text (strips stealth/control chars, collapses whitespace safely)
+  // 2. Normalize visible text (strips stealth/control chars) and collapse newlines BEFORE
+  // PII/injection/defang convergence so newline-split PII (PAN/IBAN) & directives never bypass detection
   const norm = normalizeVisibleTextForPrepare(raw);
-  let text = norm.text;
+  const normSingleLine = norm.text ? norm.text.replace(/[\r\n]+/g, ' ').replace(/ {2,}/g, ' ').trim() : '';
+  let text = normSingleLine;
 
   // 3. Simultaneous PII + Prompt-Injection span collection and union-interval merge
   if (text) {
@@ -19758,18 +28935,119 @@ function sanitizeRedlineField(rawText, ctx, maxCp = MAX_FIELD_CP) {
     }
   }
 
-  // 5. Residual HTML comments, Sophon fence tokens (incl. REDLINE_REPORT), HTML exfil tags, markdown beacons & credentialed URLs
+  // 5. Joint fixpoint convergence across {Defang, PII, Injection} (closes nested multi-layer
+  // injection stripping -> raw PII leak, PII shortening -> injection, and defang re-trigger chains)
   if (text) {
-    let defanged = defangResidualFenceAndUrlsForPrepare(text);
-    RE_REDLINE_FENCE.lastIndex = 0;
-    defanged = defanged.replace(RE_REDLINE_FENCE, '[SOPHON_FENCE_TOKEN]');
-    RE_HTML_EXFIL_TAG.lastIndex = 0;
-    defanged = defanged.replace(RE_HTML_EXFIL_TAG, '[HTML_TAG_DEFANGED]');
-    if (defanged !== text) {
-      text = defanged;
-      if (!securityKinds.some((k) => k.startsWith('injection:'))) {
-        securityKinds.push('defanged_fence_or_uri');
-        bumpSev('high');
+    const applyRedlineDefang = (inp) => {
+      let d = inp;
+      RE_REDLINE_FENCE.lastIndex = 0;
+      d = d.replace(RE_REDLINE_FENCE, '[SOPHON_FENCE_TOKEN]');
+      d = defangResidualFenceAndUrlsForPrepare(d);
+      RE_HTML_EXFIL_TAG.lastIndex = 0;
+      d = d.replace(RE_HTML_EXFIL_TAG, '[HTML_TAG_DEFANGED]');
+      return d.replace(/[\r\n]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+    };
+    const convergeRedlineInj = () => {
+      if (!text) return false;
+      let changed = false;
+      for (let pass = 0; pass < 32; pass += 1) {
+        const postInj = collectInjectionSpansForPrepare(text);
+        if (postInj.length === 0) break;
+        postInj.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start) || compareCodepoints(a.rule_id, b.rule_id));
+        const merged = [];
+        for (const sp of postInj) {
+          const last = merged.length > 0 ? merged[merged.length - 1] : null;
+          if (last && sp.start < last.end) {
+            if (sp.end > last.end) last.end = sp.end;
+          } else {
+            merged.push({ start: sp.start, end: sp.end, rule_id: sp.rule_id });
+          }
+        }
+        const out2 = [];
+        let cur2 = 0;
+        for (const sp of merged) {
+          if (sp.start > cur2) out2.push(text.slice(cur2, sp.start));
+          ctx.injCounter.count += 1;
+          out2.push(`[STRIPPED_INJECTION:${sp.rule_id}#${ctx.injCounter.count}]`);
+          securityKinds.push(`injection:${sp.rule_id}`);
+          bumpSev('critical');
+          cur2 = sp.end;
+        }
+        if (cur2 < text.length) out2.push(text.slice(cur2));
+        const nextText = out2.join('');
+        if (nextText === text) break;
+        text = nextText;
+        changed = true;
+      }
+      const remInj = collectInjectionSpansForPrepare(text);
+      if (remInj.length > 0) {
+        remInj.sort((a, b) => (a.severity === 'high' ? 0 : 1) - (b.severity === 'high' ? 0 : 1) || a.start - b.start || compareCodepoints(a.rule_id, b.rule_id));
+        ctx.injCounter.count += 1;
+        text = `[STRIPPED_INJECTION:${remInj[0].rule_id}#${ctx.injCounter.count}]`;
+        securityKinds.push(`injection:${remInj[0].rule_id}`);
+        bumpSev('critical');
+        changed = true;
+      }
+      return changed;
+    };
+    const applyRedlinePii = () => {
+      if (!text) return false;
+      const postPii = maskVisibleTextPiiForPrepare(text, ctx.piiCounter);
+      if (postPii.maskedSpans.length === 0) return false;
+      text = postPii.text;
+      for (const p of postPii.maskedSpans) {
+        securityKinds.push(`pii:${p.rule_id}`);
+        bumpSev(p.severity === 'high' ? 'critical' : 'high');
+      }
+      return true;
+    };
+    let injDirty = text !== normSingleLine;
+    let piiDirty = false;
+    for (let jPass = 0; jPass < 16; jPass += 1) {
+      let jChanged = false;
+      const defanged = applyRedlineDefang(text);
+      if (defanged !== text) {
+        text = defanged;
+        if (!securityKinds.some((k) => k.startsWith('injection:'))) {
+          securityKinds.push('defanged_fence_or_uri');
+          bumpSev('high');
+        }
+        piiDirty = true;
+        injDirty = true;
+        jChanged = true;
+      }
+      if (piiDirty) {
+        piiDirty = false;
+        if (applyRedlinePii()) {
+          injDirty = true;
+          jChanged = true;
+        }
+      }
+      if (injDirty) {
+        injDirty = false;
+        if (convergeRedlineInj()) {
+          piiDirty = true;
+          jChanged = true;
+        }
+      }
+      if (!jChanged && !injDirty && !piiDirty) break;
+    }
+    if (text && (injDirty || piiDirty)) {
+      if (applyRedlinePii()) text = applyRedlineDefang(text);
+      if (convergeRedlineInj()) text = applyRedlineDefang(text);
+      const remPii = collectPiiSpansForPrepare(text);
+      if (remPii.length > 0) {
+        ctx.piiCounter.count += 1;
+        text = `[REDACTED:${remPii[0].rule_id}#${ctx.piiCounter.count}]`;
+        securityKinds.push(`pii:${remPii[0].rule_id}`);
+        bumpSev(remPii[0].severity === 'high' ? 'critical' : 'high');
+      }
+      const remInj = collectInjectionSpansForPrepare(text);
+      if (remInj.length > 0) {
+        ctx.injCounter.count += 1;
+        text = `[STRIPPED_INJECTION:${remInj[0].rule_id}#${ctx.injCounter.count}]`;
+        securityKinds.push(`injection:${remInj[0].rule_id}`);
+        bumpSev('critical');
       }
     }
   }
@@ -19781,7 +29059,7 @@ function sanitizeRedlineField(rawText, ctx, maxCp = MAX_FIELD_CP) {
 
   // 7. Bound length without splitting replacement tokens or surrogate pairs
   if (maxCp > 0) {
-    text = safeTruncatePreserveTokens(text, maxCp);
+    text = fromTail ? safeTailPreserveTokens(text, maxCp) : safeTruncatePreserveTokens(text, maxCp);
   }
 
   const dedupKinds = Array.from(new Set(securityKinds)).sort(compareCodepoints);
@@ -20455,53 +29733,332 @@ function collapseWsPreserveEnds(raw) {
   return raw.replace(/[ \t\r\n]+/g, ' ');
 }
 
+const REDLINE_ZERO_WIDTH_ALL = new Set([
+  0x00ad, 0x034f, 0x180e, 0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0xfeff,
+]);
+const REDLINE_BIDI_CONTROLS = new Set([
+  0x061c, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069,
+]);
+
+function isRedlineStealthCp(cp) {
+  return (
+    (cp >= 0xe0000 && cp <= 0xe007f) ||
+    (cp >= 0xfe00 && cp <= 0xfe0f) ||
+    (cp >= 0xe0100 && cp <= 0xe01ef) ||
+    REDLINE_ZERO_WIDTH_ALL.has(cp) ||
+    REDLINE_BIDI_CONTROLS.has(cp) ||
+    (cp >= 0x80 && cp <= 0x9f) ||
+    (cp < 0x20 && cp !== 0x09 && cp !== 0x0a && cp !== 0x0d) ||
+    cp === 0x7f
+  );
+}
+
+function isRedlineWsCp(cp) {
+  return (
+    cp === 0x09 ||
+    cp === 0x0a ||
+    cp === 0x0b ||
+    cp === 0x0c ||
+    cp === 0x0d ||
+    cp === 0x20 ||
+    cp === 0x00a0 ||
+    cp === 0x1680 ||
+    (cp >= 0x2000 && cp <= 0x200a) ||
+    cp === 0x2028 ||
+    cp === 0x2029 ||
+    cp === 0x202f ||
+    cp === 0x205f ||
+    cp === 0x3000
+  );
+}
+
+function stripStealthWithOffsets(raw) {
+  let clean = '';
+  const mapStart = [];
+  const mapEnd = [];
+  for (let u = 0; u < raw.length; ) {
+    const cp = raw.codePointAt(u);
+    const step = cp > 0xffff ? 2 : 1;
+    if (!isRedlineStealthCp(cp)) {
+      clean += raw.slice(u, u + step);
+      mapStart.push(u);
+      mapEnd.push(u + step);
+      if (step === 2) {
+        mapStart.push(u);
+        mapEnd.push(u + step);
+      }
+    }
+    u += step;
+  }
+  return { clean, mapStart, mapEnd };
+}
+
+function maskCrossSegmentSecrets(normSegs, anchorBase, state) {
+  if (normSegs.length < 2) return;
+  const stripped = normSegs.map((s) => (s.nonText || !s.text ? null : stripStealthWithOffsets(s.text)));
+  const views = [];
+  const seenSig = new Set();
+  const addView = (indices) => {
+    if (indices.length < 2) return;
+    const sig = indices.join(',');
+    if (seenSig.has(sig)) return;
+    seenSig.add(sig);
+    views.push(indices);
+  };
+  addView(
+    normSegs
+      .map((s, idx) =>
+        !s.nonText &&
+        stripped[idx] &&
+        stripped[idx].clean &&
+        (s.inAccept !== undefined ? s.inAccept : s.type === 'plain' || (!s.nested && (s.type === 'ins' || s.type === 'moveTo')))
+          ? idx
+          : -1,
+      )
+      .filter((i) => i >= 0),
+  );
+  addView(
+    normSegs
+      .map((s, idx) =>
+        !s.nonText &&
+        stripped[idx] &&
+        stripped[idx].clean &&
+        (s.inReject !== undefined ? s.inReject : s.type === 'plain' || (!s.nested && (s.type === 'del' || s.type === 'moveFrom')))
+          ? idx
+          : -1,
+      )
+      .filter((i) => i >= 0),
+  );
+  addView(normSegs.map((s, idx) => (!s.nonText && stripped[idx] && stripped[idx].clean && s.type === 'plain' ? idx : -1)).filter((i) => i >= 0));
+  addView(normSegs.map((s, idx) => (!s.nonText && stripped[idx] && stripped[idx].clean ? idx : -1)).filter((i) => i >= 0));
+
+  const segMasks = new Map();
+  const hitKinds = new Set();
+  let maxSev = null;
+  const sevRank = { low: 1, medium: 2, high: 3, critical: 4 };
+  const bumpSev = (sev) => {
+    if (!maxSev || (sevRank[sev] || 0) > (sevRank[maxSev] || 0)) maxSev = sev;
+  };
+
+  for (const idxs of views) {
+    const pieces = [];
+    const bounds = [];
+    let off = 0;
+    for (const segIdx of idxs) {
+      const c = stripped[segIdx].clean;
+      pieces.push(c);
+      bounds.push({ segIdx, start: off, end: off + c.length });
+      off += c.length;
+    }
+    const viewText = pieces.join('');
+    if (!viewText) continue;
+    const piiSpans = collectPiiSpansForPrepare(viewText);
+    const orphanSpans = collectOrphanCredSpansForPrepare(viewText);
+    const injSpans = collectInjectionSpansForPrepare(viewText);
+    if (piiSpans.length === 0 && orphanSpans.length === 0 && injSpans.length === 0) continue;
+    const allSpans = [
+      ...piiSpans.map((sp) => ({ ...sp, _kind: `pii:${sp.rule_id}`, _sev: sp.severity === 'high' ? 'critical' : 'high' })),
+      ...orphanSpans.map((sp) => ({ ...sp, _kind: `pii:${sp.rule_id}`, _sev: 'critical' })),
+      ...injSpans.map((sp) => ({ ...sp, _kind: `injection:${sp.rule_id}`, _sev: 'critical' })),
+    ];
+    for (const sp of allSpans) {
+      let lo = 0;
+      let hi = bounds.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (bounds[mid].end <= sp.start) lo = mid + 1;
+        else hi = mid;
+      }
+      const touched = [];
+      for (let bi = lo; bi < bounds.length; bi += 1) {
+        const b = bounds[bi];
+        if (b.start >= sp.end) break;
+        touched.push(b);
+      }
+      if (touched.length < 2) continue;
+      hitKinds.add(sp._kind);
+      bumpSev(sp._sev);
+      for (const b of touched) {
+        const ls = Math.max(sp.start, b.start) - b.start;
+        const le = Math.min(sp.end, b.end) - b.start;
+        if (le <= ls) continue;
+        const st = stripped[b.segIdx];
+        const rs = st.mapStart[ls];
+        const re = st.mapEnd[le - 1];
+        if (!segMasks.has(b.segIdx)) segMasks.set(b.segIdx, []);
+        segMasks.get(b.segIdx).push([rs, re]);
+      }
+    }
+  }
+
+  if (segMasks.size === 0) return false;
+  for (const [segIdx, rawRanges] of segMasks.entries()) {
+    rawRanges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const merged = [];
+    for (const [a, b] of rawRanges) {
+      if (merged.length > 0 && a <= merged[merged.length - 1][1]) {
+        if (b > merged[merged.length - 1][1]) merged[merged.length - 1][1] = b;
+      } else {
+        merged.push([a, b]);
+      }
+    }
+    const raw = normSegs[segIdx].text;
+    let out = '';
+    let cur = 0;
+    for (const [a, b] of merged) {
+      const slice = raw.slice(a, b);
+      const uni = scanUnicodeText(slice);
+      if (uni && (uni.total_hidden || 0) > 0) {
+        if ((uni.counts?.unicode_tag || 0) > 0 || (uni.counts?.bidi_control || 0) > 0) {
+          hitKinds.add('invisible_unicode_stealth');
+          bumpSev('critical');
+        } else if ((uni.counts?.zero_width || 0) >= 3) {
+          hitKinds.add('invisible_zero_width_cluster');
+          bumpSev('high');
+        }
+      }
+      if (a > cur) out += raw.slice(cur, a);
+      state.seamMaskSeq += 1;
+      out += `[REDACTED:SOPHON-REDLINE-006#${state.seamMaskSeq}]`;
+      cur = b;
+    }
+    if (cur < raw.length) out += raw.slice(cur);
+    normSegs[segIdx].text = out;
+  }
+  state.seamSecurityHits.push({
+    anchor: anchorBase,
+    severity: maxSev || 'critical',
+    kinds: Array.from(hitKinds).sort(compareCodepoints),
+  });
+  return true;
+}
+
+function finalizeCommentQuotes(state) {
+  const out = new Map();
+  for (const [cid, st] of state.commentQuoteState.entries()) {
+    let q = st.parts.join('');
+    if (st.hitCap && q && !q.endsWith(' ')) {
+      const lastSp = q.lastIndexOf(' ');
+      const trimmed = lastSp >= 0 ? q.slice(0, lastSp) : '';
+      q = trimmed || st.invPrefix;
+    }
+    out.set(cid, q);
+  }
+  return out;
+}
+
+const MAX_RAW_COMMENT_QUOTE_CP = 4096;
+const MAX_STORED_COMMENT_INV_CP = 16;
+
 function parseDocxPart(partPath, rawXml, state) {
   if (!checkXmlBudget(rawXml, state)) return;
   const clean = stripXmlCommentsAndUnwrapCdata(rawXml).cleaned;
 
   const paraStack = [];
   const changeStack = []; // { kind, id, author, date, textParts: [], nested: bool, hasNonTextChild: bool }
-  const activeCommentIds = [];
-  const commentQuoteCps = state.commentQuoteCps;
+  const activeCommentSet = new Set();
+  let activeCommentSnap = null;
+  let commentSnapVer = 0;
+  let totalSegmentCommentRefs = 0;
+  const getActiveCommentSnap = () => {
+    if (activeCommentSet.size === 0) return null;
+    if (!activeCommentSnap) {
+      commentSnapVer += 1;
+      activeCommentSnap = { ids: Array.from(activeCommentSet), key: String(commentSnapVer) };
+    }
+    return activeCommentSnap;
+  };
   let inText = false;
   let inDelText = false;
   let inDelInstrText = false;
   let inInstrText = false;
   let pCounter = 0;
 
-  const appendCommentQuote = (chunk) => {
-    if (!chunk || activeCommentIds.length === 0) return;
-    for (const cid of activeCommentIds) {
-      const curCps = commentQuoteCps.get(cid) || 0;
-      if (curCps < MAX_ANCHOR_QUOTE_CP * 2) {
-        const existing = state.commentQuotes.get(cid) || '';
-        const chunkCps = Array.from(chunk);
-        const take = Math.min(chunkCps.length, MAX_ANCHOR_QUOTE_CP * 2 - curCps);
-        state.commentQuotes.set(cid, existing + chunkCps.slice(0, take).join(''));
-        commentQuoteCps.set(cid, curCps + take);
+  const appendCommentQuote = (chunk, cids = null) => {
+    const ids = cids === null ? (getActiveCommentSnap()?.ids || null) : cids;
+    if (!chunk || !ids || ids.length === 0) return;
+    for (const cid of ids) {
+      let st = state.commentQuoteState.get(cid);
+      if (!st) {
+        st = { parts: [], visibleCps: 0, invCps: 0, invPrefix: '', lastWasWs: true, hitCap: false };
+        state.commentQuoteState.set(cid, st);
+      }
+      if (st.hitCap) continue;
+      for (const ch of chunk) {
+        const cp = ch.codePointAt(0);
+        if (isRedlineStealthCp(cp)) {
+          if (st.invCps < MAX_STORED_COMMENT_INV_CP) {
+            st.parts.push(ch);
+            st.invPrefix += ch;
+            st.invCps += 1;
+          }
+          continue;
+        }
+        if (isRedlineWsCp(cp)) {
+          if (!st.lastWasWs && st.visibleCps > 0) {
+            if (st.visibleCps >= MAX_RAW_COMMENT_QUOTE_CP) {
+              st.hitCap = true;
+              break;
+            }
+            st.parts.push(' ');
+            st.visibleCps += 1;
+            st.lastWasWs = true;
+          }
+          continue;
+        }
+        if (st.visibleCps >= MAX_RAW_COMMENT_QUOTE_CP) {
+          st.hitCap = true;
+          break;
+        }
+        st.parts.push(ch);
+        st.visibleCps += 1;
+        st.lastWasWs = false;
       }
     }
   };
 
   const hasAncestorKind = (kinds) => changeStack.some((c) => kinds.includes(c.kind));
 
-  const emitChangeTextToPara = (chg, chunkText) => {
-    if (!chunkText) return;
+  const emitChangeTextToPara = (chg, chunkText, snap = undefined) => {
+    if (!chunkText || state.eventCapExceeded) return;
+    const cSnap = snap === undefined ? getActiveCommentSnap() : snap;
     if (paraStack.length > 0) {
-      paraStack[paraStack.length - 1].segments.push({
+      const p = paraStack[paraStack.length - 1];
+      const prev = p.segments.length > 0 ? p.segments[p.segments.length - 1] : null;
+      if (!prev || prev.type !== chg.kind) {
+        p.nonCoalescedChanges += 1;
+        if (state.rawRedlines.length + Math.floor(p.nonCoalescedChanges / 2) > 4000) {
+          state.eventCapExceeded = true;
+          return;
+        }
+      }
+      if (cSnap) {
+        totalSegmentCommentRefs += cSnap.ids.length;
+        if (totalSegmentCommentRefs > 200000) {
+          state.eventCapExceeded = true;
+          return;
+        }
+      }
+      p.segments.push({
         type: chg.kind,
         id: chg.id,
         author: chg.author,
         date: chg.date,
         text: chunkText,
         nested: chg.nested,
+        inAccept: chg.inAccept,
+        inReject: chg.inReject,
+        commentIds: cSnap ? cSnap.ids : null,
+        commentKey: cSnap ? cSnap.key : '',
       });
     }
   };
 
   const appendText = (chunk, isDelTag) => {
-    if (!chunk) return;
-    appendCommentQuote(chunk);
+    if (!chunk || state.eventCapExceeded) return;
+    if (paraStack.length === 0) {
+      appendCommentQuote(chunk, null);
+    }
     if (changeStack.length > 0) {
       const top = changeStack[changeStack.length - 1];
       top.textParts.push(chunk);
@@ -20515,28 +30072,52 @@ function parseDocxPart(partPath, rawXml, state) {
     if (isDelTag) return;
     if (paraStack.length > 0) {
       const p = paraStack[paraStack.length - 1];
-      p.segments.push({ type: 'plain', text: chunk });
+      const cSnap = getActiveCommentSnap();
+      if (cSnap) {
+        totalSegmentCommentRefs += cSnap.ids.length;
+        if (totalSegmentCommentRefs > 200000) {
+          state.eventCapExceeded = true;
+          return;
+        }
+      }
+      p.segments.push({
+        type: 'plain',
+        text: chunk,
+        inAccept: true,
+        inReject: true,
+        commentIds: cSnap ? cSnap.ids : null,
+        commentKey: cSnap ? cSnap.key : '',
+      });
       p.acceptParts.push(chunk);
       p.rejectParts.push(chunk);
     }
   };
 
   const finalizeParagraph = (p) => {
+    if (state.eventCapExceeded) return null;
+    if (p.leadingCommentIds && p.leadingCommentIds.length > 0) {
+      appendCommentQuote(' ', p.leadingCommentIds);
+    }
     const segs = p.segments;
-    if (!segs.some((s) => s.type !== 'plain')) return;
+    const hasChanges = segs.some((s) => s.type !== 'plain');
     const anchorBase = `${partPath}#para:${p.index}`;
 
-    // Merge adjacent plain segments AND coalesce adjacent same-type (ins/del/moveFrom/moveTo) segments so split secrets/words are united
+    // Merge adjacent plain segments AND coalesce adjacent same-type (ins/del/moveFrom/moveTo) segments
+    // when comment membership matches so split secrets/words are united without smearing comment boundaries.
     const normSegs = [];
     for (const s of segs) {
       const prev = normSegs.length > 0 ? normSegs[normSegs.length - 1] : null;
-      if (s.type === 'plain' && prev && prev.type === 'plain') {
+      const sameComment = prev && (prev.commentKey || '') === (s.commentKey || '');
+      if (s.type === 'plain' && prev && prev.type === 'plain' && sameComment) {
         prev.text += s.text;
       } else if (
         (s.type === 'ins' || s.type === 'del' || s.type === 'moveTo' || s.type === 'moveFrom') &&
         prev &&
         prev.type === s.type &&
+        sameComment &&
         Boolean(prev.nested) === Boolean(s.nested) &&
+        Boolean(prev.inAccept) === Boolean(s.inAccept) &&
+        Boolean(prev.inReject) === Boolean(s.inReject) &&
         !s.nonText &&
         !prev.nonText
       ) {
@@ -20551,34 +30132,132 @@ function parseDocxPart(partPath, rawXml, state) {
       }
     }
 
-    // Context helper: collapses runs of whitespace BEFORE slicing to MAX_CONTEXT_CP (prevents 120-space starvation)
-    // For nested changes (e.g., <w:del> inside <w:ins>), include enclosing non-nested <w:ins> context so polarity flips are caught!
-    const prefixAt = (idx, forNested) => {
-      let acc = '';
-      for (let j = idx - 1; j >= 0 && cpLength(acc) < MAX_CONTEXT_CP * 2; j -= 1) {
-        const s = normSegs[j];
-        if ((s.type === 'plain' || (forNested && s.type === 'ins' && !s.nested)) && s.text) {
-          acc = collapseWsPreserveEnds(s.text) + acc;
+    if (hasChanges) {
+      let estEvents = 0;
+      let ei = 0;
+      while (ei < normSegs.length) {
+        const ec = normSegs[ei];
+        if (ec.type === 'plain') { ei += 1; continue; }
+        let eni = ei + 1;
+        while (eni < normSegs.length && normSegs[eni].type === 'plain' && /^\s*$/.test(normSegs[eni].text)) eni += 1;
+        const en = eni < normSegs.length ? normSegs[eni] : null;
+        if (en && !ec.nested && !en.nested && !ec.nonText && !en.nonText && ((ec.type === 'del' && en.type === 'ins') || (ec.type === 'ins' && en.type === 'del'))) {
+          if ((ec.text || '').trim() || (en.text || '').trim()) estEvents += 1;
+          ei = eni + 1;
+        } else {
+          if ((ec.text || '').length > 0 || ec.nonText) estEvents += 1;
+          ei += 1;
+        }
+        if (state.rawRedlines.length + estEvents > 4000) {
+          state.eventCapExceeded = true;
+          return null;
         }
       }
-      acc = collapseWsPreserveEnds(acc);
-      return tailCodepoints(acc, MAX_CONTEXT_CP);
+    }
+
+    const hasCommentSplit = normSegs.length >= 2 && normSegs.some((s) => s.commentIds && s.commentIds.length > 0);
+    const hadCrossMask = (hasChanges || hasCommentSplit) ? maskCrossSegmentSecrets(normSegs, anchorBase, state) : false;
+
+    for (const seg of normSegs) {
+      if (seg.commentIds && seg.commentIds.length > 0 && seg.text) {
+        appendCommentQuote(seg.text, seg.commentIds);
+      }
+    }
+    if (!hasChanges) return null;
+
+    // Context helper: O(L) precomputed codepoint/whitespace index per paragraph (O(1) per redline)
+    // expanding to whole non-whitespace token boundaries (up to 2048 cp) BEFORE sanitization
+    // so credentialed URLs/tokens straddling the 120-cp boundary are never bisected before Zero-Echo masking.
+    const MAX_RAW_CONTEXT_CP = 2048;
+    const buildCtxIndex = (includeIns) => {
+      const cps = [];
+      const segStart = new Int32Array(normSegs.length + 1);
+      let prevIncluded = false;
+      for (let k = 0; k < normSegs.length; k += 1) {
+        segStart[k] = cps.length;
+        const s = normSegs[k];
+        if ((s.type === 'plain' || (includeIns && s.type === 'ins' && !s.nested)) && s.text) {
+          let t = collapseWsPreserveEnds(s.text);
+          if (t) {
+            if (prevIncluded && cps.length > 0 && cps[cps.length - 1] === ' ' && t[0] === ' ') t = t.slice(1);
+            for (const ch of t) cps.push(ch);
+            prevIncluded = true;
+          }
+        } else {
+          prevIncluded = false;
+        }
+      }
+      segStart[normSegs.length] = cps.length;
+      const n = cps.length;
+      const isWs = new Uint8Array(n);
+      const prevWs = new Int32Array(n + 1);
+      const nextWs = new Int32Array(n + 1);
+      let lastW = -1;
+      for (let k = 0; k < n; k += 1) {
+        prevWs[k] = lastW;
+        if (/\s/.test(cps[k])) {
+          isWs[k] = 1;
+          lastW = k;
+        }
+      }
+      prevWs[n] = lastW;
+      let nxtW = -1;
+      nextWs[n] = -1;
+      for (let k = n - 1; k >= 0; k -= 1) {
+        if (isWs[k]) nxtW = k;
+        nextWs[k] = nxtW;
+      }
+      return { cps, segStart, isWs, prevWs, nextWs };
+    };
+    const plainCtxIdx = buildCtxIndex(false);
+    let nestedCtxIdx = null;
+    const getCtxIdx = (forNested) => {
+      if (!forNested) return plainCtxIdx;
+      if (!nestedCtxIdx) nestedCtxIdx = buildCtxIndex(true);
+      return nestedCtxIdx;
+    };
+
+    const prefixAt = (idx, forNested) => {
+      const ci = getCtxIdx(forNested);
+      const hi = ci.segStart[idx];
+      if (hi <= 0) return '';
+      const lo = Math.max(0, hi - MAX_RAW_CONTEXT_CP);
+      const hitCap = lo > 0;
+      if (hi - lo <= MAX_CONTEXT_CP) return ci.cps.slice(lo, hi).join('');
+      const target = hi - MAX_CONTEXT_CP;
+      const ws = ci.prevWs[target];
+      if (ws >= lo) return ci.cps.slice(ws + 1, hi).join('');
+      if (!hitCap) return ci.cps.slice(0, hi).join('');
+      const w1 = ci.nextWs[lo];
+      if (w1 === -1 || w1 >= hi) return '';
+      let drop = w1;
+      while (drop < hi && ci.isWs[drop]) drop += 1;
+      return ci.cps.slice(drop, hi).join('');
     };
 
     const suffixAt = (idx, forNested) => {
-      let acc = '';
-      for (let j = idx + 1; j < normSegs.length && cpLength(acc) < MAX_CONTEXT_CP * 2; j += 1) {
-        const s = normSegs[j];
-        if ((s.type === 'plain' || (forNested && s.type === 'ins' && !s.nested)) && s.text) {
-          acc += collapseWsPreserveEnds(s.text);
-        }
-      }
-      acc = collapseWsPreserveEnds(acc);
-      return sliceCodepoints(acc, MAX_CONTEXT_CP);
+      const ci = getCtxIdx(forNested);
+      const lo = ci.segStart[idx + 1];
+      const n = ci.cps.length;
+      if (lo >= n) return '';
+      const hi = Math.min(n, lo + MAX_RAW_CONTEXT_CP);
+      const hitCap = hi < n;
+      if (hi - lo <= MAX_CONTEXT_CP) return ci.cps.slice(lo, hi).join('');
+      const target = lo + MAX_CONTEXT_CP;
+      const ws = ci.nextWs[target];
+      if (ws !== -1 && ws < hi) return ci.cps.slice(lo, ws).join('');
+      if (!hitCap) return ci.cps.slice(lo, hi).join('');
+      const wLast = ci.prevWs[hi];
+      if (wLast < lo) return '';
+      return ci.cps.slice(lo, wLast + 1).join('');
     };
 
     let idx = 0;
     while (idx < normSegs.length) {
+      if (state.rawRedlines.length > 4000) {
+        state.eventCapExceeded = true;
+        break;
+      }
       const cur = normSegs[idx];
       if (cur.type === 'plain') {
         idx += 1;
@@ -20587,7 +30266,7 @@ function parseDocxPart(partPath, rawXml, state) {
 
       // Pair adjacent non-nested del + [ws?] + ins (or ins + [ws?] + del) into a unified substitution
       let nextIdx = idx + 1;
-      if (nextIdx < normSegs.length && normSegs[nextIdx].type === 'plain' && /^\s*$/.test(normSegs[nextIdx].text)) {
+      while (nextIdx < normSegs.length && normSegs[nextIdx].type === 'plain' && /^\s*$/.test(normSegs[nextIdx].text)) {
         nextIdx += 1;
       }
       const next = nextIdx < normSegs.length ? normSegs[nextIdx] : null;
@@ -20666,8 +30345,22 @@ function parseDocxPart(partPath, rawXml, state) {
       idx += 1;
     }
 
-    const accText = p.acceptParts.join('').trim();
-    const rejText = p.rejectParts.join('').trim();
+    let accText = p.acceptParts.join('').trim();
+    let rejText = p.rejectParts.join('').trim();
+    if (hadCrossMask) {
+      const maskedAcc = normSegs
+        .filter((s) => !s.nonText && s.text && (s.inAccept !== undefined ? s.inAccept : s.type === 'plain' || (!s.nested && (s.type === 'ins' || s.type === 'moveTo'))))
+        .map((s) => s.text)
+        .join('');
+      const maskedRej = normSegs
+        .filter((s) => !s.nonText && s.text && (s.inReject !== undefined ? s.inReject : s.type === 'plain' || (!s.nested && (s.type === 'del' || s.type === 'moveFrom'))))
+        .map((s) => s.text)
+        .join('');
+      const extraAcc = p.textboxAcceptParts && p.textboxAcceptParts.length ? ` ${p.textboxAcceptParts.join(' ')}` : '';
+      const extraRej = p.textboxRejectParts && p.textboxRejectParts.length ? ` ${p.textboxRejectParts.join(' ')}` : '';
+      accText = (maskedAcc + extraAcc).trim();
+      rejText = (maskedRej + extraRej).trim();
+    }
     if ((accText || rejText) && accText !== rejText && state.rawPreviews.length < MAX_PREVIEW_PARAS) {
       state.rawPreviews.push({
         anchor: anchorBase,
@@ -20675,38 +30368,56 @@ function parseDocxPart(partPath, rawXml, state) {
         reject_all: rejText,
       });
     }
+    return { acc: accText, rej: rejText };
   };
 
   scanXmlLinear(clean, {
     onOpen(local, attrs, selfClosing) {
+      if (state.eventCapExceeded) return;
       const tag = local.toLowerCase();
       if (tag === 'p') {
-        // Insert whitespace boundary between multi-paragraph anchored quotes
-        if (activeCommentIds.length > 0) {
-          for (const cid of activeCommentIds) {
-            const existing = state.commentQuotes.get(cid) || '';
-            if (existing && !/\s$/.test(existing)) {
-              const curCps = commentQuoteCps.get(cid) || 0;
-              if (curCps < MAX_ANCHOR_QUOTE_CP * 2) {
-                state.commentQuotes.set(cid, existing + ' ');
-                commentQuoteCps.set(cid, curCps + 1);
-              }
-            }
-          }
-        }
-        paraStack.push({ index: pCounter, segments: [], acceptParts: [], rejectParts: [] });
+        paraStack.push({
+          index: pCounter,
+          segments: [],
+          nonCoalescedChanges: 0,
+          acceptParts: [],
+          rejectParts: [],
+          textboxAcceptParts: [],
+          textboxRejectParts: [],
+          leadingCommentIds: getActiveCommentSnap()?.ids || [],
+        });
         pCounter += 1;
         return;
       }
       if (tag === 'commentrangestart') {
+        if (changeStack.length > 0) {
+          const parent = changeStack[changeStack.length - 1];
+          const flushed = parent.textParts.join('');
+          parent.textParts = [];
+          if (flushed) emitChangeTextToPara(parent, flushed, getActiveCommentSnap());
+        }
         const cid = getAttr(attrs, 'w:id', 'id');
-        if (cid && !activeCommentIds.includes(cid)) activeCommentIds.push(cid);
+        if (cid && !activeCommentSet.has(cid)) {
+          activeCommentSet.add(cid);
+          activeCommentSnap = null;
+          if (activeCommentSet.size > 64) {
+            state.eventCapExceeded = true;
+            return;
+          }
+        }
         return;
       }
       if (tag === 'commentrangeend') {
+        if (changeStack.length > 0) {
+          const parent = changeStack[changeStack.length - 1];
+          const flushed = parent.textParts.join('');
+          parent.textParts = [];
+          if (flushed) emitChangeTextToPara(parent, flushed, getActiveCommentSnap());
+        }
         const cid = getAttr(attrs, 'w:id', 'id');
-        const idx = activeCommentIds.indexOf(cid);
-        if (idx !== -1) activeCommentIds.splice(idx, 1);
+        if (cid && activeCommentSet.delete(cid)) {
+          activeCommentSnap = null;
+        }
         return;
       }
       if (tag === 'ins' || tag === 'del' || tag === 'movefrom' || tag === 'moveto') {
@@ -20729,6 +30440,7 @@ function parseDocxPart(partPath, rawXml, state) {
             context_after: '',
             nested: changeStack.length > 0,
           });
+          if (state.rawRedlines.length > 4000) state.eventCapExceeded = true;
           return;
         }
         // Flush parent change's text accumulated BEFORE this nested change so document order is preserved!
@@ -20738,6 +30450,8 @@ function parseDocxPart(partPath, rawXml, state) {
           parent.textParts = [];
           if (flushed) emitChangeTextToPara(parent, flushed);
         }
+        const nextInAccept = !hasAncestorKind(['del', 'moveFrom']) && normKind !== 'del' && normKind !== 'moveFrom';
+        const nextInReject = !hasAncestorKind(['ins', 'moveTo']) && normKind !== 'ins' && normKind !== 'moveTo';
         changeStack.push({
           kind: normKind,
           id: getAttr(attrs, 'w:id', 'id'),
@@ -20745,6 +30459,8 @@ function parseDocxPart(partPath, rawXml, state) {
           date: getAttr(attrs, 'w:date', 'date'),
           textParts: [],
           nested: changeStack.length > 0,
+          inAccept: nextInAccept,
+          inReject: nextInReject,
           hasNonTextChild: false,
           emittedAny: false,
         });
@@ -20768,6 +30484,7 @@ function parseDocxPart(partPath, rawXml, state) {
           context_after: '',
           nested: changeStack.length > 0,
         });
+        if (state.rawRedlines.length > 4000) state.eventCapExceeded = true;
         return;
       }
       if (tag === 'fldsimple' && changeStack.length > 0) {
@@ -20786,6 +30503,7 @@ function parseDocxPart(partPath, rawXml, state) {
           author: getAttr(attrs, 'w:author', 'author'),
           date: getAttr(attrs, 'w:date', 'date'),
         });
+        if (state.rawFormattingChanges.length > 4000) state.eventCapExceeded = true;
         return;
       }
       if (changeStack.length > 0 && NON_TEXT_CHILD_TAGS.has(tag)) {
@@ -20806,6 +30524,7 @@ function parseDocxPart(partPath, rawXml, state) {
       }
     },
     onClose(local) {
+      if (state.eventCapExceeded) return;
       const tag = local.toLowerCase();
       if (tag === 't') {
         inText = false;
@@ -20823,7 +30542,13 @@ function parseDocxPart(partPath, rawXml, state) {
             if (joined) {
               emitChangeTextToPara(popped, joined);
             } else if (popped.hasNonTextChild) {
-              paraStack[paraStack.length - 1].segments.push({
+              const curP = paraStack[paraStack.length - 1];
+              curP.nonCoalescedChanges += 1;
+              if (state.rawRedlines.length + Math.floor(curP.nonCoalescedChanges / 2) > 4000) {
+                state.eventCapExceeded = true;
+                return;
+              }
+              curP.segments.push({
                 type: popped.kind,
                 id: popped.id,
                 author: popped.author,
@@ -20860,24 +30585,32 @@ function parseDocxPart(partPath, rawXml, state) {
               context_after: '',
               nested: Boolean(popped.nested),
             });
+            if (state.rawRedlines.length > 4000) state.eventCapExceeded = true;
           }
         }
       } else if (tag === 'p') {
         if (paraStack.length > 0) {
           const poppedPara = paraStack.pop();
+          const maskedPreview = finalizeParagraph(poppedPara);
           // Preserve nested textbox (<w:txbxContent><w:p>) accept/reject text into outer enclosing paragraph
           if (paraStack.length > 0) {
             const parentPara = paraStack[paraStack.length - 1];
-            const innerAcc = poppedPara.acceptParts.join('').trim();
-            const innerRej = poppedPara.rejectParts.join('').trim();
-            if (innerAcc) parentPara.acceptParts.push(parentPara.acceptParts.length ? ` ${innerAcc}` : innerAcc);
-            if (innerRej) parentPara.rejectParts.push(parentPara.rejectParts.length ? ` ${innerRej}` : innerRej);
+            const innerAcc = (maskedPreview ? maskedPreview.acc : poppedPara.acceptParts.join('')).trim();
+            const innerRej = (maskedPreview ? maskedPreview.rej : poppedPara.rejectParts.join('')).trim();
+            if (innerAcc) {
+              parentPara.acceptParts.push(parentPara.acceptParts.length ? ` ${innerAcc}` : innerAcc);
+              parentPara.textboxAcceptParts.push(innerAcc);
+            }
+            if (innerRej) {
+              parentPara.rejectParts.push(parentPara.rejectParts.length ? ` ${innerRej}` : innerRej);
+              parentPara.textboxRejectParts.push(innerRej);
+            }
           }
-          finalizeParagraph(poppedPara);
         }
       }
     },
     onText(chunk) {
+      if (state.eventCapExceeded) return;
       if (inDelInstrText) {
         appendText(decodeXmlEntities(chunk), true);
         return;
@@ -20894,7 +30627,7 @@ function parseDocxPart(partPath, rawXml, state) {
     },
   });
 
-  while (paraStack.length > 0) {
+  while (paraStack.length > 0 && !state.eventCapExceeded) {
     finalizeParagraph(paraStack.pop());
   }
 }
@@ -20929,6 +30662,7 @@ function parseDocxComments(xmlTexts, commentQuotes, state) {
 
   scanXmlLinear(clean, {
     onOpen(local, attrs, selfClosing) {
+      if (state.eventCapExceeded) return;
       const tag = local.toLowerCase();
       if (tag === 'comment' && !selfClosing) {
         cur = {
@@ -20953,17 +30687,21 @@ function parseDocxComments(xmlTexts, commentQuotes, state) {
       }
     },
     onClose(local) {
+      if (state.eventCapExceeded) return;
       const tag = local.toLowerCase();
       if (tag === 't' || tag === 'deltext') inText = false;
       else if (tag === 'comment' && cur) {
         rawComments.push(cur);
         cur = null;
+        if (rawComments.length > 4000) state.eventCapExceeded = true;
       }
     },
     onText(chunk) {
+      if (state.eventCapExceeded) return;
       if (cur && inText) cur.textParts.push(decodeXmlEntities(chunk));
     },
   });
+  if (state.eventCapExceeded) return [];
 
   // Index by array position (NOT by w:id!) so duplicate w:id elements cannot overwrite resolution state
   const paraIdToIndex = new Map();
@@ -22155,8 +31893,9 @@ async function auditDocumentRevisionsBytes(buf, options = {}) {
     rawFormattingChanges: [],
     rawComments: [],
     rawPreviews: [],
-    commentQuotes: new Map(),
-    commentQuoteCps: new Map(),
+    commentQuoteState: new Map(),
+    seamSecurityHits: [],
+    seamMaskSeq: 0,
     pdfEofMarkerCount: 0,
     pdfIncrementalRevisions: 0,
     pdfUninspectedStreams: 0,
@@ -22222,10 +31961,11 @@ async function auditDocumentRevisionsBytes(buf, options = {}) {
       );
       for (const [partPath, xml] of docxParts) {
         parseDocxPart(partPath, xml, state);
-        if (state.xmlCapExceeded) break;
+        if (state.xmlCapExceeded || state.eventCapExceeded) break;
       }
-      if (!state.xmlCapExceeded) {
-        state.rawComments.push(...parseDocxComments(pkg.xmlTexts, state.commentQuotes, state));
+      if (!state.xmlCapExceeded && !state.eventCapExceeded) {
+        const finalizedQuotes = finalizeCommentQuotes(state);
+        state.rawComments.push(...parseDocxComments(pkg.xmlTexts, finalizedQuotes, state));
       }
     } else if (format === 'xlsx') {
       parseXlsxRedlinesAndComments(pkg.xmlTexts, state);
@@ -22240,6 +31980,20 @@ async function auditDocumentRevisionsBytes(buf, options = {}) {
         etag,
         policy,
         reason: `OOXML XML part exceeds ${MAX_XML_SCAN_BYTES}-byte offline scan cap; fail-closed.`,
+      });
+    }
+    if (
+      state.eventCapExceeded ||
+      state.rawRedlines.length > 4000 ||
+      state.rawFormattingChanges.length > 4000 ||
+      state.rawComments.length > 4000
+    ) {
+      return buildFailClosedRedlineResult({
+        format,
+        bytes: buffer.length,
+        etag,
+        policy,
+        reason: 'Document exceeds 4000-event offline redline/comment scan cap; fail-closed.',
       });
     }
   }
@@ -22300,10 +32054,42 @@ async function auditDocumentRevisionsBytes(buf, options = {}) {
     },
   });
 
-  const sanitizeAnchorTracked = (rawAnchor, sourceLabel) => {
-    const anchorCtx = makeFieldCtx('document:anchor', `${sourceLabel} anchor`);
-    return defangRedlineAnchor(rawAnchor, anchorCtx);
+  const cleanFieldCache = new Map();
+  const cleanClauseCache = new Set();
+  const cleanAnchorCache = new Map();
+
+  const sanitizeFieldCached = (rawVal, fctx, maxCp, keepTail = false) => {
+    if (!rawVal) return '';
+    const key = `${maxCp}|${keepTail ? 1 : 0}|${rawVal}`;
+    if (cleanFieldCache.has(key)) return cleanFieldCache.get(key);
+    const pB = piiCounter.count;
+    const iB = injCounter.count;
+    const sB = sensitiveOrInjectionHits;
+    const res = sanitizeRedlineField(rawVal, fctx, maxCp, keepTail).text;
+    if (piiCounter.count === pB && injCounter.count === iB && sensitiveOrInjectionHits === sB && cleanFieldCache.size < 1024) {
+      cleanFieldCache.set(key, res);
+    }
+    return res;
   };
+
+  const sanitizeAnchorTracked = (rawAnchor, sourceLabel) => {
+    if (cleanAnchorCache.has(rawAnchor)) return cleanAnchorCache.get(rawAnchor);
+    const pB = piiCounter.count;
+    const iB = injCounter.count;
+    const sB = sensitiveOrInjectionHits;
+    const anchorCtx = makeFieldCtx('document:anchor', `${sourceLabel} anchor`);
+    const res = defangRedlineAnchor(rawAnchor, anchorCtx);
+    if (piiCounter.count === pB && injCounter.count === iB && sensitiveOrInjectionHits === sB && cleanAnchorCache.size < 1024) {
+      cleanAnchorCache.set(rawAnchor, res);
+    }
+    return res;
+  };
+
+  // 0. Record any cross-segment split-run security findings masked during paragraph extraction
+  for (const hit of state.seamSecurityHits) {
+    const hAnchor = sanitizeAnchorTracked(hit.anchor, 'split-run redline');
+    makeFieldCtx(hAnchor, 'split-run redline').recordSecurityFinding(hit.severity, hit.kinds);
+  }
 
   // 1. Process content redlines
   const redlines = [];
@@ -22315,13 +32101,13 @@ async function auditDocumentRevisionsBytes(buf, options = {}) {
     const anchor = sanitizeAnchorTracked(raw.anchor, `tracked ${raw.kind}`);
     const fctx = makeFieldCtx(anchor, `tracked ${raw.kind}`);
 
-    const sAuthor = sanitizeRedlineField(raw.author, fctx, 80).text;
-    const sSecAuthor = raw.secondary_author ? sanitizeRedlineField(raw.secondary_author, fctx, 80).text : '';
-    const sDate = normalizeSanitizedDate(raw.date, fctx);
-    let sBefore = sanitizeRedlineField(raw.before_text, fctx, MAX_FIELD_CP).text;
-    let sAfter = sanitizeRedlineField(raw.after_text, fctx, MAX_FIELD_CP).text;
-    let sCtxBefore = sanitizeRedlineField(raw.context_before, fctx, MAX_CONTEXT_CP).text;
-    let sCtxAfter = sanitizeRedlineField(raw.context_after, fctx, MAX_CONTEXT_CP).text;
+    const sAuthor = sanitizeFieldCached(raw.author, fctx, 80);
+    const sSecAuthor = raw.secondary_author ? sanitizeFieldCached(raw.secondary_author, fctx, 80) : '';
+    const sDate = raw.date ? normalizeSanitizedDate(raw.date, fctx) : '';
+    let sBefore = sanitizeFieldCached(raw.before_text, fctx, MAX_FIELD_CP);
+    let sAfter = sanitizeFieldCached(raw.after_text, fctx, MAX_FIELD_CP);
+    let sCtxBefore = sanitizeFieldCached(raw.context_before, fctx, MAX_CONTEXT_CP, true);
+    let sCtxAfter = sanitizeFieldCached(raw.context_after, fctx, MAX_CONTEXT_CP, false);
 
     let safeBeforeClause = joinClause(raw.context_before, sCtxBefore, raw.before_text, sBefore, raw.context_after, sCtxAfter);
     let safeAfterClause = joinClause(raw.context_before, sCtxBefore, raw.after_text, sAfter, raw.context_after, sCtxAfter);
@@ -22332,7 +32118,7 @@ async function auditDocumentRevisionsBytes(buf, options = {}) {
       [safeBeforeClause, 'before'],
       [safeAfterClause, 'after'],
     ]) {
-      if (!clauseStr) continue;
+      if (!clauseStr || cleanClauseCache.has(clauseStr)) continue;
       const crossPii = collectPiiSpansForPrepare(clauseStr);
       const crossInj = collectInjectionSpansForPrepare(clauseStr);
       if (crossPii.length > 0 || crossInj.length > 0) {
@@ -22363,6 +32149,8 @@ async function auditDocumentRevisionsBytes(buf, options = {}) {
           }
         }
         boundarySanitized = true;
+      } else if (cleanClauseCache.size < 1024) {
+        cleanClauseCache.add(clauseStr);
       }
     }
     if (boundarySanitized) {
@@ -22453,8 +32241,8 @@ async function auditDocumentRevisionsBytes(buf, options = {}) {
     const raw = state.rawFormattingChanges[i];
     const anchor = sanitizeAnchorTracked(raw.anchor, `formatting change (${raw.change_element})`);
     const fctx = makeFieldCtx(anchor, `formatting change (${raw.change_element})`);
-    const sAuthor = sanitizeRedlineField(raw.author, fctx, 80).text;
-    const sDate = normalizeSanitizedDate(raw.date, fctx);
+    const sAuthor = sanitizeFieldCached(raw.author, fctx, 80);
+    const sDate = raw.date ? normalizeSanitizedDate(raw.date, fctx) : '';
     trackAuthor(sAuthor, 'formatting_changes');
     if (formattingChanges.length < MAX_REDLINE_EVENTS) {
       formattingChanges.push({
@@ -25642,16 +35430,1856 @@ async function sanitizeOoxmlBytes(inputBuf, rawOpts = {}) {
     };
   })();
 
+  const SARIF_OOXML_RULES = [
+    {
+      id: "SOPHON-OOXML-001",
+      name: "ActiveContentOrDdeVector",
+      shortDescription: { text: "Active macros, ActiveX, DDE field codes, or external web formula detected" },
+      defaultConfiguration: { level: "error" },
+    },
+    {
+      id: "SOPHON-OOXML-002",
+      name: "ExternalRelationshipBeacon",
+      shortDescription: { text: "External relationship beacon, remote template, or UNC/file target detected" },
+      defaultConfiguration: { level: "error" },
+    },
+    {
+      id: "SOPHON-OOXML-003",
+      name: "ArchiveOrXmlSecurityAnomaly",
+      shortDescription: { text: "Zip-Slip path traversal, duplicate ZIP shadowing, or XML DTD/XXE declaration detected" },
+      defaultConfiguration: { level: "error" },
+    },
+    {
+      id: "SOPHON-OOXML-004",
+      name: "HiddenOrDeletedContentLeak",
+      shortDescription: { text: "Canary string, unaccepted tracked deletions, vanished text, veryHidden sheet, or invisible Unicode injection detected" },
+      defaultConfiguration: { level: "error" },
+    },
+    {
+      id: "SOPHON-OOXML-005",
+      name: "ReviewNotesOrHiddenStructures",
+      shortDescription: { text: "Comments, speaker notes, hidden sheets/slides, embedded objects, or tracked insertions retained" },
+      defaultConfiguration: { level: "warning" },
+    },
+    {
+      id: "SOPHON-OOXML-006",
+      name: "MetadataCustomXmlOrIntegrityIssue",
+      shortDescription: { text: "Residual document properties, customXml, broken internal rels, Excel formula errors, or uninspected entries" },
+      defaultConfiguration: { level: "note" },
+    },
+  ];
+
+  const SARIF_DIFF_RULES = [
+    {
+      id: "SOPHON-DIFF-001",
+      name: "FormulaHardcodedOverride",
+      shortDescription: { text: "Silent Excel formula overwritten by hardcoded static value" },
+      defaultConfiguration: { level: "error" },
+    },
+    {
+      id: "SOPHON-DIFF-002",
+      name: "IntroducedFormulaError",
+      shortDescription: { text: "New Excel formula error (#REF!, #DIV/0!, #VALUE!, #NAME?, #N/A, #NUM!, #NULL!) introduced" },
+      defaultConfiguration: { level: "error" },
+    },
+    {
+      id: "SOPHON-DIFF-003",
+      name: "SecurityDeltaEscalation",
+      shortDescription: { text: "Revision introduces new OOXML security or outbound-leak risks" },
+      defaultConfiguration: { level: "error" },
+    },
+    {
+      id: "SOPHON-DIFF-004",
+      name: "SemanticDocumentChange",
+      shortDescription: { text: "Material L3 structural or semantic change detected between revisions" },
+      defaultConfiguration: { level: "note" },
+    },
+  ];
+
+  const SARIF_MODES = Object.freeze([
+    "ooxml",
+    "verify",
+    "diff",
+    "reconcile",
+    "pii",
+    "injection",
+    "prepare",
+    "redline",
+  ]);
+
+  const SARIF_KNOWN_EXTS = new Set(["pdf", "docx", "xlsx", "pptx", "docm", "xlsm", "pptm"]);
+  function fallbackSarifFileForFormat(format, defaultName, prefix) {
+    const f = String(format || "").trim().toLowerCase().replace(/^\./, "");
+    return SARIF_KNOWN_EXTS.has(f) ? (prefix || "document") + "." + f : defaultName;
+  }
+
+  function toWellFormedSarifString(value) {
+    const str = String(value == null ? "" : value);
+    return typeof str.toWellFormed === "function" ? str.toWellFormed() : str;
+  }
+
+  function stripSarifInvisible(value, maxCodepoints) {
+    const clean = toWellFormedSarifString(value)
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF]/g, "")
+      .replace(/[\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu, "")
+      .replace(/[\r\n]+/g, " ")
+      .trim();
+    if (!maxCodepoints || clean.length <= maxCodepoints) return clean;
+    const cps = Array.from(clean);
+    return cps.length > maxCodepoints ? cps.slice(0, maxCodepoints).join("") + "..." : clean;
+  }
+
+  function defangSarifSchemeName(scheme) {
+    return defangSchemeName(scheme);
+  }
+
+  function redactSarifSingleUri(raw) {
+    const s = stripSarifInvisible(raw, 0);
+    if (!s) return "[redacted]";
+    if (s === "[redacted]" || s === "[redacted-target]") return s;
+    const cm = /^([A-Za-z][A-Za-z0-9+.-]{0,24}):\/\/\[redacted\]$/i.exec(s);
+    if (cm) {
+      if (/^unc$/i.test(cm[1])) return "UNC://[redacted]";
+      const ls = cm[1].toLowerCase();
+      return SAFE_URI_PROTOCOL_RE.test(ls + ":") && !RE_SECRET_SCHEME_TAG.test(ls) ? ls + "://[redacted]" : "[redacted-target]";
+    }
+    if (s.startsWith("\\\\") || s.startsWith("//")) return "UNC://[redacted]";
+    const norm = /^(?:https?|wss?|ftp|sftp|ssh|mcp|file):/i.test(s)
+      ? s.replace(/\\/g, "/").replace(/^([A-Za-z][A-Za-z0-9+.-]{1,24}):\/*/, "$1://")
+      : /^[A-Za-z][A-Za-z0-9+.-]{1,24}:[\\/]{2,}/i.test(s)
+        ? s.replace(/\\/g, "/").replace(/^([A-Za-z][A-Za-z0-9+.-]{1,24}):\/+/, "$1://")
+        : s;
+    if (/^file:/i.test(norm)) return "file://[redacted]";
+    if (/^data:/i.test(norm)) return "data:[redacted]";
+    let parseNorm = norm;
+    const schSep = norm.indexOf("://");
+    if (schSep > 0) {
+      const authStart = schSep + 3;
+      let authEnd = norm.length;
+      for (let i = authStart; i < norm.length; i += 1) {
+        const ch = norm[i];
+        if (ch === "/" || ch === "?" || ch === "#") {
+          authEnd = i;
+          break;
+        }
+      }
+      const lastAt = norm.lastIndexOf("@", authEnd - 1);
+      const hostStart = lastAt >= authStart ? lastAt + 1 : authStart;
+      let hostPortRaw = norm.slice(hostStart, authEnd);
+      if (!hostPortRaw || /[^\x21-\x7e]|%/.test(hostPortRaw)) return "[redacted-target]";
+      if (hostPortRaw.endsWith(":") && (!hostPortRaw.startsWith("[") || hostPortRaw.endsWith("]:"))) {
+        hostPortRaw = hostPortRaw.slice(0, -1);
+      }
+      if (!hostPortRaw || hostPortRaw.startsWith(":")) return "[redacted-target]";
+      parseNorm = norm.slice(0, authStart) + hostPortRaw + norm.slice(authEnd);
+    }
+    try {
+      const u = new URL(parseNorm);
+      if (u.protocol && u.hostname) {
+        if (!SAFE_URI_PROTOCOL_RE.test(u.protocol) || RE_SECRET_SCHEME_TAG.test(u.protocol.slice(0, -1))) return "[redacted-target]";
+        const hostLower = u.hostname.toLowerCase();
+        const hc = classifyRedactedHostname(hostLower, WHATWG_SPECIAL_PROTO_RE.test(u.protocol));
+        if (hc === "invalid") return "[redacted-target]";
+        if (hc === "oversized") return u.protocol + "//[redacted]";
+        const safeHost = hostLower.replace(/SOPHON_UNTRUSTED_DOCUMENT/gi, "_fence_");
+        return u.protocol + "//" + safeHost + (u.port ? ":" + u.port : "");
+      }
+      if (u.protocol && OPAQUE_SAFE_SCHEME_RE.test(u.protocol)) return u.protocol + "[redacted]";
+    } catch {}
+    return "[redacted-target]";
+  }
+
+  function scrubBeaconFragment(val) {
+    return stripSarifInvisible(val, 240)
+      .replace(/</g, "(")
+      .replace(/>/g, ")")
+      .replace(/SOPHON_UNTRUSTED_DOCUMENT/gi, "_FENCE_");
+  }
+
+  function redactSarifBeaconTarget(raw) {
+    const s = stripSarifInvisible(raw, 0);
+    const labelMatch = /^([A-Za-z0-9_.-]{1,64}):\s+(.+)$/.exec(s);
+    if (labelMatch && !BEACON_SCHEME_LABEL_RE.test(labelMatch[1])) {
+      return scrubBeaconFragment(labelMatch[1]) + ": " + scrubBeaconFragment(redactSarifSingleUri(labelMatch[2]));
+    }
+    const arrowIdx = s.indexOf(" -> ");
+    if (arrowIdx !== -1) {
+      const lhs = s.slice(0, arrowIdx).trim();
+      if (lhs && !lhs.includes(":") && !lhs.startsWith("//") && !lhs.startsWith("\\\\")) {
+        const part = scrubBeaconFragment(defangSarifPathAndText(lhs, 120));
+        const target = scrubBeaconFragment(redactSarifSingleUri(s.slice(arrowIdx + 4).trim()));
+        return part + " -> " + target;
+      }
+    }
+    return scrubBeaconFragment(redactSarifSingleUri(s));
+  }
+
+  const SARIF_STOP_RE = /[\s"'<>]/g;
+  const SARIF_AFTER_DELIM_SCHEME_RE = /^[,;]?(?:https?|wss?|ftp|sftp|ssh|mcp|file|mailto):/i;
+  const SARIF_PLAIN_HOST_RE = /^(?:(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,63}|(?:\d{1,3}\.){3}\d{1,3}|localhost|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]{1,44}\])(?::\d{1,5})?$/i;
+  const SARIF_ALREADY_DEF_PREFIX_RE = /(?:^|[^A-Za-z0-9])(?:hxxps?|wxss?|fxp|fxle|sxtp|sxh|mxp|UNC|redacted-scheme|[a-z][a-z0-9+.-]{0,24}-scheme):\/\/$/i;
+  const SARIF_OUTER_URL_RE =
+    /(?:(?<![A-Za-z0-9_+.-])([A-Za-z0-9_+.-]+):[\\/]{2,}|(?<![A-Za-z])(?:(?:https?|wss?|ftp|sftp|ssh|mcp|file):[\\/]*|(?:javascript|vbscript|data|blob)(?:&#0*58;?|&#x0*3a;?|&colon;|:))|(?<![A-Za-z0-9/\\])[\\/]{2,})/gi;
+  function hasSarifCmPg(s, p, lim, fb, at) {
+    let q = p;
+    if (q < lim && ")]}".includes(s[q])) {
+      if (q < (fb.co || 0)) return true;
+      if (q < (fb.cl || 0)) return false;
+      while (q < lim && ")]}".includes(s[q])) q += 1;
+      if (q >= lim) { if (q > (fb.cl || 0)) fb.cl = q; return false; }
+    }
+    const c = s[q];
+    if (q < lim && (at ? "-|~" : "-|").includes(c)) {
+      const okK = c + "o";
+      if (q < (fb[okK] || 0)) { if (q > p && q > (fb.co || 0)) fb.co = q; return true; }
+      if (q >= (fb[c] || 0)) {
+        let k = q;
+        while (k < lim && s[k] === c) k += 1;
+        const rE = k;
+        let ok = false;
+        if (c === "~") ok = rE - q >= 2;
+        else if (c === "|" || rE - q >= 2) {
+          if (c === "-" && k < lim && s[k] === "!") k += 1;
+          if (k < lim && ">~".includes(s[k])) {
+            while (k < lim && ">~".includes(s[k])) k += 1;
+            ok = true;
+          }
+        }
+        if (ok && k < lim && !SARIF_AFTER_DELIM_SCHEME_RE.test(s.slice(k, Math.min(lim, k + 13)))) {
+          const cap = c === "|" ? rE : rE - 1;
+          if (cap > (fb[okK] || 0)) fb[okK] = cap;
+          if (q > p && q > (fb.co || 0)) fb.co = q;
+          return true;
+        }
+        if (k > (fb[c] || 0)) fb[c] = k;
+      }
+    }
+    if (q > p && q > (fb.cl || 0)) fb.cl = q;
+    return false;
+  }
+  function sarifQStartAt(s, p, uS, l = s.length) {
+    const oq = s[p];
+    if (p >= l || (oq !== "'" && oq !== '"')) return -1;
+    let q = p;
+    while (q < l && (s[q] === "'" || s[q] === '"')) q += 1;
+    const c0 = s[q];
+    if (q >= l || c0 === " " || ",;)]}!?>".includes(c0)) return -1;
+    if (c0 === "<" && uS > 0 && s[uS - 1] === oq && q === p + 1) return -1;
+    if ((c0 === ":" || c0 === ".") && (q + 1 >= l || ' "\'<>.,;)]}!?'.includes(s[q + 1]))) return -1;
+    return q;
+  }
+  function sarifQEndAt(s, a, uS, qc) {
+    const qs = sarifQStartAt(s, a, uS);
+    if (qs < 0) return -1;
+    if (qs >= qc.e) {
+      let q = qs;
+      while (q < s.length && !' <>'.includes(s[q])) q += 1;
+      qc.e = q;
+      qc.a = rfindSarifAt(s, qs, q);
+      qc.d = {};
+    }
+    let qe = qs;
+    while (qe < qc.e && s[qe] !== "'" && s[qe] !== '"') qe += 1;
+    qe = splitSarifBalancedEnd(s, qs, qe, Math.min(qc.a, qe - 1), null);
+    if (qe <= qs) return -1;
+    let cq = qe;
+    while (cq < qc.e && (s[cq] === "'" || s[cq] === '"')) cq += 1;
+    if (cq > qe && cq < qc.e && hasSarifCmPg(s, cq, qc.e, qc.d, 1)) {
+      const x = splitSarifBalancedEnd(s, cq, qc.e, qc.a, null);
+      if (x > cq) qe = x;
+    } else if (cq > qe && !(uS > 0 && s[uS - 1] === s[a])) {
+      qe = cq;
+    }
+    return qe;
+  }
+  function sarifQHasPath(r, b) {
+    if (r.includes("@") || r.includes("/") || (b && r.includes("\\"))) return true;
+    const i = r.indexOf(":");
+    const t = i >= 0 ? r.slice(i + 1).replace(/['"]+$/, "") : "";
+    return Boolean(t && !/^\d{1,5}$/.test(t));
+  }
+  const SARIF_INNER_ANGLE_URL_RE =
+    /^(?:<*(?:(?:!--|--)\|*|\|+))?(?:\/\/|\\\\|(?:https?|wss?|ftp|sftp|ssh|mcp|file):[\\/]|(?:javascript|vbscript|data|blob)(?:&#0*58;?|&#x0*3a;?|&colon;|:)|[A-Za-z][A-Za-z0-9+.-]+:[\\/]{2})/i;
+  const SARIF_SAFE_HTML_RE = /^(?:<(?:br|hr)\s*\/?>|<\/(?:p|div|span|a|td|th|li|code|pre|h[1-6])>)/i;
+  const SARIF_CHAIN_CC_RE = /^(\d{1,5}|\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+)\])(?=[<>])/i;
+  const SARIF_TRUNC_SCHEME_RE = /(?<![A-Za-z])(?:(?:https?|wss?|ftp|sftp|ssh|mcp|file|javascript|vbscript|data|blob):|[A-Za-z][A-Za-z0-9+.-]+:\/\/)/i;
+  const SARIF_DATA_SCH_RE = /^(?:data|javascript|vbscript|blob)(?:&#0*58;?|&#x0*3a;?|&colon;|:)$/i;
+  const SARIF_INNER_SCHEME_RE = /^(?:(?:https?|wss?|ftp|sftp|ssh|mcp|file):|[A-Za-z][A-Za-z0-9+.-]+:[\\/]{2,})/i;
+
+  function isSarifAtHostStart(s, idx, stop) {
+    if (idx >= stop) return false;
+    const ch = s[idx];
+    const cp = ch.charCodeAt(0);
+    if ((cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp === 95) return true;
+    if (ch === "%") return idx + 2 < stop && /[0-9A-Fa-f]{2}/.test(s.slice(idx + 1, idx + 3));
+    if (ch === "[") return idx + 1 < stop && /[0-9A-Fa-f:]/.test(s[idx + 1]);
+    if (ch === "/" || ch === "\\" || ((ch === "?" || ch === "#") && idx + 1 < stop) || (ch === ":" && idx + 1 < stop && s[idx + 1] >= "0" && s[idx + 1] <= "9")) return true;
+    return cp >= 0xa0 && !/\s/.test(ch);
+  }
+
+  const SARIF_EMAIL_DOM_RE = /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
+  const SARIF_AT_HOST_PREFIX_RE =
+    /^(?:\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]{1,44}(?:%[A-Za-z0-9._~-]{1,32})?\](?::\d{1,16})?|(?:%[0-9A-Fa-f]{2}|[A-Za-z0-9_\p{L}\p{M}\p{N}])(?:%[0-9A-Fa-f]{2}|[A-Za-z0-9_.\-\p{L}\p{M}\p{N}]){0,252}(?::\d{1,16})?)/u;
+
+  function scanSarifAuthAt(s, f, stop, memo) {
+    if (SARIF_AFTER_DELIM_SCHEME_RE.test(s.slice(f, Math.min(stop, f + 12)))) return -1;
+    if (memo && memo.s !== -1 && memo.s <= f && f < memo.e && memo.e <= stop) return memo.p >= f ? memo.p : -1;
+    let last = -1, lc = -1, ca = -1, ne = -1, bd = 0, k = f;
+    for (; k < stop; k += 1) {
+      const ck = s[k];
+      if ("/\\?".includes(ck) || (ck === "]" && k + 1 < stop && s[k + 1] === "(")) break;
+      if (ck === "#") { if (!bd && last >= f) break; continue; }
+      if (last >= f && ",;()[]{}|".includes(ck) && k + 1 < stop && s[k + 1] !== "," && s[k + 1] !== ";" && (SARIF_AFTER_DELIM_SCHEME_RE.test(s.slice(k + 1, Math.min(stop, k + 13))) || SARIF_INNER_SCHEME_RE.test(s.slice(k + 1, Math.min(stop, k + 70))))) break;
+      if (ck === "[") bd += 1;
+      else if (ck === "]") { if (bd > 0) bd -= 1; }
+      else if (ck === ":") lc = k;
+      else if (ck === "@" && isSarifAtHostStart(s, k + 1, stop)) {
+        last = k; ca = lc;
+        const hm = SARIF_AT_HOST_PREFIX_RE.exec(s.slice(k + 1, Math.min(stop, k + 781)));
+        if (hm) {
+          const h = hm[0], cd = h.endsWith(".") ? h.slice(0, -1) : h, he = k + 1 + h.length;
+          const truncOk = he < stop && s[he] === "\u2026" && /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/.test(h) && /[A-Za-z]/.test(h) && !/\.\.|[A-Za-z0-9-]{64}|^0x[0-9a-f]+$/i.test(h);
+          if (!truncOk && (h[0] === "[" || (!SARIF_EMAIL_DOM_RE.test(cd) && (/[^\x00-\x7f]/.test(h) || h.length >= 2)))) ne = k;
+        }
+      }
+    }
+    if (memo) { memo.s = f; memo.e = k; memo.p = last; memo.c = ca; memo.t = k < stop && ("/\\".includes(s[k]) || ("?#".includes(s[k]) && k + 1 < stop)); memo.n = ne; }
+    return last;
+  }
+
+  function isSarifAlphaSchPfx(s, idx) {
+    if (idx <= 0 || s[idx - 1] < "0" || s[idx - 1] > "9") return false;
+    let k = idx - 1;
+    while (k >= 0 && /[A-Za-z0-9+.-]/.test(s[k])) k -= 1;
+    return /[A-Za-z]/.test(s[k + 1] || "");
+  }
+
+  function rfindSarifAt(s, start, end) {
+    for (let k = end - 1; k >= start; k -= 1) if (s.charCodeAt(k) === 64) return k;
+    return -1;
+  }
+
+  function sarifDefLen(s, i) {
+    if (s[i] !== "[") return 0;
+    if (s.startsWith("[DEFANGED_DELIMITER]", i)) return 20;
+    if (s.startsWith("[img:DEFANGED_DELIMITER]", i)) return 24;
+    return 0;
+  }
+
+  function sarifIsPathCh(s, p, l) {
+    return p < l && ("/\\".includes(s[p]) || ("?#".includes(s[p]) && p + 1 < l));
+  }
+
+  function sarifSkipCloserChainEnd(s, p, l, fb, aT = 0, aP = 0) {
+    if (fb) {
+      if (fb.fl !== l || fb.fp !== aP) { fb.f = -1; fb.fl = l; fb.fp = aP; }
+      if (p < fb.f) return -1;
+    }
+    while (p < l) {
+      const pr = p;
+      while (p < l && (")]|}".includes(s[p]) || (aT && s[p] === "~") || (aP && ",;.!".includes(s[p])))) {
+        if (s[p] === "]" && p + 1 < l && s[p + 1] === "(") { if (fb && p > fb.f) fb.f = p; return -1; }
+        p += 1;
+      }
+      const dl = sarifDefLen(s, p);
+      if (dl) { p += dl; continue; }
+      if (p < l && s[p] === ">") { while (p < l && s[p] === ">") p += 1; continue; }
+      if (p < l && s[p] === "<") {
+        let g = p + 1;
+        while (g < l && !'><"\'/\\?#'.includes(s[g])) g += 1;
+        if (g < l && s[g] === ">") { p = g + 1; continue; }
+        if (g < l && s[g] === "<") {
+          let cm = fb && fb.cm;
+          if (!fb || !cm || fb.cl !== l || p < fb.cb) {
+            const b = fb && fb.b !== undefined && fb.b <= p ? fb.b : p;
+            cm = new Map();
+            const st = [];
+            for (let q = b; q < l; q += 1) {
+              const c = s[q];
+              if ('"\'/\\?#'.includes(c)) st.length = 0;
+              else if (c === "<") st.push(q);
+              else if (c === ">" && st.length) cm.set(st.pop(), q + 1);
+            }
+            if (fb) { fb.cm = cm; fb.cl = l; fb.cb = b; }
+          }
+          const ca = cm.get(p);
+          if (ca !== undefined) { p = ca; continue; }
+        }
+        if (fb && p > fb.f) fb.f = p;
+        return -1;
+      }
+      if (p === pr) break;
+    }
+    if (sarifIsPathCh(s, p, l)) return p;
+    if (fb && p > fb.f) fb.f = p;
+    return -1;
+  }
+
+  function sarifPipeGtTailEnd(s, afterGt, lim, fb) {
+    return sarifSkipCloserChainEnd(s, afterGt, lim, fb, 1);
+  }
+
+  function sarifPipeGtPathEndCached(s, pipeIdx, lim, fb) {
+    if (fb.pfl !== lim) { fb.pf = -1; fb.pfl = lim; }
+    if (pipeIdx < fb.pf) return -1;
+    let k = pipeIdx;
+    while (k < lim && s[k] === "|") k += 1;
+    if (k >= lim || s[k] !== ">") { if (k > fb.pf) fb.pf = k; return -1; }
+    while (k < lim && s[k] === ">") k += 1;
+    const r = sarifSkipCloserChainEnd(s, k, lim, fb, 1);
+    if (r === -1 && fb.f > fb.pf) fb.pf = fb.f;
+    return r;
+  }
+
+  function sarifEmptyAuthEnd(s, start, lim, fb) {
+    if (start <= 0 || !"/\\".includes(s[start - 1])) return -1;
+    const pt = sarifSkipCloserChainEnd(s, start, lim, fb, 1);
+    return pt > start ? pt : -1;
+  }
+
+  function sarifChkMisP(s, nc, l, fb, tf) {
+    let pk = nc;
+    while (pk < l && ",;.!".includes(s[pk])) pk += 1;
+    if (pk >= l) return false;
+    const c = s[pk];
+    if ("/\\".includes(c) || ("?#".includes(c) && pk + 1 < l && !'"\''.includes(s[pk + 1]))) return true;
+    if (c === "|" && sarifPipeGtPathEndCached(s, pk, l, fb) !== -1) return true;
+    if ((c === "<" || c === ">" || sarifDefLen(s, pk)) && sarifSkipCloserChainEnd(s, pk, l, fb, 1) !== -1) return true;
+    if (tf && c === "~" && pk >= tf.f) {
+      let tk = pk;
+      while (tk < l && !'"\'/\\?#'.includes(s[tk])) tk += 1;
+      if (tk > pk && s[tk - 1] === "~" && tk < l && ("/\\".includes(s[tk]) || ("?#".includes(s[tk]) && tk + 1 < l && !'"\''.includes(s[tk + 1])))) return true;
+      if (tk > tf.f) tf.f = tk;
+    }
+    return false;
+  }
+
+  function neutralizeSarifAngles(s) {
+    if (!s.includes("<") && !s.includes(">")) return s;
+    let out = "", cur = 0, i = 0, nuS = -2, nuE = -2, nLt = -2, nGt = -2;
+    const n = s.length, memo = { s: -1, e: -1, p: -1, c: -1, t: false, n: -1 };
+    while (i < n) {
+      while (i < n && s[i] === " ") i += 1;
+      const rS = i;
+      while (i < n && s[i] !== " ") i += 1;
+      const rE = i;
+      if (rE - rS < 4) continue;
+      let lE = rS;
+      while (lE < rE && s[lE] === "<") lE += 1;
+      let uS = rS, oS = -1, oE = -2, oLt = false, oCP = rS, oInA = true, oCl = false, ob = 0, op = 0, oc = 0, oHs = rS, oHd = false, oFc = -1, oAt = false, oCo = -1, oDo = -1, oNc = -1, oPm = -1, oPo = false, oEA = -2, rAt = -2, rNAt = -2, rNOc = -2, rPc = -2;
+      const pFb = { f: -1, b: rS };
+      memo.s = -1;
+      const cont = function (p) { return scanSarifAuthAt(s, p, rE, memo) >= p && (memo.c >= p || memo.t || memo.n >= p); };
+      const seekUrl = function (from) {
+        if (nuS !== -1 && nuS < from) {
+          SARIF_OUTER_URL_RE.lastIndex = from;
+          let um, ns = -1;
+          while ((um = SARIF_OUTER_URL_RE.exec(s)) !== null) {
+            if (um[1]) {
+              const sp = splitTagSchemePrefix(um[1]);
+              if (!sp) { SARIF_OUTER_URL_RE.lastIndex = um.index + um[1].length + 1; continue; }
+              ns = um.index + sp[0].length;
+              break;
+            }
+            if (SARIF_DATA_SCH_RE.test(um[0]) && isSarifAlphaSchPfx(s, um.index)) continue;
+            ns = um.index;
+            break;
+          }
+          nuS = um ? ns : -1;
+          nuE = um ? um.index + um[0].length : -1;
+        }
+      };
+      const initO = function (a, b) {
+        oS = a; oE = b; oLt = a > rS && s[a - 1] === "<";
+        oCP = b; oInA = !SARIF_DATA_SCH_RE.test(s.slice(a, b)); oCl = false; ob = op = oc = 0; oHs = b; oHd = false; oAt = false; oFc = oCo = oDo = oNc = oPm = oUpc = oUpcE = oCmtE = -1; oPo = false; oEA = -2;
+      };
+      const gEA = function () { return oEA === -2 ? (oEA = sarifEmptyAuthEnd(s, oE, rE, pFb)) : oEA; };
+      const oDone = function (k) { return !oHd && k > oHs && k - oHs <= 260 && SARIF_PLAIN_HOST_RE.test(s.slice(oHs, k)); };
+      const oOrph = function (k) { if (k < oCo) return true; if (!oInA || oFc === -1 || oDone(k) || (!oHd && oFc > oHs && oFc - oHs <= 63 && k - oFc <= 6 && /^[0-9]{1,5}$/.test(s.slice(oFc + 1, k)) && /^[A-Za-z0-9-]+$/.test(s.slice(oHs, oFc)))) return false; const e = sarifSkipCloserChainEnd(s, k, rE, pFb, 1, 1); if (e !== -1) { oCo = e; return true; } return false; };
+      const oMis = function (k) {
+        if (!(ob || op || oc) || k + 1 >= rE) return false;
+        if (oNc <= k) { oNc = k + 1; while (oNc < rE && ")]}".includes(s[oNc])) oNc += 1; }
+        if (oNc >= rE) return false;
+        const nc = s[oNc];
+        if (nc === "?") return oNc + 1 < rE && !'"\''.includes(s[oNc + 1]);
+        if (nc === "|") return sarifPipeGtPathEndCached(s, oNc, rE, pFb) !== -1;
+        if (nc === "<" || nc === ">") return sarifSkipCloserChainEnd(s, oNc, rE, pFb, 1) !== -1;
+        if (",;.!".includes(nc)) { if (oPm !== oNc) { oPm = oNc; oPo = sarifChkMisP(s, oNc, rE, pFb, null); } return oPo; }
+        return !'"\''.includes(nc) && !SARIF_AFTER_DELIM_SCHEME_RE.test(s.slice(oNc, Math.min(rE, oNc + 13)));
+      };
+      let oPe = -1, oUpc = -1, oUpcE = -1, oCmtE = -1;
+      const oDf = {};
+      const oOrphOk = function (k) {
+        return oAt || (oInA && oFc >= 0 && !oDone(k) && !(!oHd && oFc > oHs && oFc - oHs <= 63 && k - oFc <= 6 && /^[0-9]{1,5}$/.test(s.slice(oFc + 1, k)) && /^[A-Za-z0-9-]+$/.test(s.slice(oHs, oFc))));
+      };
+      const oCmt = function (k) {
+        if (k < oUpcE || k < oCmtE) return true;
+        if (k + 1 < (oDf.cl || 0)) return false;
+        let pk = k + 1;
+        while (pk < rE && ")]}".includes(s[pk])) pk += 1;
+        const np = pk < rE && s[pk] === "|";
+        if (!(oOrphOk(k) || (np && !oInA)) || !hasSarifCmPg(s, pk, rE, oDf, 0)) {
+          if (pk > k + 1 && pk > (oDf.cl || 0)) oDf.cl = pk;
+          return false;
+        }
+        if (np) { oUpc = k; oUpcE = pk; }
+        else if (pk > oCmtE) oCmtE = pk;
+        return true;
+      };
+      const oPg = function (k) {
+        if (oInA && !oOrphOk(k)) return false;
+        if (k >= oPe) { let p = k; while (p < rE && s[p] === "|") p += 1; oPe = p; }
+        return oPe < rE && s[oPe] === ">" && oPe + 1 < rE && !SARIF_AFTER_DELIM_SCHEME_RE.test(s.slice(oPe + 1, Math.min(rE, oPe + 14)));
+      };
+      const advClose = function (lim) {
+        while (oCP < lim && !oCl) {
+          const ch = s[oCP];
+          if (ch === '"' || ch === "'") {
+            if (oCP === oE) { const qk = sarifQStartAt(s, oCP, oS, rE); if (qk > oCP) { oCP = qk; oHd = true; continue; } }
+            else if (hasSarifCmPg(s, oCP + 1, rE, oDf, 0)) { oHd = true; oCP += 1; continue; }
+            oCl = true; break;
+          }
+          if (oInA) {
+            if (ch === "@") { oHs = oCP + 1; oHd = false; oFc = -1; oAt = true; }
+            else if (ch === ":") { if (oFc === -1) oFc = oCP; }
+            else if ("/\\?".includes(ch)) { if (oOrphOk(oCP)) oAt = true; oInA = false; }
+            else if (ch === "#" && !ob) {
+              if (rAt === -2) rAt = rfindSarifAt(s, rS, rE);
+              if (oCP >= gEA() && (rAt <= oCP || (oDone(oCP) && !cont(oCP + 1)))) { if (oOrphOk(oCP)) oAt = true; oInA = false; }
+              else oHd = true;
+            }
+          }
+          const dl = sarifDefLen(s, oCP);
+          if (dl) { const te = oCP + dl; if (te >= oDo) { const ek = sarifSkipCloserChainEnd(s, te, rE, pFb, 1); if (ek > oDo) oDo = ek; } oCP = te; oHd = true; continue; }
+          if (ch === "[") ob += 1;
+          else if (ch === "(") op += 1;
+          else if (ch === "{") oc += 1;
+          else if (ch === "]" && ob > 0) ob -= 1;
+          else if (ch === ")" && op > 0) op -= 1;
+          else if (ch === "}" && oc > 0) oc -= 1;
+          else if (ch === "]" || ch === ")" || ch === "}" || (ch === "|" && !ob && !op && !oc)) {
+            const isMd = ch === "]" && oCP + 1 < rE && s[oCP + 1] === "(";
+            if (ch === "|" && (sarifPipeGtPathEndCached(s, oCP, rE, pFb) !== -1 || oPg(oCP))) { oHd = true; oCP += 1; continue; }
+            if (!isMd && (oCP < oDo || (oInA && oCP < gEA()) || (ch !== "|" && (oMis(oCP) || oOrph(oCP) || oCmt(oCP))))) { oHd = true; oCP += 1; continue; }
+            if (rAt === -2) rAt = rfindSarifAt(s, rS, rE);
+            if (!oInA || rAt <= oCP || isMd || (oDone(oCP) && !cont(oCP + 1))) { oCl = true; break; }
+            oHd = true;
+          }
+          oCP += 1;
+        }
+      };
+      const ensureUrl = function (tIdx) {
+        if (oE === -2) {
+          seekUrl(uS);
+          if (nuS !== -1 && nuE <= rE) initO(nuS, nuE); else oE = -1;
+        }
+        while (oE !== -1 && oE <= tIdx) {
+          seekUrl(oCP);
+          advClose(nuS !== -1 && nuS < tIdx ? nuS : tIdx);
+          if (oCl) {
+            seekUrl(oCP + 1);
+            if (nuS !== -1 && nuE <= tIdx) { initO(nuS, nuE); continue; }
+            break;
+          }
+          if (nuS !== -1 && nuS < tIdx) {
+            if (oInA && nuE <= tIdx) { initO(nuS, nuE); continue; }
+            seekUrl(nuE);
+            advClose(tIdx);
+            if (oCl) continue;
+          }
+          break;
+        }
+      };
+      let pos = Math.max(rS + 1, lE);
+      const isInAng = (a, b) => {
+        if (SARIF_INNER_ANGLE_URL_RE.test(s.slice(a, Math.min(b, a + 70)))) return true;
+        if (a + 70 >= b) return false;
+        let p = a;
+        while (p < b && s[p] === "<") p += 1;
+        if (s.startsWith("!--", p)) p += 3;
+        else if (s.startsWith("--", p)) p += 2;
+        while (p < b && s[p] === "|") p += 1;
+        if (p >= b) return false;
+        if (SARIF_INNER_ANGLE_URL_RE.test(s.slice(p, Math.min(b, p + 70)))) return true;
+        if (!/[A-Za-z]/.test(s[p])) return false;
+        let q = p + 1;
+        while (q < b && /[A-Za-z0-9+.-]/.test(s[q])) q += 1;
+        return q > p + 1 && q + 2 < b && s[q] === ":" && "/\\".includes(s[q + 1]) && "/\\".includes(s[q + 2]);
+      };
+      const RE_CT = /^(?:\(\/?_INST_\)|\(\(\/?_SYS_\)\)|\[DEFANGED_DELIMITER\]|\[defanged-uri:[a-z0-9+.-]+\]|[\[(<]\s*(?:\/\s*)?INST\s*[\])>]|<{2,}\s*(?:\/\s*)?SYS\s*>{2,})/i;
+      const RE_DE = /^(?:\d{1,5}(?:[)\]}|<>"']|$)|\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+)\](?:[)\]}|<>"']|$))/i;
+      const RE_IE = /^\[(?:redacted(?:-url|-target)?|local-path|defanged-uri:[a-z0-9+.-]+)\](?:[)\]}|<>"']|$)/i;
+      const hDC = (p) => p < rE && s[p] === ":" && p + 1 < rE && !"/\\?#)]}|".includes(s[p + 1]) && !RE_DE.test(s.slice(p + 1, Math.min(rE, p + 48)));
+      const hSP = (p) => p < rE && ("/\\".includes(s[p]) || ("?#".includes(s[p]) && p + 1 < rE) || (s[p] === "|" && sarifPipeGtPathEndCached(s, p, rE, pFb) !== -1));
+      let oaS = -1, oaE = -1, oaH = -1, oaHn = -1, oaA = -1, oaU = 0, oaUs = -1, oaNg = -2, oaNl = -2, oaNgF = -1, oaNlF = -1;
+      const hOC = (p, aNt = false) => {
+        if (p >= rE || !"<>([:".includes(s[p])) return false;
+        if (oaS !== -1 && oaS <= p && p < oaE) { const eh = aNt ? Math.max(oaH, oaHn) : oaH; if (!oaU || p < oaUs) return eh >= p; if (oaA < p) return false; if (eh >= p) return true; }
+        let k = p, hit = -1, hNt = -1, hAll = -1, eu = 0, us = -1;
+        while (k < rE) {
+          const ch = s[k];
+          if (ch === ">") { while (k < rE && s[k] === ">") k += 1; continue; }
+          if (ch === ":") {
+            if (hDC(k)) { hit = k; if (k > hAll) hAll = k; break; }
+            const cm = SARIF_CHAIN_CC_RE.exec(s.slice(k + 1, Math.min(rE, k + 48)));
+            if (cm) { k += 1 + cm[1].length; continue; }
+            break;
+          }
+          if (ch === "(" || ch === "[" || ch === "<") { const dm = RE_CT.exec(s.slice(k, Math.min(rE, k + 32))); if (dm) { k += dm[0].length; continue; } }
+          if (ch !== "<") break;
+          let o = k;
+          while (o < rE && s[o] === "<") o += 1;
+          if (o < rE && isInAng(o, rE)) {
+            if (oaNg === -2 || o < oaNgF || (oaNg !== -1 && o > oaNg)) { oaNgF = o; oaNg = s.indexOf(">", o); }
+            if (oaNl === -2 || o < oaNlF || (oaNl !== -1 && o > oaNl)) { oaNlF = o; oaNl = s.indexOf("<", o); }
+            const gt = oaNg, lt = oaNl;
+            if (gt !== -1 && gt < rE && (lt === -1 || lt >= rE || gt < lt)) { let ge = gt; while (ge < rE && s[ge] === ">") ge += 1; k = ge; continue; }
+            if (gt === -1 || gt >= rE) break;
+          }
+          let d = 1, m = k + 1, sd = 0, snc = 0, hb = -1, ha = -1;
+          while (m < rE && d > 0) {
+            const c = s[m];
+            if (c === "<") { d += 1; m += 1; continue; }
+            if (c === ">") { if (d >= 2) snc = 1; d -= 1; m += 1; continue; }
+            if (c === ":" && m + 1 < rE && !"/\\?#)]}|>".includes(s[m + 1]) && (s[m + 1] === "<" || !RE_IE.test(s.slice(m + 1, Math.min(rE, m + 48))))) { ha = m; if (!sd || d >= 2 || snc) hb = m; }
+            else if (d === 1 && "/\\?#)]}|".includes(c)) sd = 1;
+            m += 1;
+          }
+          if (ha > hAll) hAll = ha;
+          if (d === 0) { if (ha > hit) hit = ha; k = m; continue; }
+          if (hb > hit) hit = hb;
+          eu = 1; us = k; k = m; break;
+        }
+        if (!eu && k < rE) {
+          let tc = 0, tnt = 0;
+          if (k > p && !isInAng(k, rE) && !(s[k] !== "," && s[k] !== ";" && SARIF_AFTER_DELIM_SCHEME_RE.test(s.slice(k, Math.min(rE, k + 13))))) {
+            let t = k, hc = 0;
+            while (t < rE && !"/\\?#)]}|<>@\"'".includes(s[t]) && !sarifDefLen(s, t)) { if (s[t] === ":") hc = 1; t += 1; }
+            if (hc) {
+              const hp = sarifIsPathCh(s, t, rE) || (t < rE && ((s[t] === "|" && sarifPipeGtPathEndCached(s, t, rE, pFb) !== -1) || ((s[t] === ">" || s[t] === "<" || sarifDefLen(s, t)) && sarifSkipCloserChainEnd(s, t, rE, pFb, 1) !== -1)));
+              let se = t;
+              for (let c = t - 1; c >= k; c -= 1) if (s[c] === ":") {
+                const sg = s.slice(c + 1, se);
+                if (sg && !/^\d{1,5}$/.test(sg) && !RE_IE.test(s.slice(c + 1, Math.min(rE, c + 48)))) { if (hp) tc = 1; else tnt = 1; break; }
+                se = c;
+              }
+            }
+          }
+          if (tnt) hNt = k;
+          if (hDC(k) || tc || (k > p && hSP(k))) { hit = k; if (k > hAll) hAll = k; }
+        }
+        if (k > oaE || oaS === -1 || (oaU && (!eu || us > oaUs))) { oaS = p; oaE = k; oaH = hit; oaHn = hNt; oaA = hAll; oaU = eu; oaUs = us; }
+        return (aNt ? Math.max(hit, hNt) : hit) >= p;
+      };
+      let rCM = null, rGE = null;
+      const gCG = (lp) => {
+        if (!rCM) {
+          rCM = new Map(); rGE = new Map();
+          const st = [];
+          for (let p = rS; p < rE; ) {
+            const pc = s.charCodeAt(p);
+            if (pc === 60) { st.push(p); p += 1; }
+            else if (pc === 62) {
+              let ge = p;
+              while (ge < rE && s.charCodeAt(ge) === 62) ge += 1;
+              for (let q = p; q < ge && st.length; q += 1) { rCM.set(st.pop(), q); rGE.set(q, ge); }
+              p = ge;
+            } else p += 1;
+          }
+        }
+        return rCM.has(lp) ? rCM.get(lp) : -1;
+      };
+      let ocS = -1, ocE = -1, ocB = -1;
+      const hOIA = (fp) => {
+        if (fp >= rE) return false;
+        if (ocS !== -1 && ocS <= fp && fp < ocE) return ocB >= fp;
+        let k = fp;
+        while (k < rE && !"/\\?#)]}|<>@\"'".includes(s[k])) k += 1;
+        let se = k, lb = -1;
+        for (let c = k - 1; c >= fp; c -= 1) if (s[c] === ":") { const sg = s.slice(c + 1, se); if (sg && !RE_IE.test(s.slice(c + 1, Math.min(rE, c + 48))) && !(/^\d{1,5}$/.test(sg) && !(se === k && k < rE && "/\\?#".includes(s[k])))) { lb = c; break; } se = c; }
+        ocS = fp; ocE = k; ocB = lb;
+        return lb >= fp;
+      };
+      if (nLt !== -1 && nLt < pos) nLt = s.indexOf("<", pos);
+      if (nGt !== -1 && nGt < pos) nGt = s.indexOf(">", pos);
+      while ((nLt !== -1 && nLt < rE) || (nGt !== -1 && nGt < rE)) {
+        const hL = nLt !== -1 && nLt < rE, hG = nGt !== -1 && nGt < rE;
+        if (hG && (!hL || nGt < nLt)) {
+          const gt = nGt;
+          let gE = gt;
+          while (gE < rE && s[gE] === ">") gE += 1;
+          ensureUrl(gt);
+          const hO = oE !== -1 && oE <= gt && !oCl;
+          let did = false;
+          if (hO) {
+            const isPg = gt > rS && s[gt - 1] === "|";
+            const rPT = gE < rE && (isPg || !oLt || ob || op || oc) ? sarifPipeGtTailEnd(s, gE, rE, pFb) : -1;
+            const pT = rPT !== -1 && (rPT > gE || isPg) ? rPT : -1;
+            if (pT !== -1) {
+              let pS = gt;
+              if (isPg) {
+                const pF = Math.max(cur, oE);
+                while (pS > pF && s[pS - 1] === "|") pS -= 1;
+                if (oUpc >= pF && oUpcE === pS) pS = oUpc;
+              }
+              out += s.slice(cur, pS) + "~".repeat(cpLenSliceTag(s, pS, pT));
+              cur = oCP = gE = pT; oInA = false; did = true;
+            } else if (oInA) {
+              if (!isInAng(gE, rE) || hOC(gE)) {
+                if (rAt === -2) rAt = rfindSarifAt(s, rS, rE);
+                const tsG = gt > oE && gt - oE <= 260 ? s.slice(oE, gt) : "";
+                const pl = Boolean(tsG) && (SARIF_PLAIN_HOST_RE.test(tsG) || (tsG === "[redacted]" && SARIF_ALREADY_DEF_PREFIX_RE.test(s.slice(Math.max(rS, oE - 16), oE))));
+                const isCm = isTagCommentCloseGt(s, gt, oE);
+                const oGt = (!oLt || isCm || isPg) && gE < rE && (hOC(gE) || hSP(gE) || (!pl && (oAt || oFc >= 0 || tsG.includes(":") || hOIA(gE))));
+                if (oGt || (rAt > gt && !(pl && (gE === rE || !cont(gE))))) {
+                  let pS = gt;
+                  if (isPg) {
+                    const pF = Math.max(cur, oE);
+                    while (pS > pF && s[pS - 1] === "|") pS -= 1;
+                    if (oUpc >= pF && oUpcE === pS) pS = oUpc;
+                  }
+                  out += s.slice(cur, pS) + "~".repeat(gE - pS);
+                  cur = oCP = gE; did = true;
+                }
+              }
+            } else if ((!oLt || isTagCommentCloseGt(s, gt, oE) || isPg) && gE < rE) {
+              let pS = gt;
+              if (isPg) {
+                const pF = Math.max(cur, oE);
+                while (pS > pF && s[pS - 1] === "|") pS -= 1;
+                if (oUpc >= pF && oUpcE === pS) pS = oUpc;
+              }
+              out += s.slice(cur, pS) + "~".repeat(gE - pS);
+              cur = oCP = gE; did = true;
+            }
+          }
+          if (!did && oE !== -1 && oE <= gE) { uS = gE; oE = -2; }
+          pos = gE;
+          if (nLt !== -1 && nLt < pos) nLt = s.indexOf("<", pos);
+          if (nGt !== -1 && nGt < pos) nGt = s.indexOf(">", pos);
+          continue;
+        }
+        const j = nLt;
+        let oEnd = j;
+        while (oEnd < rE && s[oEnd] === "<") oEnd += 1;
+        ensureUrl(j);
+        const hO = oE !== -1 && oE <= j && !oCl, inP = hO && !oInA;
+        nLt = s.indexOf("<", oEnd);
+        if (nGt !== -1 && nGt < oEnd) nGt = s.indexOf(">", oEnd);
+        const ncg = nGt !== -1 && nGt < rE && (oEnd > j + 1 || (nLt !== -1 && nLt < nGt)) ? gCG(j) : -1;
+        if (ncg === -1 && (nGt === -1 || nGt >= rE || (nLt !== -1 && nLt < nGt))) {
+          let did = false;
+          if (hO && oEnd < rE && (inP || !isInAng(oEnd, rE))) {
+            if (rAt === -2) rAt = rfindSarifAt(s, rS, rE);
+            if (rPc === -2) {
+              rPc = -1;
+              for (let k = rE - 1; k >= rS; k -= 1) {
+                const c = s[k];
+                if (c === "/" || c === "\\" || ((c === "?" || c === "#") && k + 1 < rE)) { rPc = k; break; }
+              }
+            }
+            const ts = j > oE && j - oE <= 260 ? s.slice(oE, j) : "";
+            const pl = Boolean(ts) && (SARIF_PLAIN_HOST_RE.test(ts) || (ts === "[redacted]" && SARIF_ALREADY_DEF_PREFIX_RE.test(s.slice(Math.max(rS, oE - 16), oE))));
+            if (inP || rAt >= oEnd || rPc >= oEnd || hOC(j) || (!pl && ((nGt !== -1 && nGt < rE) || oFc >= 0 || ts.includes(":") || hOIA(oEnd)))) {
+              if (nLt !== -1 && nLt < rE) {
+                let r = "";
+                for (let k = j; k < nLt; k += 1) {
+                  const c = s[k];
+                  if (oInA && ("/\\?".includes(c) || (c === "#" && rAt <= k))) oInA = false;
+                  r += '<>/\\?#()[]{}|"\''.includes(c) ? "~" : c;
+                }
+                out += s.slice(cur, j) + r; cur = oCP = pos = nLt; did = true;
+              } else {
+                let qL = rE;
+                while (qL > oEnd && "'\" )]}|".includes(s[qL - 1]) && s[qL - 1] !== " ") qL -= 1;
+                let needS = 0, ub = 0, up = 0, uc = 0;
+                for (let k = oEnd; k < qL; k += 1) {
+                  const c = s[k];
+                  if (c === '"' || c === "'" || c === "|") { needS = 1; break; }
+                  if (c === "[") ub += 1; else if (c === "]") { if (ub) ub -= 1; else { needS = 1; break; } }
+                  else if (c === "(") up += 1; else if (c === ")") { if (up) up -= 1; else { needS = 1; break; } }
+                  else if (c === "{") uc += 1; else if (c === "}") { if (uc) uc -= 1; else { needS = 1; break; } }
+                }
+                if (needS) {
+                  let r = "~".repeat(oEnd - j); ub = up = uc = 0;
+                  for (let k = oEnd; k < qL; k += 1) {
+                    const c = s[k];
+                    if (c === "<" || c === ">" || c === '"' || c === "'" || c === "|") r += "~";
+                    else if (c === "[") { ub += 1; r += c; } else if (c === "]") { if (ub) { ub -= 1; r += c; } else r += "~"; }
+                    else if (c === "(") { up += 1; r += c; } else if (c === ")") { if (up) { up -= 1; r += c; } else r += "~"; }
+                    else if (c === "{") { uc += 1; r += c; } else if (c === "}") { if (uc) { uc -= 1; r += c; } else r += "~"; }
+                    else r += c;
+                  }
+                  out += s.slice(cur, j) + r; cur = oCP = pos = qL;
+                } else { out += s.slice(cur, j) + "~".repeat(oEnd - j); cur = oCP = pos = oEnd; }
+                did = true;
+              }
+            }
+          }
+          if (!did) { if (oE !== -1 && oE <= oEnd) { uS = oEnd; oE = -2; } pos = oEnd; }
+          continue;
+        }
+        const cGt = ncg !== -1 ? ncg : nGt;
+        let gE;
+        if (ncg !== -1) gE = rGE.get(cGt);
+        else { gE = cGt; while (gE < rE && s[gE] === ">") gE += 1; }
+        const isIn = isInAng(oEnd, cGt);
+        if (hO) {
+          let hIa = false;
+          if (cGt > oEnd) {
+            if (rAt === -2) rAt = rfindSarifAt(s, rS, rE);
+            if (rAt >= oEnd) { if (rNAt !== -1 && rNAt < oEnd) rNAt = s.indexOf("@", oEnd); hIa = rNAt !== -1 && rNAt < cGt; }
+          }
+          const ts2 = j > oE && j - oE <= 260 ? s.slice(oE, j) : "";
+          const pl = Boolean(ts2) && (SARIF_PLAIN_HOST_RE.test(ts2) || (ts2 === "[redacted]" && SARIF_ALREADY_DEF_PREFIX_RE.test(s.slice(Math.max(rS, oE - 16), oE))));
+          const rPT = !isIn && gE < rE ? sarifPipeGtTailEnd(s, gE, rE, pFb) : -1;
+          const pT = rPT !== -1 && (rPT > gE || (cGt > oEnd && s[cGt - 1] === "|")) ? rPT : -1;
+          let hIoc = false;
+          if (!isIn && !inP && cGt > oEnd) {
+            if (rNOc !== -1 && rNOc < oEnd) {
+              let ic = s.indexOf(":", oEnd); rNOc = -1;
+              while (ic !== -1 && ic < rE) {
+                if (ic + 1 < rE && !"/\\?#)]}|>".includes(s[ic + 1]) && !RE_IE.test(s.slice(ic + 1, Math.min(rE, ic + 48)))) { rNOc = ic; break; }
+                ic = s.indexOf(":", ic + 1);
+              }
+            }
+            hIoc = rNOc !== -1 && rNOc + 1 < cGt;
+          }
+          const iSH = ncg === -1 && SARIF_SAFE_HTML_RE.test(s.slice(j, Math.min(gE, j + 16)));
+          const noC = gE === rE || (!cont(gE) && (inP || (!hSP(gE) && !hOC(gE, !iSH) && (iSH || !hOIA(gE)))));
+          const sa = isIn && !inP && (pl || !hIa) && noC;
+          const hCol = !inP && !pl && (oFc >= 0 || ts2.includes(":"));
+          if (!sa && (inP || gE < rE || hIa || hCol || hIoc || pT !== -1) && !(!inP && pl && !hIa && !hIoc && pT === -1 && noC)) {
+            const eG = pT !== -1 ? pT : gE, iAt = hIa ? rfindSarifAt(s, oEnd, cGt) : -1, lim = hIa ? iAt : eG;
+            let rep = "";
+            for (let k = j; k < lim; k += 1) {
+              const c = s[k];
+              if (!hIa && oInA && k >= oEnd && k < cGt && ("\\?".includes(c) || (c === "/" && k + 1 < cGt) || (c === "#" && rAt <= k))) oInA = false;
+              rep += '<>/\\?#()[]{}|:"\''.includes(c) ? "~" : c;
+            }
+            if (hIa) {
+              for (let k = iAt; k < cGt; k += 1) {
+                const c = s[k];
+                if (oInA && k > iAt && ("/\\?".includes(c) || (c === "#" && rAt <= k))) oInA = false;
+                rep += '<>()[]{}|"\''.includes(c) ? "~" : c;
+              }
+              rep += "~".repeat(eG - cGt);
+            }
+            if (pT !== -1) oInA = false;
+            out += s.slice(cur, j) + rep;
+            cur = oCP = pos = eG;
+          } else {
+            const adv = sa || ncg !== -1 ? oEnd : gE;
+            if (oE !== -1 && oE <= adv) { uS = adv; oE = -2; }
+            pos = adv;
+          }
+        } else {
+          pos = isIn || ncg !== -1 ? oEnd : gE;
+        }
+        if (nLt !== -1 && nLt < pos) nLt = s.indexOf("<", pos);
+        if (nGt !== -1 && nGt < pos) nGt = s.indexOf(">", pos);
+      }
+    }
+    return cur ? out + s.slice(cur) : s;
+  }
+
+  function splitSarifBalancedEnd(s, start, stop, runLastAt, memo) {
+    let b = 0, p = 0, c = 0, inAuth = true, hs = start, dirty = false, sAt = false, fc = -1, co = -1, dOk = -1, chk = false, atPos = -1, ncPos = -1, pmPos = -1, pmOk = false, ea = -2;
+    const lastAtCap = runLastAt === undefined ? -1 : runLastAt;
+    const pFb = { f: -1, b: start }, tf = { f: -1 }, df = {};
+    const gEA = function () { return ea === -2 ? (ea = sarifEmptyAuthEnd(s, start, stop, pFb)) : ea; };
+    const isDone = function (i) {
+      if (dirty || i <= hs || i - hs > 260) return false;
+      const pre = s.slice(hs, i);
+      if (hs === start && pre === "[redacted]" && SARIF_ALREADY_DEF_PREFIX_RE.test(s.slice(Math.max(0, start - 16), start))) return true;
+      return SARIF_PLAIN_HOST_RE.test(pre);
+    };
+    const cont = function (i) {
+      if (!inAuth || lastAtCap <= i) return false;
+      if (!isDone(i)) {
+        if (!chk) { chk = true; atPos = scanSarifAuthAt(s, i + 1, stop, memo); }
+        return i < atPos;
+      }
+      return scanSarifAuthAt(s, i + 1, stop, memo) > i && Boolean(memo && (memo.c > i || memo.t || memo.n > i));
+    };
+    const orphC = function (i) {
+      if (i < co) return true;
+      const cm = hasSarifCmPg(s, i + 1, stop, df, 1);
+      if (sAt && cm) return true;
+      if (!inAuth || fc === -1 || isDone(i) || (!dirty && fc > hs && fc - hs <= 63 && i - fc <= 6 && /^[0-9]{1,5}$/.test(s.slice(fc + 1, i)) && /^[A-Za-z0-9-]+$/.test(s.slice(hs, fc)))) return false;
+      const e = sarifSkipCloserChainEnd(s, i, stop, pFb, 1, 1);
+      if (e !== -1) { co = e; return true; }
+      return cm;
+    };
+    const hasMisTail = function (i) {
+      if (!(b || p || c) || i + 1 >= stop) return false;
+      if (ncPos <= i) { ncPos = i + 1; while (ncPos < stop && ")]}".includes(s[ncPos])) ncPos += 1; }
+      if (ncPos >= stop) return false;
+      const nc = s[ncPos];
+      if (nc === "?") return ncPos + 1 < stop && !'"\''.includes(s[ncPos + 1]);
+      if (",;.!".includes(nc)) { if (pmPos !== ncPos) { pmPos = ncPos; pmOk = sarifChkMisP(s, ncPos, stop, pFb, tf); } return pmOk; }
+      return !SARIF_AFTER_DELIM_SCHEME_RE.test(s.slice(ncPos, Math.min(stop, ncPos + 13)));
+    };
+    const contPathAt = function (i) {
+      return !inAuth && lastAtCap > i && i + 1 < stop && s[i + 1] === "@" && scanSarifAuthAt(s, i + 1, stop, memo) > i && Boolean(memo && memo.t);
+    };
+    const okC = function (i) { return cont(i) || (inAuth && i < gEA()) || i < dOk || hasMisTail(i) || orphC(i) || contPathAt(i); };
+    for (let i = start; i < stop; i += 1) {
+      const ch = s[i];
+      if (inAuth) {
+        if (ch === "@") { hs = i + 1; dirty = false; fc = -1; sAt = true; }
+        else if (ch === ":") { if (fc === -1) fc = i; }
+        else if ("/\\?".includes(ch)) {
+          if (fc >= 0 && !isDone(i) && !(!dirty && fc > hs && fc - hs <= 63 && i - fc <= 6 && /^[0-9]{1,5}$/.test(s.slice(fc + 1, i)) && /^[A-Za-z0-9-]+$/.test(s.slice(hs, fc)))) sAt = true;
+          inAuth = false;
+        } else if (ch === "#" && !b) {
+          if (!cont(i)) {
+            if (fc >= 0 && !isDone(i) && !(!dirty && fc > hs && fc - hs <= 63 && i - fc <= 6 && /^[0-9]{1,5}$/.test(s.slice(fc + 1, i)) && /^[A-Za-z0-9-]+$/.test(s.slice(hs, fc)))) sAt = true;
+            inAuth = false;
+          } else dirty = true;
+        }
+      }
+      if (ch === "[") { const dl = sarifDefLen(s, i); if (dl && i + dl >= dOk) { const pt = sarifSkipCloserChainEnd(s, i + dl, stop, pFb, 1); if (pt > dOk) dOk = pt; } b += 1; }
+      else if (ch === "]") { if (b > 0) b -= 1; else if (!(i + 1 < stop && s[i + 1] === "(") && okC(i)) dirty = true; else return i; }
+      else if (ch === "(") p += 1;
+      else if (ch === ")") { if (p > 0) p -= 1; else if (okC(i)) dirty = true; else return i; }
+      else if (ch === "{") c += 1;
+      else if (ch === "}") { if (c > 0) c -= 1; else if (okC(i)) dirty = true; else return i; }
+      else if (ch === "|" && !b && !p && !c) {
+        if (
+          cont(i) ||
+          (inAuth && i < gEA()) ||
+          i < dOk ||
+          contPathAt(i) ||
+          ((sAt || (inAuth && fc >= 0 && !isDone(i) && !(!dirty && fc > hs && fc - hs <= 63 && i - fc <= 6 && /^[0-9]{1,5}$/.test(s.slice(fc + 1, i)) && /^[A-Za-z0-9-]+$/.test(s.slice(hs, fc))))) &&
+            hasSarifCmPg(s, i, stop, df, 0))
+        ) dirty = true;
+        else { const pe = sarifPipeGtPathEndCached(s, i, stop, pFb); if (pe !== -1) { i = pe - 1; dirty = true; } else return i; }
+      }
+    }
+    return stop;
+  }
+
+  function replaceSarifBalanced(s, prefixRe, fn, needAt) {
+    prefixRe.lastIndex = 0;
+    let out = "", cur = 0, runEnd = -1, runLastAt = -1, m;
+    const memo = { s: -1, e: -1, p: -1, c: -1, t: false, n: -1 };
+    while ((m = prefixRe.exec(s)) !== null) {
+      const afterIdx = m.index + m[0].length;
+      if (afterIdx >= runEnd) {
+        SARIF_STOP_RE.lastIndex = afterIdx;
+        const sm = SARIF_STOP_RE.exec(s);
+        runEnd = sm ? sm.index : s.length;
+        runLastAt = needAt ? rfindSarifAt(s, afterIdx, runEnd) : -1;
+        memo.s = -1;
+      }
+      const rep = fn(s, m, afterIdx, runEnd, runLastAt, memo);
+      if (rep !== null) {
+        out += s.slice(cur, m.index) + rep[0];
+        cur = prefixRe.lastIndex = rep[1];
+      } else {
+        prefixRe.lastIndex = afterIdx;
+      }
+    }
+    return cur ? out + s.slice(cur) : s;
+  }
+
+  const SARIF_ZERO_SLASH_PREFIX_RE =
+    /^(?:(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\.?(?:[:/?#\\,;)\]}|]|$)|(?:\d{1,3}\.){3}\d{1,3}\.?(?:[:/?#\\,;)\]}|]|$)|localhost\.?(?:[:/?#\\,;)\]}|]|$)|(?!(?:javascript|vbscript|data|blob):)[^\s"'<>/?#:]{0,256}:(?:[\\/]|[^\s"'<>/?#]+(?:[/\\]|[?#][^\s"']))|(?!(?:javascript|vbscript|data|blob):)(?:[^\s"'<>/?#:~][^\s"'<>/?#:]{0,255})?:[^\s"'<>/?#]+~|[^\s"'<>/?#:~]{0,256}~[^\s"'<>/?#]*(?:[/\\]|[?#][^\s"'])|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]{1,44}(?:%[A-Za-z0-9_.-]{1,16})?\])/i;
+
+  function defangSarifPathAndText(value, maxCodepoints) {
+    // Wave 48: strictly O(N) angle-neutralized + credential-aware balanced scanner 1:1 with src/ui/sarif-export.mjs
+    const instRe = /[\[(<]\s*(?:\/\s*)?INST\s*[\])>]/gi;
+    let s = stripSarifInvisible(value, 0)
+      .replace(/\s+/g, " ")
+      .replace(/SOPHON_UNTRUSTED_DOCUMENT/gi, "_FENCE_")
+      .replace(/(?<!!)!+\[/g, "[img:")
+      .replace(instRe, function (m) { return m.includes("/") ? "(/_INST_)" : "(_INST_)"; });
+    s = neutralizeSarifAngles(s);
+    const runUrlPass = function (inp, retry = 1) {
+      let noAtUntil = -1, sk = 0, em = 0, zB = -1;
+      const qc = { e: -1, a: -1, d: {} };
+      const zState = { runEnd: -1, lastCue: -1, lastTilde: -1, nextStop: -2, nextCol: -2, nextTilde: -2, nextNonHost: -2 };
+      const zEndState = { runEnd: -1, lastCue: -1, lastTilde: -1, nextStop: -2, nextCol: -2, nextTilde: -2, nextNonHost: -2 };
+      const zBarFailBox = { f: -1, b: -1 };
+      const out = replaceSarifBalanced(
+        inp,
+        /(?<![A-Za-z0-9_+.-])([A-Za-z0-9_+.-]+):[\\/]{2,}|(?<![A-Za-z])(?:(https?|wss?|ftp|sftp|ssh|mcp|file):[\\/](?![\\/])|(file):(?=[A-Za-z]:[\\/])|(https?|wss?|ftp|sftp|ssh|mcp|file):(?![\\/]))/gi,
+        function (str, m, afterIdx, runEnd, runLastAt, memo) {
+          let lead = "", sch = "", isSec = false;
+          if (m[1]) { const sp = splitTagSchemePrefix(m[1]); if (!sp) return null; lead = sp[0]; sch = sp[1]; isSec = sp[2]; }
+          else sch = m[2] || m[3] || m[4];
+          const urlStart = m.index + lead.length;
+          const isZeroSlash = Boolean(m[4]);
+          const sepPrefix = !m[1] && (hasTagAlphaSchemeRunBefore(str, urlStart) || hasTagPrecedingSpecialSchemeToken(str, urlStart)) ? " " : "";
+          const emptyAng = function () {
+            if (isSec && m[1]) return [lead + sepPrefix + "[redacted-target]" + (afterIdx < str.length && (str[afterIdx] === "<" || str[afterIdx] === ">") ? " " : ""), afterIdx];
+            if (afterIdx < str.length && (str[afterIdx] === "<" || str[afterIdx] === ">")) {
+              return isZeroSlash ? [lead + str.slice(urlStart, afterIdx) + " ", afterIdx] : [lead + sepPrefix + defangSarifSchemeName(sch) + "://[redacted] ", afterIdx];
+            }
+            return null;
+          };
+          if (afterIdx >= runEnd && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+            const pe = sarifQEndAt(str, afterIdx, urlStart, qc);
+            if (pe > afterIdx && (!isZeroSlash || /^file$/i.test(sch) || sarifQHasPath(str.slice(afterIdx, pe), 1))) {
+              return [lead + sepPrefix + "[redacted-target]" + (pe < str.length && (str[pe] === "<" || str[pe] === ">") ? " " : ""), pe];
+            }
+          }
+          if (afterIdx >= runEnd) return emptyAng();
+          if (isZeroSlash) {
+            const uB = afterIdx < zB && runLastAt < afterIdx;
+            const zL = uB ? zB : runEnd;
+            const cZ = uB ? zEndState : zState;
+            if (str[afterIdx] === "~" && runLastAt < afterIdx && getTagZeroSlashLastCue(str, afterIdx, zL, cZ) <= afterIdx) { sk = 1; return null; }
+            const peek = str.slice(afterIdx, Math.min(zL, afterIdx + 260));
+            if (SARIF_INNER_SCHEME_RE.test(peek)) { sk = 1; return null; }
+            if ((runLastAt < afterIdx || urlStart < noAtUntil) && !SARIF_ZERO_SLASH_PREFIX_RE.test(peek) && !(zL > afterIdx + 260 && hasTagLongZeroSlashCredOrTilde(str, afterIdx, zL, cZ))) { sk = 1; return null; }
+          }
+          const end = splitSarifBalancedEnd(str, afterIdx, runEnd, runLastAt, memo);
+          if (end <= afterIdx) return emptyAng();
+          const core = str.slice(urlStart, end);
+          const restAfter = str.slice(afterIdx, end);
+          const isMdClose = str[end] === "]" && end + 1 < runEnd && str[end + 1] === "(";
+          const trailSep =
+            end < str.length &&
+            (str[end] === "<" ||
+              str[end] === ">" ||
+              (str[end] === "|" && end + 1 < str.length && str[end + 1] === ">") ||
+              (end < runEnd && !isMdClose && ")]}|".includes(str[end]) && runLastAt > end && /[\/\\?#]/.test(restAfter)))
+              ? " "
+              : "";
+          const isAlreadyDef = /^unc$/i.test(sch) || (defangSarifSchemeName(sch) === sch.toLowerCase() && !isSec);
+          if (isAlreadyDef && restAfter === "[redacted]") {
+            return [lead + sepPrefix + (/^unc$/i.test(sch) ? "UNC://[redacted]" : RE_SECRET_SCHEME_TAG.test(sch) ? "[redacted-target]" : sch + "://[redacted]") + trailSep, end];
+          }
+          if (
+            isAlreadyDef &&
+            !/^unc$/i.test(sch) &&
+            !restAfter.includes("@") &&
+            !/[\/\\?#]/.test(restAfter) &&
+            classifyRedactedHostname(restAfter.toLowerCase()) === "ok"
+          ) {
+            return trailSep ? [lead + core + trailSep, end] : null;
+          }
+          if (/^unc$/i.test(sch)) return [lead + sepPrefix + "UNC://[redacted]" + trailSep, end];
+          if (isZeroSlash) {
+            const rest = core.slice(sch.length + 1);
+            const atIdx = rest.indexOf("@");
+            const hasAt = atIdx >= 0 && rest.length > 1;
+            if (atIdx < 0 && end > noAtUntil) noAtUntil = end;
+            let zOk = hasAt || SARIF_ZERO_SLASH_PREFIX_RE.test(rest.length > 260 ? rest.slice(0, 260) : rest) || (rest.length > 260 && hasTagLongZeroSlashCredOrTilde(str, afterIdx, end, zEndState));
+            if (!zOk && end < runEnd && (getTagZeroSlashLastCue(str, afterIdx, runEnd, zState) >= end || runLastAt >= end)) {
+              const ci = rest.indexOf(":");
+              if (ci >= 0 && ci <= 256 && ci + 1 < rest.length && !/[\/\\?#]/.test(rest.slice(0, ci)) && !(ci > 0 && /^(?:javascript|vbscript|data|blob)$/i.test(rest.slice(0, ci))) && !/^[0-9]{1,5}$/.test(rest.slice(ci + 1))) zOk = true;
+            }
+            if (SARIF_INNER_SCHEME_RE.test(rest) || !zOk) {
+              sk = 1;
+              if (end < runEnd && runLastAt < afterIdx && !str.startsWith("--~", end + 1) && sarifSkipCloserChainEnd(str, end, runEnd, zBarFailBox, 1, 1) === -1 && end > zB) zB = end;
+              return rest === "@" && end < str.length && (str[end] === "<" || str[end] === ">") ? [lead + core + " ", end] : null;
+            }
+          }
+          const red = redactSarifSingleUri(core);
+          const def = defangSarifSchemeName(sch);
+          if (/^file:\/\//i.test(red)) { if (isZeroSlash) em = 1; return [lead + sepPrefix + "fxle://" + red.slice(7) + trailSep, end]; }
+          const sl = sch.length;
+          const outTok = sl <= 25 && red.length > sl && red[sl] === ":" && red.slice(0, sl).toLowerCase() === sch.toLowerCase() ? def + red.slice(sl) : red;
+          if (isZeroSlash && outTok.includes("://")) em = 1;
+          return [lead + sepPrefix + outTok + trailSep, end];
+        },
+        true,
+      );
+      return retry && sk && em ? runUrlPass(out, 0) : out;
+    };
+    const runProtoRelPass = function (inp) {
+      const qc = { e: -1, a: -1, d: {} };
+      return replaceSarifBalanced(
+        inp,
+        /(?<![A-Za-z0-9/\\])(?:\/+[\\/][\\/]*|\\+\/[\\/]*)/g,
+        function (str, m, afterIdx, runEnd, runLastAt, memo) {
+          if (m.index > 0 && str[m.index - 1] === ":" && hasTagSchemeBeforeColon(str, m.index - 1)) return null;
+          const leadSep = m.index > 0 && (str[m.index - 1] === "@" || str[m.index - 1] === ":") ? " " : "";
+          if (afterIdx >= runEnd && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+            const pe = sarifQEndAt(str, afterIdx, m.index, qc);
+            return pe > afterIdx && sarifQHasPath(str.slice(afterIdx, pe), 0) ? [leadSep + "[redacted-url]" + (pe < str.length && (str[pe] === "<" || str[pe] === ">") ? " " : ""), pe] : null;
+          }
+          const end = splitSarifBalancedEnd(str, afterIdx, runEnd, runLastAt, memo);
+          if (end > afterIdx) return [leadSep + "[redacted-url]", end];
+          return afterIdx < str.length && (str[afterIdx] === "<" || str[afterIdx] === ">") ? [leadSep + "[redacted-url] ", afterIdx] : null;
+        },
+        true,
+      );
+    };
+    const afterUrl1 = runUrlPass(s);
+    s = runProtoRelPass(afterUrl1);
+    let sarifDangerWsEnd = -1;
+    const dQc = { e: -1, a: -1, d: {} };
+    s = replaceSarifBalanced(s, /(?<![A-Za-z])(javascript|vbscript|data|blob)(?:[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]|&#0*58;?|&#x0*3a;?|&colon;)*(?::|&#0*58;?|&#x0*3a;?|&colon;)/gi, function (str, m, afterIdx, runEnd, runLastAt, memo) {
+      if (isSarifAlphaSchPfx(str, m.index)) return null;
+      const low = m[1].toLowerCase();
+      if (/\s/.test(m[0]) && m.index >= 3 && str.slice(m.index - 3, m.index) === "://") return null;
+      if (afterIdx >= runEnd && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+        const pe = sarifQEndAt(str, afterIdx, m.index, dQc);
+        if (pe > afterIdx) return ["[defanged-uri:" + low + "]" + (pe < str.length && (str[pe] === "<" || str[pe] === ">") ? " " : ""), pe];
+      }
+      let effEnd = runEnd;
+      if (!(m.index > 0 && str[m.index - 1] === "<") && runEnd < str.length && (str[runEnd] === "<" || str[runEnd] === ">")) {
+        if (sarifDangerWsEnd <= runEnd) {
+          let p = runEnd;
+          while (p < str.length && str[p] !== " " && str[p] !== '"' && str[p] !== "'") p += 1;
+          sarifDangerWsEnd = p;
+        }
+        effEnd = sarifDangerWsEnd;
+      }
+      const end = splitSarifBalancedEnd(str, afterIdx, effEnd, runLastAt, memo);
+      const sep = end < str.length && (str[end] === "<" || str[end] === ">") ? " " : "";
+      return ["[defanged-uri:" + low + "]" + sep, end];
+    }, true);
+    const runUncPass = function (inp) {
+      if (!inp.includes("\\\\")) return inp;
+      const uQc = { e: -1, a: -1, d: {} };
+      return replaceSarifBalanced(inp, /(?<![A-Za-z0-9/\\])\\{2,}/g, function (str, m, afterIdx, runEnd, runLastAt, memo) {
+        if (m.index > 0 && str[m.index - 1] === ":" && hasTagSchemeBeforeColon(str, m.index - 1)) return null;
+        const leadSep = m.index > 0 && (str[m.index - 1] === "@" || hasTagProtoRelHeadBefore(str, m.index)) ? " " : "";
+        if (afterIdx >= runEnd && afterIdx < str.length && (str[afterIdx] === "'" || str[afterIdx] === '"')) {
+          const pe = sarifQEndAt(str, afterIdx, m.index, uQc);
+          return pe > afterIdx && sarifQHasPath(str.slice(afterIdx, pe), 1) ? [leadSep + "UNC://[redacted]" + (pe < str.length && (str[pe] === "<" || str[pe] === ">") ? " " : ""), pe] : null;
+        }
+        let b = 0, p = 0, c = 0, ok = false, okPos = -1, atPos = -1, colPos = -1, scanEnd = runEnd;
+        const nonPort = function (e) {
+          return colPos >= afterIdx && colPos + 1 < e && !/^(?:\d{1,5}$|\[(?:local-path|redacted|defanged-uri:))/.test(str.slice(colPos + 1, e));
+        };
+        for (let i = afterIdx; i < runEnd; i += 1) {
+          const ch = str[i];
+          if (ch === "/") { if (i === afterIdx) return null; ok = true; okPos = i; break; }
+          if (ch === "\\") { if (i === afterIdx) return null; ok = true; okPos = i; break; }
+          if (ch === "@" && i > afterIdx) { ok = true; okPos = atPos = i; break; }
+          if (ch === ":" && colPos < 0) colPos = i;
+          else if (ch === "[") b += 1;
+          else if (ch === "]") { if (b) b -= 1; else if (runLastAt <= i && !p && !c) { scanEnd = i; break; } }
+          else if (ch === "(") p += 1;
+          else if (ch === ")") { if (p) p -= 1; else if (runLastAt <= i && !b && !c) { scanEnd = i; break; } }
+          else if (ch === "{") c += 1;
+          else if (ch === "}") { if (c) c -= 1; else if (runLastAt <= i && !b && !p) { scanEnd = i; break; } }
+          else if (ch === "|" && !b && !p && !c && runLastAt <= i) { scanEnd = i; break; }
+        }
+        if (!ok && nonPort(scanEnd)) { ok = true; okPos = colPos; }
+        if (!ok) return scanEnd < str.length && (str[scanEnd] === "<" || str[scanEnd] === ">") ? [str.slice(m.index, scanEnd) + " ", scanEnd] : null;
+        const end = splitSarifBalancedEnd(str, afterIdx, runEnd, runLastAt, memo);
+        if (end > afterIdx && okPos < end && (atPos < 0 || atPos + 1 < end || nonPort(atPos))) return [leadSep + "UNC://[redacted]", end];
+        return end < str.length && (str[end] === "<" || str[end] === ">") ? [str.slice(m.index, end) + " ", end] : null;
+      }, true);
+    };
+    s = runUncPass(s);
+    s = s
+      .replace(/<\|/g, "(|")
+      .replace(/\|>/g, "|)")
+      .replace(/<</g, "((")
+      .replace(/>>/g, "))")
+      .replace(/</g, "(")
+      .replace(/>/g, ")")
+      .replace(instRe, function (m) { return m.includes("/") ? "(/_INST_)" : "(_INST_)"; })
+      .replace(/\(\(\s*(?:\/\s*)?SYS\s*\)\)/gi, function (m) { return m.includes("/") ? "((/_SYS_))" : "((_SYS_))"; })
+      .replace(/#{3,}/g, "[h3]")
+      .replace(/(?<!!)!+\[/g, "[img:")
+      .replace(/ +/g, " ")
+      .trim();
+    let nSarifSep = -2;
+    s = replaceSarifBalanced(s, /(?<![A-Za-z0-9])[A-Za-z]:[\\/](?![\\/])/g, function (str, m, afterIdx, runEnd) {
+      if (nSarifSep !== -1 && nSarifSep < afterIdx) nSarifSep = str.indexOf("://", afterIdx);
+      const end = splitSarifBalancedEnd(str, m.index, nSarifSep >= afterIdx && nSarifSep < runEnd ? nSarifSep : runEnd);
+      if (end <= afterIdx) return null;
+      const segs = str.slice(m.index, end).split(/[\\/]+/).filter(Boolean);
+      return segs.length >= 3 ? ["[local-path]/" + segs[segs.length - 1], end] : null;
+    });
+    nSarifSep = -2;
+    s = replaceSarifBalanced(s, /(?<![A-Za-z0-9._-])\/(?:Users|home|root|private\/var|var\/folders|etc)\//gi, function (str, m, afterIdx, runEnd) {
+      if (nSarifSep !== -1 && nSarifSep < afterIdx) nSarifSep = str.indexOf("://", afterIdx);
+      const end = splitSarifBalancedEnd(str, m.index, nSarifSep >= afterIdx && nSarifSep < runEnd ? nSarifSep : runEnd);
+      if (end <= afterIdx) return null;
+      const base = str.slice(m.index, end).split(/[\\/]+/).filter(Boolean).pop() || "redacted";
+      return ["[local-path]/" + base.slice(0, 64), end];
+    });
+    if (s.includes("![")) s = s.replace(/(?<!!)!+\[/g, "[img:");
+    if (s !== afterUrl1 && (s.includes(":") || /\/\/|\/\\|\\\/|\\\\/.test(s))) {
+      s = runUncPass(runProtoRelPass(runUrlPass(s)));
+      if (s.includes("![")) s = s.replace(/(?<!!)!+\[/g, "[img:");
+      s = s.replace(/ +/g, " ").trim();
+    }
+    if (!maxCodepoints || s.length <= maxCodepoints) return s;
+    const cps = Array.from(s);
+    if (cps.length <= maxCodepoints) return s;
+    if (maxCodepoints <= 3) return ".".repeat(maxCodepoints);
+    const bud = maxCodepoints - 4;
+    let sl = cps.slice(0, bud).join("");
+    if (cps[bud] !== " ") {
+      const sp = sl.lastIndexOf(" ");
+      if (sp > 0) {
+        const tk = sl.slice(sp + 1);
+        if (tk.includes("://") || (tk.includes("[") && !tk.includes("]")) || SARIF_TRUNC_SCHEME_RE.test(tk)) sl = sl.slice(0, sp);
+      } else {
+        const rm = SARIF_TRUNC_SCHEME_RE.exec(sl);
+        if (rm) sl = sl.slice(0, rm.index);
+        else if (sl.includes("[") && !sl.includes("]")) sl = sl.slice(0, sl.lastIndexOf("["));
+      }
+    }
+    sl = sl.trimEnd();
+    if (!sl) return "...";
+    const sp2 = sl.lastIndexOf(" ");
+    const lt = sp2 >= 0 ? sl.slice(sp2 + 1) : sl;
+    return sl + (lt.includes("://") || /[:\]/]$/.test(lt) ? " ..." : "...");
+  }
+
+  function sevToSarifLevel(sev) {
+    return sev === "error" || sev === "high" || sev === "critical"
+      ? "error"
+      : sev === "warning" || sev === "medium"
+        ? "warning"
+        : "note";
+  }
+
+  function normalizeSarifRuleId(ruleId, rules) {
+    for (let i = 0; i < rules.length; i += 1) {
+      if (rules[i] && rules[i].id === ruleId) return ruleId;
+    }
+    return rules[rules.length - 1].id;
+  }
+
+  function isBrowserSarifTruncated(mode, rep) {
+    if (
+      (rep.budget && rep.budget.truncated) ||
+      (rep.summary && rep.summary.truncated) ||
+      (rep.inspection_coverage && rep.inspection_coverage.truncated) ||
+      (rep.preview_budget && rep.preview_budget.truncated)
+    ) {
+      return true;
+    }
+    const s = rep.summary || {};
+    if (mode === "verify") {
+      const tot = Number(
+        s.total_issues != null
+          ? s.total_issues
+          : s.total_checks != null
+            ? s.total_checks
+            : Number(s.errors || s.error_count || 0) +
+              Number(s.warnings || s.warning_count || 0) +
+              Number(s.notes || s.info_count || 0),
+      );
+      return tot > (Array.isArray(rep.checks) ? rep.checks.length : 0);
+    }
+    if (mode === "reconcile") {
+      const tot = Number(
+        s.total_reconciliations != null
+          ? s.total_reconciliations
+          : Number(s.mismatches || s.mismatch_count || 0) +
+            Number(s.ungrounded || s.ungrounded_count || 0) +
+            Number(s.stale_source_errors || s.stale_source_error_count || 0),
+      );
+      return tot > (Array.isArray(rep.reconciliations) ? rep.reconciliations.length : 0);
+    }
+    if (mode === "pii" || mode === "injection" || mode === "redline") {
+      let byRuleTotal = 0;
+      if (s.findings_by_rule && typeof s.findings_by_rule === "object") {
+        for (const v of Object.values(s.findings_by_rule)) byRuleTotal += Number(v || 0);
+      }
+      const tot = Number(s.total_findings != null ? s.total_findings : byRuleTotal);
+      return tot > (Array.isArray(rep.findings) ? rep.findings.length : 0);
+    }
+    return false;
+  }
+
+  function safeSarifBasename(fileName, fallback) {
+    const normalized = stripSarifInvisible(fileName || fallback || "document.docx", 0).replace(/[\\/]+$/, "");
+    const parts = normalized.split(/[\\/]+/);
+    const lastSeg = parts.length > 0 ? parts[parts.length - 1] : "";
+    const rawBase = lastSeg && !/^\.+$/.test(lastSeg) ? lastSeg : (fallback || "document.docx");
+    const cps = Array.from(rawBase);
+    return cps.length > 240 ? cps.slice(0, 240).join("") : rawBase;
+  }
+
+  function encodeSarifUri(fileName, fallback) {
+    const base = safeSarifBasename(fileName, fallback);
+    return encodeURIComponent(base).replace(/[!'()*]/g, function (ch) {
+      return "%" + ch.charCodeAt(0).toString(16).toUpperCase();
+    });
+  }
+
+  function buildBrowserSarifReport(mode, report, options) {
+    const m = String(mode || "").toLowerCase();
+    if (!SARIF_MODES.includes(m)) {
+      throw new Error("Unsupported SARIF mode: " + String(mode));
+    }
+    const opts = options && typeof options === "object" ? options : {};
+    const rep = report && typeof report === "object" ? report : {};
+    const results = [];
+
+    if (m === "ooxml") {
+      const fb = fallbackSarifFileForFormat(rep.format, "document.docx", "document");
+      const uri = encodeSarifUri(opts.fileName || rep.fileName || rep.file || fb, fb);
+      const sig = rep.signals || {};
+      const emit = function (ruleId, level, text, rawBeacon) {
+        results.push({
+          ruleId,
+          level,
+          message: { text: rawBeacon ? stripSarifInvisible(text, 400) : defangSarifPathAndText(text, 400) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      };
+      if (sig.has_macros || sig.has_activex || sig.has_xlm_macros || sig.has_dde_or_external_fields) {
+        emit("SOPHON-OOXML-001", "error", "Active macros, ActiveX, DDE field, or external web formula detected in " + uri + ".");
+      }
+      if (Array.isArray(sig.external_beacon_targets) && sig.external_beacon_targets.length > 0) {
+        emit(
+          "SOPHON-OOXML-002",
+          "error",
+          "External relationship beacon/remote-template target (" + redactSarifBeaconTarget(sig.external_beacon_targets[0]) + ") in " + uri + ".",
+          true,
+        );
+      }
+      if (sig.has_zip_slip || (sig.duplicate_zip_entries_count || 0) > 0 || sig.has_xml_dtd_or_xxe) {
+        emit("SOPHON-OOXML-003", "error", "Archive/XML security anomaly (Zip-Slip, duplicate ZIP entry, or DTD/XXE) in " + uri + ".");
+      }
+      const u = sig.invisible_unicode_counts || {};
+      if (
+        sig.canary_found_in_ooxml ||
+        (sig.tracked_deletions_count || 0) > 0 ||
+        sig.has_hidden_text ||
+        (sig.very_hidden_sheets_count || 0) > 0 ||
+        (u.unicode_tag || 0) > 0 ||
+        (u.bidi_control || 0) > 0
+      ) {
+        emit("SOPHON-OOXML-004", "error", "High-risk hidden or deleted content leak / invisible Unicode injection detected in " + uri + ".");
+      }
+      if (
+        (sig.tracked_insertions_count || 0) > 0 ||
+        (sig.comments_count || 0) > 0 ||
+        (sig.hidden_sheets_count || 0) > 0 ||
+        (sig.hidden_slides_count || 0) > 0 ||
+        (sig.speaker_notes_slides_count || 0) > 0 ||
+        (Array.isArray(sig.embedded_files) && sig.embedded_files.length > 0)
+      ) {
+        emit("SOPHON-OOXML-005", "warning", "Internal review notes, speaker notes, hidden sheets/slides, tracked insertions, or embedded files retained in " + uri + ".");
+      }
+      if (
+        Object.keys(sig.metadata_fields || {}).length > 0 ||
+        sig.has_custom_properties ||
+        (sig.custom_xml_parts_count || 0) > 0 ||
+        (Array.isArray(sig.broken_internal_rels) && sig.broken_internal_rels.length > 0) ||
+        (sig.formula_error_count || 0) > 0 ||
+        sig.is_encrypted ||
+        (sig.uninspected_entries || 0) > 0 ||
+        sig.is_invalid_or_unreadable ||
+        rep.valid_ooxml_package === false ||
+        rep.risk_level === "invalid"
+      ) {
+        const level =
+          sig.is_invalid_or_unreadable || rep.valid_ooxml_package === false || rep.risk_level === "invalid"
+            ? "error"
+            : sig.is_encrypted ||
+                (Array.isArray(sig.broken_internal_rels) && sig.broken_internal_rels.length > 0) ||
+                (sig.formula_error_count || 0) > 0
+              ? "warning"
+              : "note";
+        emit("SOPHON-OOXML-006", level, "Metadata, customXml, structural integrity, encryption, or coverage issue in " + uri + ".");
+      }
+      if (results.length === 0 && isBrowserSarifTruncated(m, rep)) {
+        emit("SOPHON-OOXML-006", "warning", "Payload was truncated by token budget for " + uri + "; run CLI --sarif for full exhaustive SARIF export.");
+      }
+      return {
+        $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+        version: "2.1.0",
+        runs: [
+          {
+            tool: {
+              driver: {
+                name: "sophon-ooxml-audit",
+                version: ENGINE_VERSION,
+                informationUri: "https://github.com/Sophon-LLC/sophon-mcp",
+                rules: SARIF_OOXML_RULES,
+              },
+            },
+            results,
+          },
+        ],
+      };
+    }
+
+    if (m === "verify") {
+      const fb = fallbackSarifFileForFormat(rep.format, "document.xlsx", "document");
+      const uri = encodeSarifUri(opts.fileName || rep.fileName || fb, fb);
+      if (rep.valid_ooxml_package === false) {
+        results.push({
+          ruleId: "SOPHON-VERIFY-009",
+          level: "error",
+          message: { text: defangSarifPathAndText("Invalid or rejected OOXML archive (" + (rep.error || "unreadable") + ") in " + uri + ".", 320) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      } else {
+        for (const c of rep.checks || []) {
+          if (!c || !c.rule_id) continue;
+          const level = sevToSarifLevel(c.severity);
+          results.push({
+            ruleId: normalizeSarifRuleId(c.rule_id, SARIF_VERIFY_RULES),
+            level,
+            message: { text: defangSarifPathAndText("[" + defangAnchor(defangSarifPathAndText(c.anchor || "", 80)) + "] " + (c.message || ""), 360) },
+            locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+          });
+        }
+      }
+      if (results.length === 0 && isBrowserSarifTruncated(m, rep)) {
+        results.push({
+          ruleId: "SOPHON-VERIFY-009",
+          level: "warning",
+          message: { text: defangSarifPathAndText("Payload was truncated by token budget for " + uri + "; run CLI --sarif for full exhaustive SARIF export.", 320) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      return {
+        $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+        version: "2.1.0",
+        runs: [
+          {
+            tool: {
+              driver: {
+                name: "sophon-ooxml-verify",
+                version: ENGINE_VERSION,
+                informationUri: "https://github.com/Sophon-LLC/sophon-mcp",
+                rules: SARIF_VERIFY_RULES,
+              },
+            },
+            results,
+          },
+        ],
+      };
+    }
+
+    if (m === "diff") {
+      const fb = fallbackSarifFileForFormat(rep.format, "after.xlsx", "after");
+      const uri = encodeSarifUri(opts.afterFileName || opts.fileName || rep.after_file || fb, fb);
+      const changes = Array.isArray(rep.changes) ? rep.changes : [];
+      const sum = rep.summary || {};
+      const sec = rep.security_delta || {};
+      const safeAnchor = function (c) {
+        return defangAnchor(defangSarifPathAndText(c && (c.anchor || c.ref || c.cell || c.sheet || c.slide || c.kind || ""), 64));
+      };
+      const overrides = Number(
+        sum.formula_hardcoded_overrides != null
+          ? sum.formula_hardcoded_overrides
+          : changes.filter(function (c) { return c && c.kind === "formula_hardcoded_override"; }).length,
+      );
+      const errorsIntroduced = Number(
+        sum.formula_errors_introduced != null
+          ? sum.formula_errors_introduced
+          : changes.filter(function (c) { return c && c.introduced_error === true; }).length,
+      );
+      const newRisks = Array.isArray(sec.new_risks) ? sec.new_risks : [];
+      const securityEscalated = Boolean(sec.risk_escalated) || newRisks.length > 0;
+      const totalChanges = Number(sum.total_changes != null ? sum.total_changes : changes.length);
+
+      if (overrides > 0) {
+        const refs = changes.filter(function (c) { return c && c.kind === "formula_hardcoded_override"; }).map(safeAnchor).filter(Boolean).slice(0, 5);
+        const detail = refs.length > 0 ? " (" + refs.join(", ") + ")" : "";
+        results.push({
+          ruleId: "SOPHON-DIFF-001",
+          level: "error",
+          message: { text: defangSarifPathAndText(overrides + " silent Excel formula-to-hardcoded override(s) detected" + detail + " in " + uri + ".", 360) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      if (errorsIntroduced > 0) {
+        const refs = changes.filter(function (c) { return c && c.introduced_error === true; }).map(safeAnchor).filter(Boolean).slice(0, 5);
+        const detail = refs.length > 0 ? " (" + refs.join(", ") + ")" : "";
+        results.push({
+          ruleId: "SOPHON-DIFF-002",
+          level: "error",
+          message: { text: defangSarifPathAndText(errorsIntroduced + " new Excel formula error(s) introduced" + detail + " in " + uri + ".", 360) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      if (securityEscalated) {
+        const level = sec.risk_escalated || sec.risk_after === "high" ? "error" : "warning";
+        const riskList = newRisks.slice(0, 8).map(function (r) { return defangSarifPathAndText(r, 64); }).join(", ");
+        const detail = riskList ? " [" + riskList + "]" : "";
+        results.push({
+          ruleId: "SOPHON-DIFF-003",
+          level,
+          message: { text: defangSarifPathAndText("Security delta escalated (" + (sec.risk_before || "unknown") + " → " + (sec.risk_after || "unknown") + ")" + detail + " in " + uri + ".", 360) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      if (totalChanges > 0) {
+        results.push({
+          ruleId: "SOPHON-DIFF-004",
+          level: "note",
+          message: { text: defangSarifPathAndText(totalChanges + " L3 semantic/structural change(s) detected in " + (rep.format || "ooxml") + " revision " + uri + ".", 360) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      if ((rep.valid_ooxml_pair === false || rep.error) && results.length === 0) {
+        results.push({
+          ruleId: "SOPHON-DIFF-003",
+          level: "error",
+          message: { text: defangSarifPathAndText("Invalid or rejected OOXML revision pair (" + (rep.error || "unreadable") + ") in " + uri + ".", 360) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      if (results.length === 0 && isBrowserSarifTruncated(m, rep)) {
+        results.push({
+          ruleId: "SOPHON-DIFF-004",
+          level: "warning",
+          message: { text: defangSarifPathAndText("Payload was truncated by token budget for " + uri + "; run CLI --sarif for full exhaustive SARIF export.", 320) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      return {
+        $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+        version: "2.1.0",
+        runs: [
+          {
+            tool: {
+              driver: {
+                name: "sophon-ooxml-diff",
+                version: ENGINE_VERSION,
+                informationUri: "https://github.com/Sophon-LLC/sophon-mcp",
+                rules: SARIF_DIFF_RULES,
+              },
+            },
+            results,
+          },
+        ],
+      };
+    }
+
+    if (m === "reconcile") {
+      const tgtFb = fallbackSarifFileForFormat(rep.target_format, "target.pptx", "target");
+      const srcFb = fallbackSarifFileForFormat(rep.source_format, "source.xlsx", "source");
+      const uri = encodeSarifUri(opts.targetFileName || opts.fileName || rep.target_file || tgtFb, tgtFb);
+      const srcName = defangSarifPathAndText(safeSarifBasename(opts.sourceFileName || rep.source_file || srcFb, srcFb), 120);
+      if (rep.valid_ooxml_pair === false || rep.error) {
+        results.push({
+          ruleId: "SOPHON-RECONCILE-003",
+          level: "error",
+          message: { text: defangSarifPathAndText("Invalid or rejected OOXML reconciliation pair (" + (rep.error || "unreadable") + ") in " + uri + ".", 360) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      for (const item of rep.reconciliations || []) {
+        if (!item || !item.rule_id) continue;
+        const level = item.rule_id === "SOPHON-RECONCILE-002" ? "warning" : "error";
+        const tgtAnchor = defangAnchor(defangSarifPathAndText(String(item.target_anchor || ""), 80));
+        const tgtRaw = defangSarifPathAndText(String(item.target_raw || ""), 80);
+        const tgtLabel = defangSarifPathAndText(String(item.target_label || ""), 80);
+        const srcAnchor = defangAnchor(defangSarifPathAndText(String(item.source_anchor || ""), 80));
+        const lblPart = tgtLabel ? " (" + tgtLabel + ")" : "";
+        let msg;
+        if (item.status === "mismatch") {
+          const srcValStr = item.source_value !== undefined && item.source_value !== null ? String(item.source_value) : "unknown";
+          const deltaStr = item.delta_pct !== undefined && item.delta_pct !== null ? item.delta_pct + "%" : "unknown";
+          msg = "[" + tgtAnchor + '] "' + tgtRaw + '"' + lblPart + " contradicts " + srcName + " [" + srcAnchor + "] value=" + srcValStr + " (delta=" + deltaStr + ").";
+        } else if (item.status === "stale_source_error") {
+          const stStr = defangSarifPathAndText(String(item.source_status || "error"), 40);
+          const rawStr = defangSarifPathAndText(String(item.source_raw || ""), 60);
+          msg = "[" + tgtAnchor + '] "' + tgtRaw + '"' + lblPart + " maps to errored/uncached source cell " + srcName + " [" + srcAnchor + "] (" + stStr + (rawStr ? ": " + rawStr : "") + ").";
+        } else {
+          msg = "[" + tgtAnchor + '] Ungrounded numeric claim "' + tgtRaw + '"' + lblPart + " not found in " + srcName + ".";
+        }
+        results.push({
+          ruleId: normalizeSarifRuleId(item.rule_id, SARIF_RECONCILE_RULES),
+          level,
+          message: { text: defangSarifPathAndText(msg, 360) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      if (results.length === 0 && isBrowserSarifTruncated(m, rep)) {
+        results.push({
+          ruleId: "SOPHON-RECONCILE-003",
+          level: "warning",
+          message: { text: defangSarifPathAndText("Payload was truncated by token budget for " + uri + "; run CLI --sarif for full exhaustive SARIF export.", 320) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      return {
+        $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+        version: "2.1.0",
+        runs: [
+          {
+            tool: {
+              driver: {
+                name: "sophon-ooxml-reconcile",
+                version: ENGINE_VERSION,
+                informationUri: "https://github.com/Sophon-LLC/sophon-mcp",
+                rules: SARIF_RECONCILE_RULES,
+              },
+            },
+            results,
+          },
+        ],
+      };
+    }
+
+    if (m === "pii") {
+      const fb = fallbackSarifFileForFormat(rep.format, "document.docx", "document");
+      const uri = encodeSarifUri(opts.fileName || rep.fileName || fb, fb);
+      for (const item of rep.findings || []) {
+        if (!item || !item.rule_id) continue;
+        const level = sevToSarifLevel(item.severity);
+        const layerTag = item.hidden_layer ? "HIDDEN LAYER (" + item.layer + ")" : String(item.layer || "visible");
+        const safeAnch = defangAnchor(defangSarifPathAndText(item.anchor || "", 80));
+        const safePreview = defangSarifPathAndText(item.masked_preview || "[REDACTED]", 120);
+        const msg = "[" + (item.finding_id || "PII") + " · " + layerTag + " · " + safeAnch + "] " + (item.kind || "secret") + ": " + safePreview;
+        results.push({
+          ruleId: normalizeSarifRuleId(item.rule_id, SARIF_PII_RULES),
+          level,
+          message: { text: defangSarifPathAndText(msg, 320) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      const piiSec = rep.document_security_summary || {};
+      const piiEncrypted = Boolean(piiSec.is_encrypted);
+      const piiUninspected = Number(piiSec.uninspected_streams || 0);
+      if ((rep.valid_document === false || rep.error || piiEncrypted) && results.length === 0) {
+        const failLevel = rep.valid_document === false || rep.error ? "error" : "warning";
+        const reason = rep.error || "encrypted document streams could not be statically inspected";
+        results.push({
+          ruleId: "SOPHON-PII-001",
+          level: failLevel,
+          message: { text: defangSarifPathAndText("Fail-closed PII/secret scan (" + reason + ") in " + uri + ".", 320) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      } else if (piiUninspected > 0) {
+        results.push({
+          ruleId: "SOPHON-PII-008",
+          level: results.length === 0 ? "warning" : "note",
+          message: { text: defangSarifPathAndText("Static PII scan coverage caveat: " + piiUninspected + " uninspected PDF stream(s) in " + uri + ".", 320) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      if (results.length === 0 && isBrowserSarifTruncated(m, rep)) {
+        results.push({
+          ruleId: "SOPHON-PII-008",
+          level: "warning",
+          message: { text: defangSarifPathAndText("Payload was truncated by token budget for " + uri + "; run CLI --sarif for full exhaustive SARIF export.", 320) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      return {
+        $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+        version: "2.1.0",
+        runs: [
+          {
+            tool: {
+              driver: {
+                name: "sophon-doc-pii-scan",
+                version: ENGINE_VERSION,
+                informationUri: "https://github.com/Sophon-LLC/sophon-mcp",
+                rules: SARIF_PII_RULES,
+              },
+            },
+            results,
+          },
+        ],
+      };
+    }
+
+    if (m === "injection") {
+      const fb = fallbackSarifFileForFormat(rep.format, "document.docx", "document");
+      const uri = encodeSarifUri(opts.fileName || rep.fileName || fb, fb);
+      for (const item of rep.findings || []) {
+        if (!item || !item.rule_id) continue;
+        const level = sevToSarifLevel(item.severity);
+        const layerTag = item.concealed_visual
+          ? "CONCEALED VISUAL (" + item.layer + ")"
+          : item.hidden_layer
+            ? "HIDDEN LAYER (" + item.layer + ")"
+            : String(item.layer || "visible");
+        const safeAnchor = defangAnchor(defangSarifPathAndText(item.anchor || "", 80));
+        const safePreview = defangSarifPathAndText(item.defanged_preview || "", 120);
+        const msg = "[" + (item.finding_id || "INJ") + " · " + layerTag + " · " + safeAnchor + "] " + (item.kind || "injection") + ": " + safePreview;
+        results.push({
+          ruleId: normalizeSarifRuleId(item.rule_id, SARIF_INJECTION_RULES),
+          level,
+          message: { text: defangSarifPathAndText(msg, 320) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      const injEncrypted = Boolean(rep.document_security_summary && rep.document_security_summary.is_encrypted);
+      if ((rep.valid_document === false || rep.error || injEncrypted) && results.length === 0) {
+        const failLevel = rep.valid_document === false || rep.error ? "error" : "warning";
+        const reason = rep.error || "encrypted document streams could not be statically inspected";
+        results.push({
+          ruleId: "SOPHON-INJ-003",
+          level: failLevel,
+          message: { text: defangSarifPathAndText("Fail-closed prompt-injection scan (" + reason + ") in " + uri + ".", 320) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      if (results.length === 0 && isBrowserSarifTruncated(m, rep)) {
+        results.push({
+          ruleId: "SOPHON-INJ-003",
+          level: "warning",
+          message: { text: defangSarifPathAndText("Payload was truncated by token budget for " + uri + "; run CLI --sarif for full exhaustive SARIF export.", 320) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      return {
+        $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+        version: "2.1.0",
+        runs: [
+          {
+            tool: {
+              driver: {
+                name: "sophon-doc-injection-scan",
+                version: ENGINE_VERSION,
+                informationUri: "https://github.com/Sophon-LLC/sophon-mcp",
+                rules: SARIF_INJECTION_RULES,
+              },
+            },
+            results,
+          },
+        ],
+      };
+    }
+
+    if (m === "prepare") {
+      const fb = fallbackSarifFileForFormat(rep.format, "document.docx", "document");
+      const uri = encodeSarifUri(opts.fileName || rep.fileName || fb, fb);
+      if (rep.verdict === "BLOCK_RECOMMENDED") {
+        const reasons = (rep.block_reasons || []).map(function (r) { return defangSarifPathAndText(r, 140); }).join("; ");
+        results.push({
+          ruleId: "SOPHON-GATE-001",
+          level: "error",
+          message: { text: defangSarifPathAndText("[" + (rep.policy || "rag_ingest") + " · BLOCK_RECOMMENDED · score " + (rep.trust_score != null ? rep.trust_score : 0) + "/100] " + (reasons || "Blocked by pre-flight gate"), 360) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      for (const item of rep.redaction_ledger || []) {
+        if (!item || !item.rule_id) continue;
+        const level = sevToSarifLevel(item.severity);
+        results.push({
+          ruleId: normalizeSarifRuleId(item.rule_id, SARIF_PREPARE_RULES),
+          level,
+          message: {
+            text: defangSarifPathAndText("[" + (item.id || "") + " · " + (item.action || "") + " · " + (item.layer || "") + " · " + defangAnchor(defangSarifPathAndText(item.anchor || "", 80)) + "] " + (item.kind || "") + " → " + (item.placeholder || ""), 320),
+          },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      if ((rep.valid_document === false || rep.error) && results.length === 0) {
+        results.push({
+          ruleId: "SOPHON-GATE-001",
+          level: "error",
+          message: { text: defangSarifPathAndText("Fail-closed document preflight gate (" + (rep.error || "invalid document") + ") in " + uri + ".", 320) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      if (results.length === 0 && isBrowserSarifTruncated(m, rep)) {
+        results.push({
+          ruleId: "SOPHON-GATE-001",
+          level: "warning",
+          message: { text: defangSarifPathAndText("Payload was truncated by token budget for " + uri + "; run CLI --sarif for full exhaustive SARIF export.", 320) },
+          locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+        });
+      }
+      return {
+        $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+        version: "2.1.0",
+        runs: [
+          {
+            tool: {
+              driver: {
+                name: "sophon-doc-prepare",
+                version: ENGINE_VERSION,
+                informationUri: "https://cueoffice.ai/docs/cli",
+                rules: SARIF_PREPARE_RULES,
+              },
+            },
+            results,
+          },
+        ],
+      };
+    }
+
+    // m === "redline"
+    const redFb = fallbackSarifFileForFormat(rep.format, "contract.docx", "contract");
+    const uri = encodeSarifUri(opts.fileName || rep.fileName || redFb, redFb);
+    for (const f of rep.findings || []) {
+      if (!f || !f.rule_id) continue;
+      const level = sevToSarifLevel(f.severity);
+      const safeLoc = defangRedlineAnchor(defangSarifPathAndText(f.anchor || "", 120)) || "document";
+      results.push({
+        ruleId: normalizeSarifRuleId(f.rule_id, SARIF_REDLINE_RULES),
+        level,
+        message: { text: defangSarifPathAndText(f.message || "", 320) },
+        locations: [
+          {
+            physicalLocation: { artifactLocation: { uri } },
+            logicalLocations: [{ name: safeLoc, kind: "document-anchor" }],
+          },
+        ],
+      });
+    }
+    if ((rep.valid_document === false || rep.error) && results.length === 0) {
+      results.push({
+        ruleId: "SOPHON-REDLINE-006",
+        level: "error",
+        message: { text: defangSarifPathAndText("Fail-closed redline audit (" + (rep.error || "invalid document") + ") in " + uri + ".", 320) },
+        locations: [
+          {
+            physicalLocation: { artifactLocation: { uri } },
+            logicalLocations: [{ name: "document:archive", kind: "document-anchor" }],
+          },
+        ],
+      });
+    }
+    if (results.length === 0 && isBrowserSarifTruncated(m, rep)) {
+      results.push({
+        ruleId: "SOPHON-REDLINE-005",
+        level: "warning",
+        message: { text: defangSarifPathAndText("Payload was truncated by token budget for " + uri + "; run CLI --sarif for full exhaustive SARIF export.", 320) },
+        locations: [
+          {
+            physicalLocation: { artifactLocation: { uri } },
+            logicalLocations: [{ name: "document:truncated", kind: "document-anchor" }],
+          },
+        ],
+      });
+    }
+    return {
+      $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+      version: "2.1.0",
+      runs: [
+        {
+          tool: {
+            driver: {
+              name: "sophon-doc-redline",
+              version: ENGINE_VERSION,
+              informationUri: "https://cueoffice.ai/docs/cli",
+              rules: SARIF_REDLINE_RULES,
+            },
+          },
+          results,
+        },
+      ],
+    };
+  }
+
   const api = {
     VERSION: ENGINE_VERSION,
     MAX_OOXML_BYTES,
+    SARIF_OOXML_RULES,
+    SARIF_DIFF_RULES,
     SARIF_VERIFY_RULES,
     SARIF_RECONCILE_RULES,
     SARIF_PII_RULES,
     SARIF_INJECTION_RULES,
     SARIF_PREPARE_RULES,
     SARIF_REDLINE_RULES,
+    SARIF_MODES,
     REDLINE_DISCLAIMER,
+    buildBrowserSarifReport,
+    defangSarifPathAndText,
+    redactSarifBeaconTarget,
+    fallbackSarifFileForFormat,
+    encodeSarifUri,
     inspectOoxmlBytes,
     extractOoxmlContextBytes,
     diffOoxmlBytes,
@@ -25668,6 +37296,7 @@ async function sanitizeOoxmlBytes(inputBuf, rawOpts = {}) {
     sanitizeOoxmlBytes,
     defangRedlineAnchor,
     defangUntrustedText,
+    defangResidualFenceAndUrlsForPrepare,
     defangAnchor,
     luhnCheck,
     verifyIbanMod97,
