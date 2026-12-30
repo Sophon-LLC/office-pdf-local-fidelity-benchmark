@@ -20,12 +20,12 @@
 - Live Hosted Stateless Remote MCP (Core Profile): https://mcp.cueoffice.ai/mcp?toolset=core (Health JSON: https://mcp.cueoffice.ai/health · Edge LLMs Index: https://mcp.cueoffice.ai/llms.txt · Server Card: https://mcp.cueoffice.ai/.well-known/mcp/server-card.json)
 - MIT Agent Skills Marketplace (`Sophon-LLC/agent-plugins` v1.14.5, 16 skills): https://github.com/Sophon-LLC/agent-plugins
 - Google Antigravity Partner Plugin (`Sophon-LLC/cue-office-antigravity` v1.14.5, 13 skills): https://github.com/Sophon-LLC/cue-office-antigravity
-- Cue Office Agent & Developer Docs: https://cueoffice.ai/docs (MCP: https://cueoffice.ai/docs/mcp · Security: https://cueoffice.ai/docs/security)
+- Cue Office Agent & Developer Docs: https://cueoffice.ai/docs (MCP: https://cueoffice.ai/docs/mcp · Security: https://cueoffice.ai/docs/security · RFC 9116 security.txt: https://cueoffice.ai/.well-known/security.txt · Smithery: https://github.com/Sophon-LLC/sophon-mcp/blob/main/smithery.yaml)
 - Sophon MCP Docs: https://sophon-mcp.readthedocs.io/en/latest/
 - Glama Directory (Official Badge): https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp
 
 ## Maintained by Sophon LLC
-- Cue Office (Windows & macOS desktop office suite): https://cueoffice.ai/
+- Cue Office (Windows & macOS desktop office suite; free viewing, Pro & Team plans at https://cueoffice.ai/pricing): https://cueoffice.ai/ · Download: https://cueoffice.ai/download · Support: https://cueoffice.ai/support
 - Cue by Sophon (Voice-first desktop AI workspace, Google DeepMind Gemmaverse): https://heycue.io/
 - PDF AI: Podcast, Notes & Visual Digest (iOS & Android, 1M+ Google Play installs): https://sophoninc.com/pdf-ai
 - Corporate Hub: https://sophoninc.com/
