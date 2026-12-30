@@ -8,7 +8,7 @@
  * Quality & Excel Formula-Graph Verifier (14 SARIF 2.1.0 rules), Deterministic OOXML Lineage &
  * Impact Tracer, and Cross-Document OOXML Numeric & Chart Reconciler (browser RAM & Node.js 20+).
  *
- * Parity with Sophon-LLC/sophon-mcp v1.14.4 (src/pdf-cmap.mjs + src/ooxml-audit.mjs + src/ooxml-sanitize.mjs + src/ooxml-context.mjs + src/ooxml-diff.mjs + src/ooxml-verify.mjs + src/ooxml-trace.mjs + src/ooxml-reconcile.mjs + src/doc-pii.mjs + src/doc-injection.mjs + src/doc-prepare.mjs + src/doc-redline.mjs + src/pdf-audit.mjs + src/unicode-scan.mjs).
+ * Parity with Sophon-LLC/sophon-mcp v1.14.5 (src/pdf-cmap.mjs + src/ooxml-audit.mjs + src/ooxml-sanitize.mjs + src/ooxml-context.mjs + src/ooxml-diff.mjs + src/ooxml-verify.mjs + src/ooxml-trace.mjs + src/ooxml-reconcile.mjs + src/doc-pii.mjs + src/doc-injection.mjs + src/doc-prepare.mjs + src/doc-redline.mjs + src/pdf-audit.mjs + src/unicode-scan.mjs).
  *
  * MIT License — Sophon LLC (https://cueoffice.ai/tools/ooxml-security-checker)
  */
