@@ -32,11 +32,28 @@
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="Cue Office" />
   <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Free PDF Redaction &amp; Metadata Leak Checker | Cue Office" />
+  <meta name="twitter:description" content="Check PDFs locally in browser RAM for fake black-box redactions, hidden CropBox text, unflattened annotations, and residual XMP metadata — zero upload." />
   <meta name="twitter:image" content="https://cueoffice.ai/brand/og-image-v2.png" />
   <script type="application/ld+json">
   {
   "@context": "https://schema.org",
   "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://sophoninc.com/#org",
+      "name": "Sophon LLC",
+      "url": "https://sophoninc.com/",
+      "email": "feedback@sophoninc.com",
+      "sameAs": [
+        "https://github.com/Sophon-LLC",
+        "https://github.com/Sophon-LLC/sophon-mcp",
+        "https://github.com/Sophon-LLC/cue-office-antigravity",
+        "https://deepmind.google/models/gemma/gemmaverse/cue-ai/",
+        "https://heycue.io/",
+        "https://cueoffice.ai/"
+      ]
+    },
     {
       "@type": "WebApplication",
       "@id": "https://cueoffice.ai/tools/pdf-redaction-checker#app",
@@ -321,9 +338,27 @@
       flex-wrap: wrap;
       gap: 14px;
     }
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 8px;
+      z-index: 999;
+      background: var(--accent);
+      color: #0b1020;
+      font-weight: 700;
+      padding: 8px 14px;
+      border-radius: 8px;
+      text-decoration: none;
+    }
+    .skip-link:focus {
+      left: 16px;
+      outline: 2px solid #ffffff;
+      outline-offset: 2px;
+    }
   </style>
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <main class="wrap">
     <nav class="top-nav" aria-label="Tool navigation">
       <div class="crumb-trail">
@@ -338,7 +373,7 @@
         <a href="https://cueoffice.ai/docs/security">Security</a>
       </div>
     </nav>
-    <div class="badge-row">
+    <div id="main-content" class="badge-row" tabindex="-1">
       <span class="badge">100% Browser RAM · Zero Upload</span>
       <span class="badge">No Login Required</span>
       <span class="badge">MIT 25-Fixture Benchmark Companion</span>

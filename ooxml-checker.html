@@ -32,11 +32,28 @@
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="Cue Office" />
   <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Free OOXML Security &amp; Safe Sanitizer Checker | Cue Office" />
+  <meta name="twitter:description" content="Audit &amp; sanitize Word (.docx), Excel (.xlsx) &amp; PowerPoint (.pptx) locally in browser RAM for macros, hidden sheets, redlines, PII &amp; injections — zero upload." />
   <meta name="twitter:image" content="https://cueoffice.ai/brand/og-image-v2.png" />
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://sophoninc.com/#org",
+      "name": "Sophon LLC",
+      "url": "https://sophoninc.com/",
+      "email": "feedback@sophoninc.com",
+      "sameAs": [
+        "https://github.com/Sophon-LLC",
+        "https://github.com/Sophon-LLC/sophon-mcp",
+        "https://github.com/Sophon-LLC/cue-office-antigravity",
+        "https://deepmind.google/models/gemma/gemmaverse/cue-ai/",
+        "https://heycue.io/",
+        "https://cueoffice.ai/"
+      ]
+    },
     {
       "@type": "WebApplication",
       "@id": "https://cueoffice.ai/tools/ooxml-security-checker#app",
@@ -158,6 +175,23 @@
       font-weight: 600;
     }
     .top-nav a:hover { text-decoration: underline; }
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 8px;
+      z-index: 999;
+      background: var(--accent);
+      color: #0b1020;
+      font-weight: 700;
+      padding: 8px 14px;
+      border-radius: 8px;
+      text-decoration: none;
+    }
+    .skip-link:focus {
+      left: 16px;
+      outline: 2px solid #ffffff;
+      outline-offset: 2px;
+    }
     .crumb-trail {
       display: flex;
       flex-wrap: wrap;
@@ -539,6 +573,7 @@
   </style>
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <main class="wrap">
     <nav class="top-nav" aria-label="Tool navigation">
       <div class="crumb-trail">
@@ -555,7 +590,7 @@
       </div>
     </nav>
 
-    <div class="badge-row">
+    <div id="main-content" class="badge-row" tabindex="-1">
       <span class="badge">100% Browser RAM · Zero Upload</span>
       <span class="badge">CSP connect-src &#39;none&#39;</span>
       <span class="badge">Engine v1.12.0 · sophon-mcp Parity</span>
