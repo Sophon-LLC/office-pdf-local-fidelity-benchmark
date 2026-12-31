@@ -296,7 +296,7 @@ class PostStudyRemediationCheckTest(unittest.TestCase):
         for bad_specs, bad_blobs in bad_spec_variants:
             with patch.object(addendum, "ADV_REGRESSION_SPECS", bad_specs):
                 with patch.object(addendum, "generate_adversarial_regression_blobs", return_value=bad_blobs):
-                    with self.assertRaises(RuntimeError):
+                    with self.assertRaisesRegex(RuntimeError, r"^ADV_REGRESSION_SPECS"):
                         addendum.run_post_study_verification(
                             candidate_bin="/usr/bin/true",
                             candidate_ref="test",
