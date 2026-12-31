@@ -55,33 +55,13 @@ PARITY_SIGNAL_KEYS = (
     "has_xmp_metadata",
 )
 
-EXPECTED_PHASE1_COUNT = 16
+EXPECTED_PHASE1_COUNT = addendum.EXPECTED_PHASE1_COUNT
 EXPECTED_PHASE1_LEAKS = 7
 EXPECTED_PHASE1_CONTROLS = 8
-EXPECTED_ADV_COUNT = 6
-EXPECTED_TOTAL_FIXTURES = EXPECTED_PHASE1_COUNT + EXPECTED_ADV_COUNT
+EXPECTED_ADV_COUNT = addendum.EXPECTED_ADV_COUNT
+EXPECTED_TOTAL_FIXTURES = addendum.EXPECTED_TOTAL_FIXTURES
 PHASE1_1_JSON_PATH = addendum.OUT_JSON_PATH
-
-
-def _load_expected_corpus_ids(
-    baseline_path: Path = addendum.BASELINE_JSON_PATH,
-    phase1_1_path: Path = PHASE1_1_JSON_PATH,
-) -> tuple[frozenset[str], frozenset[str]]:
-    """Load independent expected Phase 1 (16) and Phase 1.1 adversarial (6) fixture IDs from immutable artifacts."""
-    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
-    p1_ids = [c["id"] for c in baseline.get("detection_cases", [])]
-    if len(p1_ids) != EXPECTED_PHASE1_COUNT or len(set(p1_ids)) != EXPECTED_PHASE1_COUNT:
-        raise RuntimeError(
-            f"Immutable Phase 1 baseline must define {EXPECTED_PHASE1_COUNT} unique IDs, got {len(p1_ids)}"
-        )
-
-    p1_1 = json.loads(phase1_1_path.read_text(encoding="utf-8"))
-    adv_ids = [c["id"] for c in p1_1.get("adversarial_regressions", [])]
-    if len(adv_ids) != EXPECTED_ADV_COUNT or len(set(adv_ids)) != EXPECTED_ADV_COUNT:
-        raise RuntimeError(
-            f"Immutable Phase 1.1 artifact must define {EXPECTED_ADV_COUNT} unique adversarial IDs, got {len(adv_ids)}"
-        )
-    return frozenset(p1_ids), frozenset(adv_ids)
+_load_expected_corpus_ids = addendum._load_expected_corpus_ids
 
 _ISOLATED_PYTHON_LAUNCHER = """
 import pathlib, sys

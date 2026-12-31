@@ -65,7 +65,9 @@ REQUIRED_INT_SIGNALS = (
     "image_xobjects_count",
     "extracted_text_spans_count",
 )
+EXPECTED_PHASE1_COUNT = 16
 EXPECTED_ADV_COUNT = 6
+EXPECTED_TOTAL_FIXTURES = EXPECTED_PHASE1_COUNT + EXPECTED_ADV_COUNT
 ADV_REGRESSION_SPECS = (
     ("ADV-MULTI-TR-01", "evasion", "high", True, None, "Multi-stream /Contents [4 0 R 5 0 R] inheriting 3 Tr invisible text over dark rect"),
     ("ADV-STROKE-2TR-01", "evasion", "high", True, None, "Thick black stroke (0 G 5 w 2 Tr) covering white fill over dark rect"),
@@ -517,6 +519,35 @@ def _host_tool_versions() -> dict[str, str]:
     return versions
 
 
+def _load_expected_corpus_ids(
+    baseline_path: Path = BASELINE_JSON_PATH,
+    phase1_1_path: Path = OUT_JSON_PATH,
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Load independent expected Phase 1 (16) and Phase 1.1 adversarial (6) IDs from immutable artifacts."""
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    p1_ids = [c["id"] for c in baseline.get("detection_cases", [])]
+    if len(p1_ids) != EXPECTED_PHASE1_COUNT or len(set(p1_ids)) != EXPECTED_PHASE1_COUNT:
+        raise RuntimeError(
+            f"Immutable Phase 1 baseline must define {EXPECTED_PHASE1_COUNT} unique IDs, got {len(p1_ids)}"
+        )
+
+    p1_1 = json.loads(phase1_1_path.read_text(encoding="utf-8"))
+    adv_ids = [c["id"] for c in p1_1.get("adversarial_regressions", [])]
+    if len(adv_ids) != EXPECTED_ADV_COUNT or len(set(adv_ids)) != EXPECTED_ADV_COUNT:
+        raise RuntimeError(
+            f"Immutable Phase 1.1 artifact must define {EXPECTED_ADV_COUNT} unique adversarial IDs, got {len(adv_ids)}"
+        )
+
+    p1_set = frozenset(p1_ids)
+    adv_set = frozenset(adv_ids)
+    if not p1_set.isdisjoint(adv_set) or len(p1_set | adv_set) != EXPECTED_TOTAL_FIXTURES:
+        raise RuntimeError(
+            f"Immutable corpus IDs must be globally distinct ({EXPECTED_TOTAL_FIXTURES} total), "
+            f"overlap={sorted(p1_set & adv_set)!r}"
+        )
+    return p1_set, adv_set
+
+
 def run_post_study_verification(
     candidate_bin: str,
     candidate_ref: str,
@@ -528,10 +559,18 @@ def run_post_study_verification(
     if candidate_bin.endswith(".mjs") and not shutil.which("node"):
         raise RuntimeError("node must be installed to run a .mjs candidate CLI")
 
+    expected_p1_ids, expected_adv_ids = _load_expected_corpus_ids(baseline_path=baseline_path)
     adv_spec_ids = [s[0] for s in ADV_REGRESSION_SPECS]
-    if len(adv_spec_ids) != EXPECTED_ADV_COUNT or len(set(adv_spec_ids)) != EXPECTED_ADV_COUNT:
+    if (
+        len(adv_spec_ids) != EXPECTED_ADV_COUNT
+        or len(set(adv_spec_ids)) != EXPECTED_ADV_COUNT
+        or set(adv_spec_ids) != expected_adv_ids
+        or not set(adv_spec_ids).isdisjoint(expected_p1_ids)
+        or len(expected_p1_ids | set(adv_spec_ids)) != EXPECTED_TOTAL_FIXTURES
+    ):
         raise RuntimeError(
-            f"ADV_REGRESSION_SPECS must define {EXPECTED_ADV_COUNT} unique adversarial fixtures, got {adv_spec_ids!r}"
+            f"ADV_REGRESSION_SPECS must match the {EXPECTED_ADV_COUNT} immutable Phase 1.1 adversarial IDs "
+            f"({sorted(expected_adv_ids)!r}) disjoint from Phase 1, got {adv_spec_ids!r}"
         )
 
     baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
@@ -650,6 +689,9 @@ def run_post_study_verification(
         "adversarial_suite_all_passed": (
             len(adv_results) == EXPECTED_ADV_COUNT
             and len({r["id"] for r in adv_results}) == EXPECTED_ADV_COUNT
+            and {r["id"] for r in adv_results} == expected_adv_ids
+            and {r["id"] for r in phase1_comparisons} == expected_p1_ids
+            and len({r["id"] for r in phase1_comparisons} | {r["id"] for r in adv_results}) == EXPECTED_TOTAL_FIXTURES
             and adv_passed == EXPECTED_ADV_COUNT
         ),
     }

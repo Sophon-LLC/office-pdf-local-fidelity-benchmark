@@ -277,19 +277,31 @@ class PostStudyRemediationCheckTest(unittest.TestCase):
                     addendum.main()
                 self.assertEqual(cm.exception.code, 1)
 
-    def test_adv_regression_specs_rejects_omission_or_duplication(self):
-        # P2-02: mutating ADV_REGRESSION_SPECS to omit or duplicate an adversarial spec MUST fail closed
-        for bad_specs in (
-            addendum.ADV_REGRESSION_SPECS[:-1],
-            (*addendum.ADV_REGRESSION_SPECS[:-1], addendum.ADV_REGRESSION_SPECS[-2]),
-        ):
+    def test_adv_regression_specs_rejects_omission_duplication_or_substitution(self):
+        # P2-02: omitting, duplicating, or coordinated renaming (unknown ID or Phase 1 collision) MUST fail closed
+        orig_blobs = addendum.generate_adversarial_regression_blobs()
+        last_spec = addendum.ADV_REGRESSION_SPECS[-1]
+
+        bad_spec_variants = [
+            (addendum.ADV_REGRESSION_SPECS[:-1], orig_blobs),
+            ((*addendum.ADV_REGRESSION_SPECS[:-1], addendum.ADV_REGRESSION_SPECS[-2]), orig_blobs),
+        ]
+        for renamed_id in ("ADV-UNKNOWN-99", "PDF-01"):
+            renamed_specs = (*addendum.ADV_REGRESSION_SPECS[:-1], (renamed_id, *last_spec[1:]))
+            renamed_blobs = {
+                (renamed_id if k == last_spec[0] else k): v for k, v in orig_blobs.items()
+            }
+            bad_spec_variants.append((renamed_specs, renamed_blobs))
+
+        for bad_specs, bad_blobs in bad_spec_variants:
             with patch.object(addendum, "ADV_REGRESSION_SPECS", bad_specs):
-                with self.assertRaises(RuntimeError):
-                    addendum.run_post_study_verification(
-                        candidate_bin="/usr/bin/true",
-                        candidate_ref="test",
-                        write_reports=False,
-                    )
+                with patch.object(addendum, "generate_adversarial_regression_blobs", return_value=bad_blobs):
+                    with self.assertRaises(RuntimeError):
+                        addendum.run_post_study_verification(
+                            candidate_bin="/usr/bin/true",
+                            candidate_ref="test",
+                            write_reports=False,
+                        )
 
     def test_optional_live_candidate_regeneration_when_env_provided(self):
         cand_bin = os.environ.get("SOPHON_CANDIDATE_BIN")
