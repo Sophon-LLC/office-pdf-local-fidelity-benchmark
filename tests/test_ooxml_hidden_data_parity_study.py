@@ -2,12 +2,15 @@
 """Unit, determinism, OPC/XML integrity, fail-closed contract, runtime-identity, mutation, and live OOXML parity tests."""
 import copy
 import hashlib
-import importlib
+import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import patch
@@ -91,7 +94,7 @@ def _valid_ooxml_payload(**overrides):
 
 
 class OoxmlHiddenDataParityStudyTest(unittest.TestCase):
-    def test_adversarial_ooxml_blobs_are_deterministic_and_opc_xml_valid(self):
+    def test_adversarial_ooxml_blobs_are_deterministic_spec_valid_and_opc_reachable(self):
         first = ooxml_study.generate_adversarial_ooxml_blobs()
         second = ooxml_study.generate_adversarial_ooxml_blobs()
         self.assertEqual(set(first.keys()), ooxml_study.EXPECTED_ADV_OOXML_IDS)
@@ -102,12 +105,53 @@ class OoxmlHiddenDataParityStudyTest(unittest.TestCase):
                 hashlib.sha256(second[aid]).hexdigest(),
                 f"Non-deterministic OOXML bytes for {aid}",
             )
+            # P2-4: verify fixed cross-platform Unix create_system=3 on every entry
+            with zipfile.ZipFile(io.BytesIO(blob), "r") as zf:
+                for zi in zf.infolist():
+                    self.assertEqual(zi.create_system, 3, f"{aid}:{zi.filename}")
+
+        # P1.3: verify OOXML-ADV-XLSX-COMMENTS has OPC relationship xl/worksheets/_rels/sheet1.xml.rels -> ../comments1.xml
+        with zipfile.ZipFile(io.BytesIO(first["OOXML-ADV-XLSX-COMMENTS"]), "r") as zf:
+            self.assertIn("xl/worksheets/_rels/sheet1.xml.rels", zf.namelist())
+            s1_rels = ET.fromstring(zf.read("xl/worksheets/_rels/sheet1.xml.rels"))
+            targets = [
+                (r.attrib.get("Type"), r.attrib.get("Target"))
+                for r in s1_rels.findall(f"{{{ooxml_study.OPC_REL_NS}}}Relationship")
+            ]
+            self.assertIn(
+                ("http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments", "../comments1.xml"),
+                targets,
+            )
+
+        # P2-1: verify <w:sectPr> remains the final child of <w:body> in vanish & unicode-tag DOCX fixtures
+        w_ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        for aid in ("OOXML-ADV-DOCX-VANISH", "OOXML-ADV-DOCX-UNICODE-TAG"):
+            with zipfile.ZipFile(io.BytesIO(first[aid]), "r") as zf:
+                body = ET.fromstring(zf.read("word/document.xml")).find(f"{{{w_ns}}}body")
+                self.assertIsNotNone(body)
+                self.assertEqual(list(body)[-1].tag, f"{{{w_ns}}}sectPr", aid)
+
+        # P2-2: verify OOXML-ADV-DOCX-EXT-BEACON uses full WordprocessingML settings.xml + settings.xml.rels
+        with zipfile.ZipFile(io.BytesIO(first["OOXML-ADV-DOCX-EXT-BEACON"]), "r") as zf:
+            self.assertIn("word/settings.xml", zf.namelist())
+            self.assertIn("word/_rels/settings.xml.rels", zf.namelist())
+            self.assertIn("w:attachedTemplate", zf.read("word/settings.xml").decode("utf-8"))
 
         with tempfile.TemporaryDirectory() as td:
             for aid, ext, *_ in ooxml_study.ADV_OOXML_SPECS:
                 p = Path(td) / f"{aid}.{ext}"
                 p.write_bytes(first[aid])
                 self.assertEqual(ooxml_study.verify_ooxml_opc_integrity(p), "ok", f"{aid} failed OPC/XML check")
+
+            # P2-3: fake ZIP with arbitrary XML root tags MUST fail verify_ooxml_opc_integrity
+            fake_zip = Path(td) / "fake.docx"
+            fake_zip.write_bytes(
+                ooxml_study._make_deterministic_zip({
+                    "[Content_Types].xml": b"<bogus/>",
+                    "_rels/.rels": b"<bogus/>",
+                })
+            )
+            self.assertNotEqual(ooxml_study.verify_ooxml_opc_integrity(fake_zip), "ok")
 
     def test_archived_corpus_17_fixtures_identity_and_opc_integrity(self):
         rows, ids = ooxml_study._load_archived_ooxml_corpus()
@@ -117,47 +161,85 @@ class OoxmlHiddenDataParityStudyTest(unittest.TestCase):
         for rec in rows:
             self.assertEqual(ooxml_study.verify_ooxml_opc_integrity(rec["path"]), "ok", rec["id"])
 
-    def test_runtime_identity_enforcement_for_canonical_node_entrypoint_and_python_isolation(self):
-        with self.assertRaisesRegex(RuntimeError, r"canonical Node\.js ESM entrypoint 'audit-ooxml\.mjs'"):
+    def test_runtime_identity_canonical_path_tracked_head_and_python_isolation(self):
+        with self.assertRaisesRegex(RuntimeError, r"canonical Node\.js ESM entrypoint 'bin/audit-ooxml\.mjs'"):
             ooxml_study._validate_node_ooxml_entrypoint(sys.executable)
         with self.assertRaisesRegex(RuntimeError, r"does not exist as a regular file"):
             ooxml_study._validate_node_ooxml_entrypoint(Path(ROOT) / "missing-audit-ooxml.mjs")
 
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
-            # Wrong canonical filename (audit-pdfs.mjs) must be rejected
-            wrong = td_path / "audit-pdfs.mjs"
-            wrong.write_text("export {};\n", encoding="utf-8")
-            with self.assertRaisesRegex(RuntimeError, r"canonical Node\.js ESM entrypoint 'audit-ooxml\.mjs'"):
-                ooxml_study._validate_node_ooxml_entrypoint(wrong)
+            # P1.2: audit-ooxml.mjs outside bin/ MUST be rejected even if sibling dependencies exist
+            alt_dir = td_path / "alt"
+            (alt_dir / "src").mkdir(parents=True)
+            (alt_dir / "src" / "ooxml-audit.mjs").write_text("export {};\n", encoding="utf-8")
+            (alt_dir / "src" / "unicode-scan.mjs").write_text("export {};\n", encoding="utf-8")
+            (alt_dir / "src" / "cli-meta.mjs").write_text("export {};\n", encoding="utf-8")
+            (alt_dir / "package.json").write_text("{}\n", encoding="utf-8")
+            alt_entry = alt_dir / "audit-ooxml.mjs"
+            alt_entry.write_text("export {};\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, r"canonical Node\.js ESM entrypoint 'bin/audit-ooxml\.mjs'"):
+                ooxml_study._validate_node_ooxml_entrypoint(alt_entry)
 
-            # Right filename without sibling src/ooxml-audit.mjs must be rejected
-            missing_dep = td_path / "bin" / "audit-ooxml.mjs"
+            # Right filename under bin/ without sibling src/ooxml-audit.mjs must be rejected
+            missing_dep = td_path / "repo_missing_dep" / "bin" / "audit-ooxml.mjs"
             missing_dep.parent.mkdir(parents=True)
             missing_dep.write_text("export {};\n", encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, r"missing required dependency"):
                 ooxml_study._validate_node_ooxml_entrypoint(missing_dep)
 
-            # CWD shadowing test for isolated Python OOXML launcher
-            real_pkg = td_path / "real_src" / "sophon_pdf_audit"
-            real_pkg.mkdir(parents=True)
-            (real_pkg / "__init__.py").write_text("", encoding="utf-8")
-            (real_pkg / "_cli_meta.py").write_text("V = 'real'\n", encoding="utf-8")
-            (real_pkg / "ooxml.py").write_text("def main(argv=None):\n    print('REAL_OOXML')\n    return 0\n", encoding="utf-8")
+            # P1.2: ignored alternate runtime tree inside a clean Git repo MUST fail tracked_head_verified
+            repo = td_path / "fake_git_repo"
+            (repo / "python" / "sophon_pdf_audit").mkdir(parents=True)
+            (repo / ".gitignore").write_text("python/dist/\n", encoding="utf-8")
+            (repo / "python" / "sophon_pdf_audit" / "__init__.py").write_text("", encoding="utf-8")
+            (repo / "python" / "sophon_pdf_audit" / "_cli_meta.py").write_text("V = '1'\n", encoding="utf-8")
+            (repo / "python" / "sophon_pdf_audit" / "ooxml.py").write_text(
+                "def main(argv=None):\n    print('sophon-ooxml-audit 1.0')\n    return 0\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(
+                ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", "init"],
+                check=True,
+            )
+            ignored_pkg = repo / "python" / "dist" / "sophon_pdf_audit"
+            ignored_pkg.mkdir(parents=True)
+            (ignored_pkg / "__init__.py").write_text("", encoding="utf-8")
+            (ignored_pkg / "_cli_meta.py").write_text("V = 'ignored'\n", encoding="utf-8")
+            (ignored_pkg / "ooxml.py").write_text(
+                "def main(argv=None):\n    print('sophon-ooxml-audit 1.0')\n    return 0\n",
+                encoding="utf-8",
+            )
+            # Clean tracked tree passes tracked_head_verified
+            prov_real = ooxml_study._collect_python_ooxml_provenance(repo / "python")
+            self.assertTrue(prov_real["tracked_head_verified"])
+            self.assertFalse(prov_real["git_dirty"])
+            # Ignored alternate tree under python/dist/ reports git_dirty=False BUT fails tracked_head_verified!
+            prov_ignored = ooxml_study._collect_python_ooxml_provenance(repo / "python" / "dist")
+            self.assertFalse(prov_ignored["tracked_head_verified"])
 
+            # CWD shadowing test for isolated Python OOXML launcher
             shadow_cwd = td_path / "shadow_cwd"
             shadow_pkg = shadow_cwd / "sophon_pdf_audit"
             shadow_pkg.mkdir(parents=True)
             (shadow_pkg / "__init__.py").write_text("", encoding="utf-8")
             (shadow_pkg / "_cli_meta.py").write_text("V = 'shadow'\n", encoding="utf-8")
-            (shadow_pkg / "ooxml.py").write_text("def main(argv=None):\n    print('SHADOW_OOXML')\n    return 0\n", encoding="utf-8")
-
-            proc = ooxml_study._run_python_ooxml_cli(td_path / "real_src", ["--version"], cwd=shadow_cwd)
+            (shadow_pkg / "ooxml.py").write_text(
+                "def main(argv=None):\n    print('SHADOW_OOXML')\n    return 0\n",
+                encoding="utf-8",
+            )
+            proc = ooxml_study._run_python_ooxml_cli(repo / "python", ["--version"], cwd=shadow_cwd)
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertEqual(proc.stdout.strip(), "REAL_OOXML")
+            self.assertEqual(proc.stdout.strip(), "sophon-ooxml-audit 1.0")
 
-    def test_both_runners_fail_closed_on_contradictory_metadata_and_file_bytes_replay(self):
-        bad_payloads = [
+    def test_both_runners_fail_closed_on_contradictory_metadata_canary_and_file_bytes_replay(self):
+        # P1.1: structural pass without --canary MUST reject missing, True, or False canary_found_in_ooxml
+        missing_canary = _valid_ooxml_payload()
+        del missing_canary["results"][0]["signals"]["canary_found_in_ooxml"]
+
+        bad_structural_payloads = [
             _valid_ooxml_payload(checked_count=2),
             _valid_ooxml_payload(failed_count=1),
             _valid_ooxml_payload(error_count=1),
@@ -174,27 +256,40 @@ class OoxmlHiddenDataParityStudyTest(unittest.TestCase):
             _valid_ooxml_payload(signal_overrides={"opc_valid": False}),
             _valid_ooxml_payload(signal_overrides={"is_invalid_or_unreadable": True}),
             _valid_ooxml_payload(signal_overrides={"invalid_reason": "bad zip"}),
+            _valid_ooxml_payload(signal_overrides={"canary_found_in_ooxml": True}),
+            _valid_ooxml_payload(signal_overrides={"canary_found_in_ooxml": False}),
             _valid_ooxml_payload(signal_overrides={"canary_found_in_ooxml": "true"}),
+            missing_canary,
         ]
 
-        # Test Node runner
-        for p in bad_payloads:
+        for p in bad_structural_payloads:
             with patch.object(ooxml_study.subprocess, "run", return_value=CompletedProcess([], 0, json.dumps(p), "")):
                 with self.assertRaises(RuntimeError):
                     ooxml_study._run_node_ooxml_audit_raw(
-                        EXISTING_DOCX, Path("audit-ooxml.mjs"), expected_format="docx", expected_bytes=EXISTING_DOCX_BYTES
+                        EXISTING_DOCX, Path("bin/audit-ooxml.mjs"), expected_format="docx", expected_bytes=EXISTING_DOCX_BYTES
                     )
-        # Test Python runner
-        for p in bad_payloads:
             with patch.object(ooxml_study, "_run_python_ooxml_cli", return_value=CompletedProcess([], 0, json.dumps(p), "")):
                 with self.assertRaises(RuntimeError):
                     ooxml_study._run_python_ooxml_audit_raw(
                         EXISTING_DOCX, Path(ROOT), expected_format="docx", expected_bytes=EXISTING_DOCX_BYTES
                     )
 
+        # P1.1: canary pass MUST reject None or missing canary_found_in_ooxml
+        for bad_canary in (_valid_ooxml_payload(signal_overrides={"canary_found_in_ooxml": None}), missing_canary):
+            with patch.object(ooxml_study.subprocess, "run", return_value=CompletedProcess([], 0, json.dumps(bad_canary), "")):
+                with self.assertRaises(RuntimeError):
+                    ooxml_study._run_node_ooxml_audit_raw(
+                        EXISTING_DOCX, Path("bin/audit-ooxml.mjs"), "docx", canary="SYNTH-C", expected_bytes=EXISTING_DOCX_BYTES
+                    )
+            with patch.object(ooxml_study, "_run_python_ooxml_cli", return_value=CompletedProcess([], 0, json.dumps(bad_canary), "")):
+                with self.assertRaises(RuntimeError):
+                    ooxml_study._run_python_ooxml_audit_raw(
+                        EXISTING_DOCX, Path(ROOT), "docx", canary="SYNTH-C", expected_bytes=EXISTING_DOCX_BYTES
+                    )
+
         # Prelaunch missing file and bool expected_bytes rejected on both runners
         with self.assertRaisesRegex(RuntimeError, r"does not exist as a regular file"):
-            ooxml_study._run_node_ooxml_audit_raw(Path(ROOT) / "corpus" / "MISSING.docx", Path("audit-ooxml.mjs"), "docx")
+            ooxml_study._run_node_ooxml_audit_raw(Path(ROOT) / "corpus" / "MISSING.docx", Path("bin/audit-ooxml.mjs"), "docx")
         with self.assertRaisesRegex(RuntimeError, r"nonnegative exact int"):
             ooxml_study._run_python_ooxml_audit_raw(EXISTING_DOCX, Path(ROOT), "docx", expected_bytes=True)  # type: ignore[arg-type]
 
@@ -216,7 +311,7 @@ class OoxmlHiddenDataParityStudyTest(unittest.TestCase):
                 with patch.object(ooxml_study, "generate_adversarial_ooxml_blobs", return_value=bad_blobs):
                     with self.assertRaisesRegex(RuntimeError, r"^ADV_OOXML_SPECS"):
                         ooxml_study.run_ooxml_hidden_data_parity_study(
-                            node_bin="/nonexistent/audit-ooxml.mjs",
+                            node_bin="/nonexistent/bin/audit-ooxml.mjs",
                             python_src_dir=Path(ROOT),
                             candidate_ref="test",
                             write_reports=False,
@@ -232,6 +327,7 @@ class OoxmlHiddenDataParityStudyTest(unittest.TestCase):
         self.assertTrue(data["summary"]["verification_passed"])
         self.assertTrue(data["same_git_commit"])
         self.assertTrue(data["summary"]["verification_checks"]["clean_git_checkouts"])
+        self.assertTrue(data["summary"]["verification_checks"]["tracked_head_sources_verified"])
         self.assertEqual(ooxml_study.render_ooxml_parity_markdown(data), md_committed)
 
         # Mutation 1: both runtimes miss canary on OOXML-ADV-XLSX-VERYHIDDEN
@@ -249,7 +345,19 @@ class OoxmlHiddenDataParityStudyTest(unittest.TestCase):
         self.assertNotIn("`4/4` canary", md_c)
         self.assertIn("invariant fail: `node:canary=miss; python:canary=miss`", md_c)
 
-        # Mutation 2: Node vs Python structured divergence on OOXML-ADV-DOCX-VANISH
+        # P2-5 Mutation 2: removing comment detection on archived DOCX-02 in BOTH runtimes MUST fail corpus_17_of_17
+        mut_arch = copy.deepcopy(data)
+        docx2 = next(c for c in mut_arch["cases"] if c["id"] == "DOCX-02")
+        docx2["node"]["signals"]["comments_count"] = 0
+        docx2["python"]["signals"]["comments_count"] = 0
+        mut_arch["summary"], _ = ooxml_study.build_ooxml_parity_summary(
+            mut_arch["cases"], mut_arch["node_provenance"], mut_arch["python_provenance"]
+        )
+        self.assertFalse(mut_arch["summary"]["node_invariants"]["corpus_17_of_17"])
+        self.assertFalse(mut_arch["summary"]["python_invariants"]["corpus_17_of_17"])
+        self.assertFalse(mut_arch["summary"]["verification_passed"])
+
+        # Mutation 3: Node vs Python structured divergence on OOXML-ADV-DOCX-VANISH
         mut_div = copy.deepcopy(data)
         van = next(c for c in mut_div["cases"] if c["id"] == "OOXML-ADV-DOCX-VANISH")
         van["python"]["risk_level"] = "clean"
@@ -263,7 +371,7 @@ class OoxmlHiddenDataParityStudyTest(unittest.TestCase):
         self.assertIn("**DIFF** (`risk_level, has_hidden_text`)", md_div)
         self.assertIn("**FAIL**", md_div)
 
-        # Mutation 3: mismatched Git commits emit dual checkout blocks and fail gate
+        # Mutation 4: mismatched Git commits emit dual checkout blocks and fail gate
         mut_rev = copy.deepcopy(data)
         mut_rev["python_provenance"]["git_commit"] = "deadbeef00000000000000000000000000000000"
         mut_rev["summary"], mut_rev["same_git_commit"] = ooxml_study.build_ooxml_parity_summary(
@@ -274,7 +382,7 @@ class OoxmlHiddenDataParityStudyTest(unittest.TestCase):
         self.assertIn("/tmp/sophon-mcp-node", md_rev)
         self.assertIn("/tmp/sophon-mcp-python", md_rev)
 
-        # Mutation 4: dirty or unknown git_dirty fails clean_git_checkouts
+        # Mutation 5: dirty/unknown git_dirty or untracked HEAD fails provenance gates
         for dirty_val in (True, None):
             mut_dirty = copy.deepcopy(data)
             mut_dirty["node_provenance"]["git_dirty"] = dirty_val
@@ -284,20 +392,22 @@ class OoxmlHiddenDataParityStudyTest(unittest.TestCase):
             self.assertFalse(mut_dirty["summary"]["verification_checks"]["clean_git_checkouts"])
             self.assertFalse(mut_dirty["summary"]["verification_passed"])
 
-        # Mutation 5: pre-import deletion of an adversarial spec still fails completeness gate
-        orig_specs = ooxml_study.ADV_OOXML_SPECS
-        try:
-            ooxml_study.ADV_OOXML_SPECS = orig_specs[:-1]
-            reloaded = importlib.reload(ooxml_study)
-            short_cases = [c for c in data["cases"] if c["id"] != orig_specs[-1][0]]
-            short_sum, _ = reloaded.build_ooxml_parity_summary(
+        mut_untracked = copy.deepcopy(data)
+        mut_untracked["python_provenance"]["tracked_head_verified"] = False
+        mut_untracked["summary"], _ = ooxml_study.build_ooxml_parity_summary(
+            mut_untracked["cases"], mut_untracked["node_provenance"], mut_untracked["python_provenance"]
+        )
+        self.assertFalse(mut_untracked["summary"]["verification_checks"]["tracked_head_sources_verified"])
+        self.assertFalse(mut_untracked["summary"]["verification_passed"])
+
+        # P2-6 Mutation 6: shortened ADV_OOXML_SPECS in memory does NOT shrink EXPECTED_ADV_OOXML_IDS
+        with patch.object(ooxml_study, "ADV_OOXML_SPECS", ooxml_study.ADV_OOXML_SPECS[:-1]):
+            short_cases = [c for c in data["cases"] if c["id"] != ooxml_study.ADV_OOXML_SPECS[-1][0]]
+            short_sum, _ = ooxml_study.build_ooxml_parity_summary(
                 short_cases, data["node_provenance"], data["python_provenance"]
             )
             self.assertFalse(short_sum["verification_checks"]["expected_24_fixture_corpus_complete"])
             self.assertFalse(short_sum["verification_passed"])
-        finally:
-            ooxml_study.ADV_OOXML_SPECS = orig_specs
-            importlib.reload(ooxml_study)
 
     def test_main_exits_nonzero_when_verification_fails(self):
         fake = {"summary": {"verification_passed": False, "structured_parity_rate": "23/24"}}

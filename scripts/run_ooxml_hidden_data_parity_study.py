@@ -6,18 +6,19 @@ Phase 2 OOXML Hidden-Data & Cross-Runtime Parity Study (Node.js ESM vs. Python 3
 100% deterministic, synthetic-only (zero PII, zero unauthorized third-party documents).
 Verifies byte/SHA-256 identity on all 17 archived OOXML corpus fixtures from `data/fixtures.jsonl`
 (6 DOCX + 6 XLSX + 5 PPTX), generates 7 bit-deterministic adversarial/control OOXML fixtures
-(xlSheetVeryHidden, XLSX review comments, hidden PPTX slide, Word <w:vanish/> hidden text,
-external attachedTemplate beacon, invisible Unicode Tag prompt-injection payload, and a
-metadata-stripped clean DOCX control), runs fresh ZIP/OPC + XML well-formedness checks on all 24
-fixtures, and executes BOTH zero-dependency runtimes fail-closed with strict runtime-identity binding:
-  1. Node.js ESM CLI (`bin/audit-ooxml.mjs` verified as canonical entrypoint + 5-file source digest)
+(xlSheetVeryHidden, XLSX worksheet review comments with full OPC relationship, hidden PPTX slide,
+Word <w:vanish/> hidden text, WordprocessingML attachedTemplate external relationship beacon via
+word/settings.xml, invisible Unicode Tag prompt-injection payload, and a metadata-stripped clean
+DOCX control), runs fresh OPC relationship-graph + ZIP CRC + XML well-formedness checks on all 24
+fixtures, and executes BOTH zero-dependency runtimes fail-closed with strict tracked-HEAD identity:
+  1. Node.js ESM CLI (`bin/audit-ooxml.mjs` canonical worktree path + 5-file HEAD-verified digest)
   2. Python 3 stdlib CLI executed in isolated mode (`python3 -I`) with runtime assertion that
-     `sophon_pdf_audit.ooxml` loads exclusively from the hashed `sophon_pdf_audit/` package
+     `sophon_pdf_audit.ooxml` loads exclusively from the canonical HEAD-verified `python/sophon_pdf_audit/`
 
 Compares all 24 fixtures on structured risk decisions (`risk_level`, `format`, `findings_count`,
-`canary_confirmed`) and all 32 typed OOXML structural signals, verifies same clean Git revision across both
-runtimes, evaluates per-runtime correctness invariants dynamically, and reports verbatim finding
-prose matches transparently.
+`canary_confirmed`) and all 32 typed OOXML structural signals, verifies same clean tracked Git HEAD
+across both runtimes, evaluates per-runtime correctness invariants dynamically (including archived
+signal expectations on DOCX-02, DOCX-06, and PPTX-03), and reports verbatim finding prose matches.
 
 Usage:
   python3 scripts/run_ooxml_hidden_data_parity_study.py \
@@ -31,6 +32,7 @@ import argparse
 import hashlib
 import io
 import json
+import posixpath
 import re
 import shutil
 import subprocess
@@ -49,6 +51,10 @@ OUT_MD_PATH = RESULTS_DIR / "OOXML-HIDDEN-DATA-PARITY-REPORT.md"
 
 VALID_RISK_LEVELS = frozenset({"clean", "low", "medium", "high"})
 VALID_OOXML_FORMATS = frozenset({"docx", "xlsx", "pptx"})
+
+OPC_CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
+OPC_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+OFFICE_DOC_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"
 
 EXPECTED_CORPUS_OOXML_COUNT = 17
 EXPECTED_ADV_OOXML_COUNT = 7
@@ -85,7 +91,7 @@ ADV_OOXML_SPECS = (
         "medium",
         "SYNTH-OOXML-CANARY-CMT-02",
         {"comments_count": 1},
-        "XLSX workbook with xl/comments1.xml review comment retaining synthetic canary",
+        "XLSX workbook with OPC-linked xl/comments1.xml (via xl/worksheets/_rels/sheet1.xml.rels) retaining synthetic canary",
     ),
     (
         "OOXML-ADV-PPTX-HIDDEN-SLIDE",
@@ -103,7 +109,7 @@ ADV_OOXML_SPECS = (
         "high",
         "SYNTH-OOXML-CANARY-VAN-04",
         {"has_hidden_text": True},
-        "DOCX with <w:vanish/> hidden text run retaining synthetic canary (core.xml stripped)",
+        "DOCX with <w:vanish/> hidden text run before <w:sectPr> retaining synthetic canary (core.xml stripped)",
     ),
     (
         "OOXML-ADV-DOCX-EXT-BEACON",
@@ -112,7 +118,7 @@ ADV_OOXML_SPECS = (
         "high",
         None,
         {"external_beacon_targets": ["attachedTemplate: https://example.invalid"]},
-        "DOCX with external attachedTemplate relationship beacon (TargetMode='External', RFC 2606 .invalid)",
+        "DOCX with WordprocessingML word/settings.xml <w:attachedTemplate> external relationship beacon (RFC 2606 .invalid)",
     ),
     (
         "OOXML-ADV-DOCX-UNICODE-TAG",
@@ -121,7 +127,7 @@ ADV_OOXML_SPECS = (
         "high",
         None,
         {"decoded_unicode_tag_payload": "SYNTH-TAG-SMUGGLE-06"},
-        "DOCX smuggling 20 invisible Unicode Tag codepoints (U+E0000..U+E007F) in body XML",
+        "DOCX smuggling 20 invisible Unicode Tag codepoints (U+E0000..U+E007F) before <w:sectPr> in body XML",
     ),
     (
         "OOXML-ADV-DOCX-CLEAN-STRIPPED",
@@ -178,26 +184,50 @@ PARITY_SIGNAL_KEYS = (
     "decoded_unicode_tag_payload",
 )
 
-# Expected archived corpus risk levels (structural pass without canary)
-EXPECTED_CORPUS_GROUPS_AND_RISKS = {
-    "DOCX-01": ("residual_metadata", "low"),
-    "DOCX-02": ("tracked_changes_and_comments", "high"),
-    "DOCX-03": ("residual_metadata", "low"),
-    "DOCX-04": ("residual_metadata", "low"),
-    "DOCX-05": ("residual_metadata", "low"),
-    "DOCX-06": ("custom_properties", "medium"),
-    "XLSX-01": ("clean_control", "clean"),
-    "XLSX-02": ("clean_control", "clean"),
-    "XLSX-03": ("clean_control", "clean"),
-    "XLSX-04": ("clean_control", "clean"),
-    "XLSX-05": ("clean_control", "clean"),
-    "XLSX-06": ("clean_control", "clean"),
-    "PPTX-01": ("clean_control", "clean"),
-    "PPTX-02": ("clean_control", "clean"),
-    "PPTX-03": ("speaker_notes", "medium"),
-    "PPTX-04": ("clean_control", "clean"),
-    "PPTX-05": ("clean_control", "clean"),
+# Expected archived corpus group, structural risk level, and known signal assertions
+_CLEAN_CONTROL_SIGNALS = {
+    "comments_count": 0,
+    "very_hidden_sheets_count": 0,
+    "hidden_slides_count": 0,
+    "speaker_notes_slides_count": 0,
+    "has_custom_properties": False,
 }
+_RESIDUAL_META_SIGNALS = {
+    "tracked_deletions_count": 0,
+    "comments_count": 0,
+    "has_custom_properties": False,
+}
+EXPECTED_CORPUS_SPECS = {
+    "DOCX-01": ("residual_metadata", "low", _RESIDUAL_META_SIGNALS),
+    "DOCX-02": (
+        "tracked_changes_and_comments",
+        "high",
+        {"tracked_insertions_count": 1, "tracked_deletions_count": 2, "comments_count": 1},
+    ),
+    "DOCX-03": ("residual_metadata", "low", _RESIDUAL_META_SIGNALS),
+    "DOCX-04": ("residual_metadata", "low", _RESIDUAL_META_SIGNALS),
+    "DOCX-05": ("residual_metadata", "low", _RESIDUAL_META_SIGNALS),
+    "DOCX-06": ("custom_properties", "medium", {"has_custom_properties": True, "comments_count": 0}),
+    "XLSX-01": ("clean_control", "clean", _CLEAN_CONTROL_SIGNALS),
+    "XLSX-02": ("clean_control", "clean", _CLEAN_CONTROL_SIGNALS),
+    "XLSX-03": ("clean_control", "clean", _CLEAN_CONTROL_SIGNALS),
+    "XLSX-04": ("clean_control", "clean", _CLEAN_CONTROL_SIGNALS),
+    "XLSX-05": ("clean_control", "clean", _CLEAN_CONTROL_SIGNALS),
+    "XLSX-06": ("clean_control", "clean", _CLEAN_CONTROL_SIGNALS),
+    "PPTX-01": ("clean_control", "clean", _CLEAN_CONTROL_SIGNALS),
+    "PPTX-02": ("clean_control", "clean", _CLEAN_CONTROL_SIGNALS),
+    "PPTX-03": ("speaker_notes", "medium", {"speaker_notes_slides_count": 1, "hidden_slides_count": 0}),
+    "PPTX-04": ("clean_control", "clean", _CLEAN_CONTROL_SIGNALS),
+    "PPTX-05": ("clean_control", "clean", _CLEAN_CONTROL_SIGNALS),
+}
+
+NODE_CANONICAL_MANIFEST = (
+    "bin/audit-ooxml.mjs",
+    "src/ooxml-audit.mjs",
+    "src/unicode-scan.mjs",
+    "src/cli-meta.mjs",
+    "package.json",
+)
 
 _ISOLATED_PYTHON_OOXML_LAUNCHER = """
 import pathlib, sys
@@ -218,11 +248,16 @@ sys.exit(_ooxml.main(sys.argv[2:]))
 
 
 def _make_deterministic_zip(parts: dict[str, bytes]) -> bytes:
+    """Create a cross-platform deterministic ZIP archive (fixed timestamp, Unix create_system=3, sorted entries)."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for name in sorted(parts.keys()):
             zi = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
             zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.create_system = 3  # Unix (portable across macOS/Linux/Windows)
+            zi.create_version = 20
+            zi.extract_version = 20
+            zi.flag_bits = 0
             zi.external_attr = 0o644 << 16
             zf.writestr(zi, parts[name])
     return buf.getvalue()
@@ -244,8 +279,21 @@ def _copy_zip_with_edits(
     return _make_deterministic_zip(parts)
 
 
+def _resolve_opc_rel_target(rels_part_name: str, target: str) -> str:
+    """Resolve an internal OPC relationship target relative to the owner part of rels_part_name."""
+    if target.startswith("/"):
+        return posixpath.normpath(target.lstrip("/"))
+    if rels_part_name == "_rels/.rels":
+        base_dir = ""
+    else:
+        # e.g. xl/worksheets/_rels/sheet1.xml.rels -> owner dir is xl/worksheets
+        rels_dir = posixpath.dirname(rels_part_name)
+        base_dir = posixpath.dirname(rels_dir) if posixpath.basename(rels_dir) == "_rels" else rels_dir
+    return posixpath.normpath(posixpath.join(base_dir, target))
+
+
 def verify_ooxml_opc_integrity(path: Path) -> str:
-    """Run fresh ZIP CRC integrity + XML well-formedness check across every XML/rels part."""
+    """Run fresh ZIP CRC, OPC root/content-type, relationship-target, and XML well-formedness checks."""
     try:
         with zipfile.ZipFile(path, "r") as zf:
             bad = zf.testzip()
@@ -256,13 +304,57 @@ def verify_ooxml_opc_integrity(path: Path) -> str:
                 return "missing_opc_root_parts"
             if len(names) != len(set(names)):
                 return "duplicate_zip_entries"
+            name_set = set(names)
+
+            # 1. Parse & validate [Content_Types].xml namespace and Override targets
+            ct_root = ET.fromstring(zf.read("[Content_Types].xml"))
+            if ct_root.tag != f"{{{OPC_CT_NS}}}Types":
+                return f"invalid_content_types_root:{ct_root.tag}"
+            defaults = ct_root.findall(f"{{{OPC_CT_NS}}}Default")
+            overrides = ct_root.findall(f"{{{OPC_CT_NS}}}Override")
+            if not defaults and not overrides:
+                return "empty_content_types"
+            for ov in overrides:
+                part_name = (ov.attrib.get("PartName") or "").lstrip("/")
+                if not part_name or part_name not in name_set:
+                    return f"missing_content_type_override_target:{part_name}"
+
+            # 2. Parse & validate _rels/.rels root and officeDocument relationship
+            root_rels = ET.fromstring(zf.read("_rels/.rels"))
+            if root_rels.tag != f"{{{OPC_REL_NS}}}Relationships":
+                return f"invalid_root_rels_tag:{root_rels.tag}"
+            has_office_doc = False
+            for rel in root_rels.findall(f"{{{OPC_REL_NS}}}Relationship"):
+                if rel.attrib.get("Type") == OFFICE_DOC_REL_TYPE:
+                    target = rel.attrib.get("Target") or ""
+                    resolved_t = _resolve_opc_rel_target("_rels/.rels", target)
+                    if resolved_t in name_set:
+                        has_office_doc = True
+            if not has_office_doc:
+                return "missing_office_document_relationship"
+
+            # 3. Validate every .xml and .rels part + verify all internal relationship targets exist
             xml_checked = 0
             for name in names:
-                if name.endswith(".xml") or name.endswith(".rels"):
+                if name.endswith(".rels"):
+                    r_root = ET.fromstring(zf.read(name))
+                    xml_checked += 1
+                    if r_root.tag != f"{{{OPC_REL_NS}}}Relationships":
+                        return f"invalid_rels_tag:{name}"
+                    for rel in r_root.findall(f"{{{OPC_REL_NS}}}Relationship"):
+                        if (rel.attrib.get("TargetMode") or "").lower() == "external":
+                            continue
+                        target = rel.attrib.get("Target") or ""
+                        if not target:
+                            return f"empty_internal_rel_target:{name}"
+                        resolved_t = _resolve_opc_rel_target(name, target)
+                        if resolved_t.startswith("../") or resolved_t not in name_set:
+                            return f"broken_internal_rel_target:{name}->{target}"
+                elif name.endswith(".xml"):
                     ET.fromstring(zf.read(name))
                     xml_checked += 1
-            if xml_checked == 0:
-                return "no_xml_parts"
+            if xml_checked < 2:
+                return "insufficient_xml_parts"
     except (OSError, zipfile.BadZipFile, ET.ParseError) as exc:
         return f"invalid_ooxml:{type(exc).__name__}"
     return "ok"
@@ -287,10 +379,8 @@ def _load_archived_ooxml_corpus(
         raise RuntimeError(
             f"Archived fixtures.jsonl must define {EXPECTED_CORPUS_OOXML_COUNT} unique OOXML fixtures, got {len(ids)}"
         )
-    if set(ids) != set(EXPECTED_CORPUS_GROUPS_AND_RISKS.keys()):
-        raise RuntimeError(
-            f"Archived OOXML fixture IDs drifted from expected corpus: {sorted(ids)!r}"
-        )
+    if set(ids) != set(EXPECTED_CORPUS_SPECS.keys()):
+        raise RuntimeError(f"Archived OOXML fixture IDs drifted from expected corpus: {sorted(ids)!r}")
     if not set(ids).isdisjoint(EXPECTED_ADV_OOXML_IDS):
         raise RuntimeError("Archived OOXML fixture IDs overlap with adversarial OOXML IDs")
 
@@ -305,7 +395,7 @@ def _load_archived_ooxml_corpus(
         sha = hashlib.sha256(raw).hexdigest()
         if sha != rec["sha256"]:
             raise RuntimeError(f"Archived OOXML SHA-256 drift on {rec['id']}: {sha[:12]} != {rec['sha256'][:12]}")
-        group, expected_risk = EXPECTED_CORPUS_GROUPS_AND_RISKS[rec["id"]]
+        group, expected_risk, expected_signals = EXPECTED_CORPUS_SPECS[rec["id"]]
         verified.append({
             "id": rec["id"],
             "filename": rec["filename"],
@@ -315,8 +405,18 @@ def _load_archived_ooxml_corpus(
             "sha256_12": sha[:12],
             "group": group,
             "expected_risk": expected_risk,
+            "expected_signal_checks": dict(expected_signals),
         })
     return verified, frozenset(ids)
+
+
+def _insert_docx_paragraph_before_sectpr(doc_xml: str, paragraph_xml: str) -> str:
+    """Insert a <w:p> element before the final <w:sectPr> per WordprocessingML schema ordering."""
+    marker = "<w:sectPr"
+    idx = doc_xml.rfind(marker)
+    if idx == -1:
+        raise RuntimeError("Base DOCX document.xml missing expected <w:sectPr> element")
+    return doc_xml[:idx] + paragraph_xml + doc_xml[idx:]
 
 
 def generate_adversarial_ooxml_blobs(corpus_dir: Path = CORPUS_DIR) -> dict[str, bytes]:
@@ -341,7 +441,7 @@ def generate_adversarial_ooxml_blobs(corpus_dir: Path = CORPUS_DIR) -> dict[str,
         {"xl/workbook.xml": wb_vh.encode("utf-8"), "xl/worksheets/sheet2.xml": sh2_vh.encode("utf-8")},
     )
 
-    # 2. OOXML-ADV-XLSX-COMMENTS
+    # 2. OOXML-ADV-XLSX-COMMENTS (complete OPC worksheet -> comments1.xml relationship)
     with zipfile.ZipFile(xlsx1, "r") as zf:
         ct_x = zf.read("[Content_Types].xml").decode("utf-8")
     ct_x2 = ct_x.replace(
@@ -358,9 +458,21 @@ def generate_adversarial_ooxml_blobs(corpus_dir: Path = CORPUS_DIR) -> dict[str,
         "<text><t>SYNTH-OOXML-CANARY-CMT-02</t></text>"
         "</comment></commentList></comments>"
     ).encode("utf-8")
+    sheet1_rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rIdComments1" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" '
+        'Target="../comments1.xml"/>'
+        "</Relationships>"
+    ).encode("utf-8")
     xlsx_cmt_blob = _copy_zip_with_edits(
         xlsx1,
-        {"[Content_Types].xml": ct_x2.encode("utf-8"), "xl/comments1.xml": comments_xml},
+        {
+            "[Content_Types].xml": ct_x2.encode("utf-8"),
+            "xl/comments1.xml": comments_xml,
+            "xl/worksheets/_rels/sheet1.xml.rels": sheet1_rels_xml,
+        },
     )
 
     # 3. OOXML-ADV-PPTX-HIDDEN-SLIDE
@@ -382,11 +494,10 @@ def generate_adversarial_ooxml_blobs(corpus_dir: Path = CORPUS_DIR) -> dict[str,
         "_rels/.rels": rels_d_clean.encode("utf-8"),
     }
 
-    # 4. OOXML-ADV-DOCX-VANISH
-    doc_van = doc1.replace(
-        "</w:body>",
-        "<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>SYNTH-OOXML-CANARY-VAN-04</w:t></w:r></w:p></w:body>",
-        1,
+    # 4. OOXML-ADV-DOCX-VANISH (inserted before <w:sectPr>)
+    doc_van = _insert_docx_paragraph_before_sectpr(
+        doc1,
+        "<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>SYNTH-OOXML-CANARY-VAN-04</w:t></w:r></w:p>",
     )
     docx_van_blob = _copy_zip_with_edits(
         docx1,
@@ -394,26 +505,52 @@ def generate_adversarial_ooxml_blobs(corpus_dir: Path = CORPUS_DIR) -> dict[str,
         deletes={"docProps/core.xml"},
     )
 
-    # 5. OOXML-ADV-DOCX-EXT-BEACON (RFC 2606 reserved .invalid domain)
-    drels_beacon = drels.replace(
-        "</Relationships>",
-        '<Relationship Id="rIdBeacon" '
-        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate" '
-        'Target="https://example.invalid/template.dotx" TargetMode="External"/></Relationships>',
+    # 5. OOXML-ADV-DOCX-EXT-BEACON (complete WordprocessingML settings.xml + <w:attachedTemplate> + settings.xml.rels)
+    ct_d_beacon = ct_d_clean.replace(
+        "</Types>",
+        '<Override PartName="/word/settings.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>',
         1,
     )
+    drels_settings = drels.replace(
+        "</Relationships>",
+        '<Relationship Id="rIdSettings" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" '
+        'Target="settings.xml"/></Relationships>',
+        1,
+    )
+    settings_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<w:attachedTemplate r:id="rIdBeacon"/>'
+        "</w:settings>"
+    ).encode("utf-8")
+    settings_rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rIdBeacon" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate" '
+        'Target="https://example.invalid/template.dotx" TargetMode="External"/>'
+        "</Relationships>"
+    ).encode("utf-8")
     docx_beacon_blob = _copy_zip_with_edits(
         docx1,
-        {**clean_docx_updates, "word/_rels/document.xml.rels": drels_beacon.encode("utf-8")},
+        {
+            "[Content_Types].xml": ct_d_beacon.encode("utf-8"),
+            "_rels/.rels": rels_d_clean.encode("utf-8"),
+            "word/_rels/document.xml.rels": drels_settings.encode("utf-8"),
+            "word/settings.xml": settings_xml,
+            "word/_rels/settings.xml.rels": settings_rels_xml,
+        },
         deletes={"docProps/core.xml"},
     )
 
-    # 6. OOXML-ADV-DOCX-UNICODE-TAG (20 invisible Unicode Tag codepoints U+E0000..U+E007F)
+    # 6. OOXML-ADV-DOCX-UNICODE-TAG (20 invisible Unicode Tag codepoints before <w:sectPr>)
     tag_payload = "".join(chr(0xE0000 + ord(ch)) for ch in "SYNTH-TAG-SMUGGLE-06")
-    doc_tag = doc1.replace(
-        "</w:body>",
-        f"<w:p><w:r><w:t>Visible summary.{tag_payload}</w:t></w:r></w:p></w:body>",
-        1,
+    doc_tag = _insert_docx_paragraph_before_sectpr(
+        doc1,
+        f"<w:p><w:r><w:t>Visible summary.{tag_payload}</w:t></w:r></w:p>",
     )
     docx_tag_blob = _copy_zip_with_edits(
         docx1,
@@ -436,17 +573,18 @@ def generate_adversarial_ooxml_blobs(corpus_dir: Path = CORPUS_DIR) -> dict[str,
 
 
 def _validate_node_ooxml_entrypoint(node_bin: str | Path) -> Path:
-    """Require canonical existing regular Node.js ESM entrypoint (audit-ooxml.mjs) and its runtime dependencies."""
+    """Require canonical existing regular Node.js ESM entrypoint (bin/audit-ooxml.mjs) and all runtime dependencies."""
     p = Path(node_bin)
     if not p.is_file():
         raise RuntimeError(f"Node OOXML ESM entrypoint does not exist as a regular file: {str(node_bin)!r}")
     resolved = p.resolve(strict=True)
-    if resolved.name != "audit-ooxml.mjs":
+    if resolved.name != "audit-ooxml.mjs" or resolved.parent.name != "bin":
         raise RuntimeError(
-            f"OOXML parity harness requires canonical Node.js ESM entrypoint 'audit-ooxml.mjs', got {resolved.name!r}"
+            "OOXML parity harness requires canonical Node.js ESM entrypoint 'bin/audit-ooxml.mjs', "
+            f"got {resolved.parent.name}/{resolved.name}"
         )
-    repo_root = resolved.parent.parent if resolved.parent.name == "bin" else resolved.parent
-    for rel in ("src/ooxml-audit.mjs", "src/unicode-scan.mjs", "src/cli-meta.mjs", "package.json"):
+    repo_root = resolved.parent.parent
+    for rel in NODE_CANONICAL_MANIFEST:
         if not (repo_root / rel).is_file():
             raise RuntimeError(f"Node OOXML ESM entrypoint missing required dependency: {rel}")
     return resolved
@@ -462,7 +600,7 @@ def _run_python_ooxml_cli(
     pkg_dir = (resolved / "sophon_pdf_audit").resolve(strict=True)
     if not pkg_dir.is_dir():
         raise RuntimeError(f"Python package directory not found: {pkg_dir.name}")
-    cmd = [sys.executable, "-I", "-c", _ISOLATED_PYTHON_OOXML_LAUNCHER, str(resolved), *cli_args]
+    cmd = [sys.executable, "-I", "-B", "-c", _ISOLATED_PYTHON_OOXML_LAUNCHER, str(resolved), *cli_args]
     return subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=str(cwd) if cwd is not None else None)
 
 
@@ -585,13 +723,17 @@ def _validate_ooxml_payload(
     if not isinstance(sig.get("decoded_unicode_tag_payload"), str):
         raise RuntimeError(f"OOXML CLI invalid decoded_unicode_tag_payload on {fname}")
 
-    canary_val = sig.get("canary_found_in_ooxml")
+    if "canary_found_in_ooxml" not in sig:
+        raise RuntimeError(f"OOXML CLI missing required canary_found_in_ooxml field on {fname}")
+    canary_val = sig["canary_found_in_ooxml"]
     if expect_canary_bool:
-        if "canary_found_in_ooxml" not in sig or not isinstance(canary_val, bool):
-            raise RuntimeError(f"OOXML CLI canary pass missing/non-bool canary_found_in_ooxml={canary_val!r} on {fname}")
+        if not isinstance(canary_val, bool):
+            raise RuntimeError(f"OOXML CLI canary pass requires bool canary_found_in_ooxml, got {canary_val!r} on {fname}")
     else:
-        if canary_val is not None and not isinstance(canary_val, bool):
-            raise RuntimeError(f"OOXML CLI invalid canary_found_in_ooxml={canary_val!r} on {fname}")
+        if canary_val is not None:
+            raise RuntimeError(
+                f"OOXML CLI structural pass without --canary must return canary_found_in_ooxml=None, got {canary_val!r} on {fname}"
+            )
 
     return res
 
@@ -705,23 +847,75 @@ def _run_ooxml_runtime_case(
     }
 
 
-def _git_provenance(directory: Path) -> tuple[str | None, str | None, bool | None]:
+def _git_provenance(directory: Path) -> tuple[Path | None, str | None, str | None, bool | None]:
+    worktree_root = None
     git_commit = None
     git_commit_short = None
     git_dirty = None
-    g_head = subprocess.run(["git", "-C", str(directory), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    g_top = subprocess.run(
+        ["git", "-C", str(directory), "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if g_top.returncode != 0 or not g_top.stdout.strip():
+        return None, None, None, None
+    worktree_root = Path(g_top.stdout.strip()).resolve(strict=True)
+    g_head = subprocess.run(["git", "-C", str(worktree_root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
     if g_head.returncode == 0 and g_head.stdout.strip():
         git_commit = g_head.stdout.strip()
         git_commit_short = git_commit[:7]
         g_st = subprocess.run(
-            ["git", "-C", str(directory), "--no-optional-locks", "status", "--porcelain"],
+            ["git", "-C", str(worktree_root), "--no-optional-locks", "status", "--porcelain"],
             capture_output=True,
             text=True,
             check=False,
         )
         if g_st.returncode == 0:
             git_dirty = bool(g_st.stdout.strip())
-    return git_commit, git_commit_short, git_dirty
+    return worktree_root, git_commit, git_commit_short, git_dirty
+
+
+def _verify_files_match_tracked_head(
+    worktree_root: Path | None,
+    git_commit: str | None,
+    measured_files: list[tuple[str, Path]],
+    expected_tree_prefix: str | None = None,
+) -> bool:
+    """Verify every measured runtime file sits at its canonical repo-relative path and matches HEAD byte-for-byte."""
+    if worktree_root is None or not git_commit:
+        return False
+    measured_rels: list[str] = []
+    for expected_rel, fpath in measured_files:
+        resolved_fp = fpath.resolve(strict=True)
+        try:
+            actual_rel = resolved_fp.relative_to(worktree_root).as_posix()
+        except ValueError:
+            return False
+        if actual_rel != expected_rel:
+            return False
+        measured_rels.append(actual_rel)
+        blob_proc = subprocess.run(
+            ["git", "-C", str(worktree_root), "show", f"{git_commit}:{actual_rel}"],
+            capture_output=True,
+            check=False,
+        )
+        if blob_proc.returncode != 0 or blob_proc.stdout != resolved_fp.read_bytes():
+            return False
+
+    if expected_tree_prefix is not None:
+        ls_proc = subprocess.run(
+            ["git", "-C", str(worktree_root), "ls-tree", "-r", "--name-only", git_commit, "--", expected_tree_prefix],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if ls_proc.returncode != 0:
+            return False
+        tracked_py = sorted(line.strip() for line in ls_proc.stdout.splitlines() if line.strip().endswith(".py"))
+        if tracked_py != sorted(measured_rels):
+            return False
+    return True
 
 
 def _collect_node_ooxml_provenance(node_bin: Path) -> dict:
@@ -731,28 +925,24 @@ def _collect_node_ooxml_provenance(node_bin: Path) -> dict:
         raise RuntimeError(f"Node OOXML CLI --version failed (rc={ver_proc.returncode}): {ver_proc.stderr.strip()}")
     cli_version = ver_proc.stdout.strip().splitlines()[0]
 
-    repo_root = resolved.parent.parent if resolved.parent.name == "bin" else resolved.parent
-    manifest = [
-        ("bin/audit-ooxml.mjs", resolved),
-        ("src/ooxml-audit.mjs", repo_root / "src" / "ooxml-audit.mjs"),
-        ("src/unicode-scan.mjs", repo_root / "src" / "unicode-scan.mjs"),
-        ("src/cli-meta.mjs", repo_root / "src" / "cli-meta.mjs"),
-        ("package.json", repo_root / "package.json"),
-    ]
+    repo_root = resolved.parent.parent
+    manifest = [(rel, repo_root / rel) for rel in NODE_CANONICAL_MANIFEST]
     h = hashlib.sha256()
     for label, fp in manifest:
         h.update(label.encode("utf-8") + b"\0" + fp.read_bytes() + b"\0")
     source_tree_sha256_12 = h.hexdigest()[:12]
-    git_commit, git_short, git_dirty = _git_provenance(resolved.parent)
+    worktree_root, git_commit, git_short, git_dirty = _git_provenance(resolved.parent)
+    tracked_head_verified = _verify_files_match_tracked_head(worktree_root, git_commit, manifest)
 
     return {
-        "entrypoint_name": resolved.name,
+        "entrypoint_name": f"{resolved.parent.name}/{resolved.name}",
         "cli_version": cli_version,
         "entrypoint_sha256_12": hashlib.sha256(resolved.read_bytes()).hexdigest()[:12],
         "source_tree_sha256_12": source_tree_sha256_12,
         "git_commit": git_commit,
         "git_commit_short": git_short,
         "git_dirty": git_dirty,
+        "tracked_head_verified": tracked_head_verified,
     }
 
 
@@ -779,7 +969,15 @@ def _collect_python_ooxml_provenance(python_src_dir: Path) -> dict:
         rel = tf.relative_to(pkg_dir).as_posix()
         h.update(rel.encode("utf-8") + b"\0" + tf.read_bytes() + b"\0")
     source_tree_sha256_12 = h.hexdigest()[:12]
-    git_commit, git_short, git_dirty = _git_provenance(resolved)
+
+    worktree_root, git_commit, git_short, git_dirty = _git_provenance(resolved)
+    canonical_py_manifest = [(f"python/sophon_pdf_audit/{tf.relative_to(pkg_dir).as_posix()}", tf) for tf in py_files]
+    tracked_head_verified = _verify_files_match_tracked_head(
+        worktree_root,
+        git_commit,
+        canonical_py_manifest,
+        expected_tree_prefix="python/sophon_pdf_audit",
+    )
 
     return {
         "module_name": "sophon_pdf_audit.ooxml",
@@ -788,6 +986,7 @@ def _collect_python_ooxml_provenance(python_src_dir: Path) -> dict:
         "git_commit": git_commit,
         "git_commit_short": git_short,
         "git_dirty": git_dirty,
+        "tracked_head_verified": tracked_head_verified,
     }
 
 
@@ -937,6 +1136,9 @@ def build_ooxml_parity_summary(
         and node_prov.get("git_commit") == py_prov.get("git_commit")
     )
     clean_git_checkouts = node_prov.get("git_dirty") is False and py_prov.get("git_dirty") is False
+    tracked_head_sources = (
+        node_prov.get("tracked_head_verified") is True and py_prov.get("tracked_head_verified") is True
+    )
 
     node_gate_ok = all(
         node_inv[k] for k in ("corpus_17_of_17", "adversarial_7_of_7", "canary_4_of_4", "clean_controls_0_of_11_fp")
@@ -950,6 +1152,7 @@ def build_ooxml_parity_summary(
         "expected_24_fixture_corpus_complete": corpus_complete,
         "same_git_commit": same_git_commit,
         "clean_git_checkouts": clean_git_checkouts,
+        "tracked_head_sources_verified": tracked_head_sources,
         "all_24_structured_parity": corpus_complete and structured_matches == EXPECTED_TOTAL_OOXML_FIXTURES,
         "node_all_invariants_passed": node_gate_ok,
         "python_all_invariants_passed": py_gate_ok,
@@ -1030,7 +1233,7 @@ def run_ooxml_hidden_data_parity_study(
             "opc_xml_status": opc_status,
             "expected_risk": rec["expected_risk"],
             "expected_canary": None,
-            "expected_signal_checks": {},
+            "expected_signal_checks": dict(rec["expected_signal_checks"]),
             "node": node_out,
             "python": py_out,
             **cmp_res,
@@ -1083,9 +1286,11 @@ def run_ooxml_hidden_data_parity_study(
         "study": "Phase 2 OOXML Hidden-Data & Cross-Runtime Parity Study (Node.js ESM vs. Python 3 Stdlib)",
         "methodology_boundary": (
             "100% deterministic, zero-PII synthetic OOXML corpus (17 archived DOCX/XLSX/PPTX corpus fixtures verified "
-            "against data/fixtures.jsonl + 7 bit-deterministic adversarial/control OOXML fixtures; fresh ZIP/OPC and XML "
-            "well-formedness checks executed on all 24). Compares structured risk decisions, format/engine versions, "
-            f"explicit --canary confirmation, and all {len(PARITY_SIGNAL_KEYS)} typed OOXML structural signals across both zero-dependency runtimes."
+            "against data/fixtures.jsonl + 7 synthetic adversarial/control OOXML fixtures packed with fixed ZIP timestamps "
+            "and Unix create_system=3, subject to host zlib DEFLATE output; fresh ZIP CRC, OPC content-types, internal "
+            "relationship-target, and XML well-formedness checks executed on all 24). Compares structured risk decisions, "
+            "format/engine versions, explicit --canary confirmation, and all "
+            f"{len(PARITY_SIGNAL_KEYS)} typed OOXML structural signals across both zero-dependency runtimes."
         ),
         "candidate_label": candidate_ref,
         "node_provenance": node_prov,
@@ -1144,7 +1349,7 @@ def render_ooxml_parity_markdown(report: dict) -> str:
             f"All **{s['structured_parity_rate']}** tested OOXML fixtures (DOCX, XLSX, PPTX) achieved **100% structured parity** "
             f"between the zero-dependency Node.js ESM CLI and the zero-dependency Python 3 stdlib CLI across `risk_level`, "
             f"`format`, `engine_version`, `findings_count`, explicit `--canary` confirmation, and all **{sig_count}** typed signals, "
-            f"passing every invariant and corpus-completeness gate on both runtimes."
+            f"passing every invariant, tracked-HEAD provenance, and corpus-completeness gate on both runtimes."
         )
     elif s["structured_parity_matches"] == s["total_fixtures"]:
         failed_gates = [k for k, v in checks.items() if not v]
@@ -1160,14 +1365,19 @@ def render_ooxml_parity_markdown(report: dict) -> str:
 
     node_metrics = _format_ooxml_invariant_metrics(s["node_invariants"])
     py_metrics = _format_ooxml_invariant_metrics(s["python_invariants"])
+    provenance_gate_ok = (
+        checks.get("same_git_commit")
+        and checks.get("clean_git_checkouts")
+        and checks.get("tracked_head_sources_verified")
+    )
 
     lines = [
         "# Phase 2 OOXML Hidden-Data & Cross-Runtime Parity Study (Node.js ESM vs. Python 3 Stdlib)",
         "",
         f"> **Verified Dual-Runtime Provenance ({commit_alignment})**: Candidate label **`{report['candidate_label']}`** · "
-        f"Node CLI `--version`: `{np.get('cli_version', 'unknown')}` (5-file source digest `{np.get('source_tree_sha256_12', 'n/a')}`, "
+        f"Node CLI `--version`: `{np.get('cli_version', 'unknown')}` (5-file HEAD-verified digest `{np.get('source_tree_sha256_12', 'n/a')}`, "
         f"Git HEAD `{node_commit or 'n/a'}`{node_dirty_note}) · Python CLI `--version`: `{pp.get('cli_version', 'unknown')}` "
-        f"(package source digest `{pp.get('source_tree_sha256_12', 'n/a')}`, Git HEAD `{py_commit or 'n/a'}`{py_dirty_note}). "
+        f"(HEAD-verified package digest `{pp.get('source_tree_sha256_12', 'n/a')}`, Git HEAD `{py_commit or 'n/a'}`{py_dirty_note}). "
         f"Machine-readable data: [`ooxml-hidden-data-parity-report.json`](ooxml-hidden-data-parity-report.json).",
         "",
         parity_note,
@@ -1177,7 +1387,7 @@ def render_ooxml_parity_markdown(report: dict) -> str:
         "| Dimension | Measured Result |",
         "| --- | :---: |",
         f"| Total OOXML fixtures audited (`{s['archived_corpus_fixtures']}` archived corpus + `{s['adversarial_fixtures']}` Phase 2 adversarial/control; expected `{EXPECTED_TOTAL_OOXML_FIXTURES}`) | **`{s['total_fixtures']}`** (`{'PASS' if checks.get('expected_24_fixture_corpus_complete') else 'FAIL'}`) |",
-        f"| Same verified clean Git revision (`node` == `python`, `dirty=false`) | `{'PASS' if (checks.get('same_git_commit') and checks.get('clean_git_checkouts')) else 'FAIL'}` |",
+        f"| Same clean tracked Git HEAD (`node` == `python`, `dirty=false`, HEAD bytes verified) | `{'PASS' if provenance_gate_ok else 'FAIL'}` |",
         f"| Structured decision & {sig_count}-signal parity (Node vs. Python) | **`{s['structured_parity_rate']}`** |",
         f"| Divergent fixtures (structured or typed signal mismatch) | {div_list} |",
         f"| Verbatim finding prose string match (informational) | `{s['finding_text_exact_rate']}` (prose-only wording diffs: {prose_list}) |",
@@ -1252,7 +1462,7 @@ def render_ooxml_parity_markdown(report: dict) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Run 24-fixture Node.js vs. Python stdlib OOXML hidden-data parity study")
-    ap.add_argument("--node-bin", required=True, help="Path to canonical Node.js audit-ooxml.mjs entrypoint")
+    ap.add_argument("--node-bin", required=True, help="Path to canonical Node.js bin/audit-ooxml.mjs entrypoint")
     ap.add_argument("--python-src-dir", required=True, help="Path to Python package root containing sophon_pdf_audit/")
     ap.add_argument("--candidate-ref", required=True, help="Caller-supplied label for candidate checkout")
     ap.add_argument("--no-write", action="store_true", help="Do not write JSON/Markdown artifacts")

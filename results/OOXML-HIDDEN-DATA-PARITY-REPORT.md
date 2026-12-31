@@ -1,15 +1,15 @@
 # Phase 2 OOXML Hidden-Data & Cross-Runtime Parity Study (Node.js ESM vs. Python 3 Stdlib)
 
-> **Verified Dual-Runtime Provenance (same Git commit)**: Candidate label **`Sophon-LLC/sophon-mcp@7876aa5 (PR #6)`** · Node CLI `--version`: `sophon-ooxml-audit 1.14.5` (5-file source digest `83338ae1c4bf`, Git HEAD `7876aa544bf732171d7d410a7f62b7b159e97860`) · Python CLI `--version`: `sophon-ooxml-audit 1.14.5` (package source digest `0d17db9113bb`, Git HEAD `7876aa544bf732171d7d410a7f62b7b159e97860`). Machine-readable data: [`ooxml-hidden-data-parity-report.json`](ooxml-hidden-data-parity-report.json).
+> **Verified Dual-Runtime Provenance (same Git commit)**: Candidate label **`Sophon-LLC/sophon-mcp@7876aa5 (PR #6)`** · Node CLI `--version`: `sophon-ooxml-audit 1.14.5` (5-file HEAD-verified digest `83338ae1c4bf`, Git HEAD `7876aa544bf732171d7d410a7f62b7b159e97860`) · Python CLI `--version`: `sophon-ooxml-audit 1.14.5` (HEAD-verified package digest `0d17db9113bb`, Git HEAD `7876aa544bf732171d7d410a7f62b7b159e97860`). Machine-readable data: [`ooxml-hidden-data-parity-report.json`](ooxml-hidden-data-parity-report.json).
 
-All **24/24** tested OOXML fixtures (DOCX, XLSX, PPTX) achieved **100% structured parity** between the zero-dependency Node.js ESM CLI and the zero-dependency Python 3 stdlib CLI across `risk_level`, `format`, `engine_version`, `findings_count`, explicit `--canary` confirmation, and all **32** typed signals, passing every invariant and corpus-completeness gate on both runtimes.
+All **24/24** tested OOXML fixtures (DOCX, XLSX, PPTX) achieved **100% structured parity** between the zero-dependency Node.js ESM CLI and the zero-dependency Python 3 stdlib CLI across `risk_level`, `format`, `engine_version`, `findings_count`, explicit `--canary` confirmation, and all **32** typed signals, passing every invariant, tracked-HEAD provenance, and corpus-completeness gate on both runtimes.
 
 ## 1. Parity Summary (24 Deterministic Synthetic OOXML Fixtures)
 
 | Dimension | Measured Result |
 | --- | :---: |
 | Total OOXML fixtures audited (`17` archived corpus + `7` Phase 2 adversarial/control; expected `24`) | **`24`** (`PASS`) |
-| Same verified clean Git revision (`node` == `python`, `dirty=false`) | `PASS` |
+| Same clean tracked Git HEAD (`node` == `python`, `dirty=false`, HEAD bytes verified) | `PASS` |
 | Structured decision & 32-signal parity (Node vs. Python) | **`24/24`** |
 | Divergent fixtures (structured or typed signal mismatch) | none |
 | Verbatim finding prose string match (informational) | `23/24` (prose-only wording diffs: `DOCX-06`) |

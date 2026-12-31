@@ -1,15 +1,16 @@
 {
   "study": "Phase 2 OOXML Hidden-Data & Cross-Runtime Parity Study (Node.js ESM vs. Python 3 Stdlib)",
-  "methodology_boundary": "100% deterministic, zero-PII synthetic OOXML corpus (17 archived DOCX/XLSX/PPTX corpus fixtures verified against data/fixtures.jsonl + 7 bit-deterministic adversarial/control OOXML fixtures; fresh ZIP/OPC and XML well-formedness checks executed on all 24). Compares structured risk decisions, format/engine versions, explicit --canary confirmation, and all 32 typed OOXML structural signals across both zero-dependency runtimes.",
+  "methodology_boundary": "100% deterministic, zero-PII synthetic OOXML corpus (17 archived DOCX/XLSX/PPTX corpus fixtures verified against data/fixtures.jsonl + 7 synthetic adversarial/control OOXML fixtures packed with fixed ZIP timestamps and Unix create_system=3, subject to host zlib DEFLATE output; fresh ZIP CRC, OPC content-types, internal relationship-target, and XML well-formedness checks executed on all 24). Compares structured risk decisions, format/engine versions, explicit --canary confirmation, and all 32 typed OOXML structural signals across both zero-dependency runtimes.",
   "candidate_label": "Sophon-LLC/sophon-mcp@7876aa5 (PR #6)",
   "node_provenance": {
-    "entrypoint_name": "audit-ooxml.mjs",
+    "entrypoint_name": "bin/audit-ooxml.mjs",
     "cli_version": "sophon-ooxml-audit 1.14.5",
     "entrypoint_sha256_12": "b730ba8cfd8c",
     "source_tree_sha256_12": "83338ae1c4bf",
     "git_commit": "7876aa544bf732171d7d410a7f62b7b159e97860",
     "git_commit_short": "7876aa5",
-    "git_dirty": false
+    "git_dirty": false,
+    "tracked_head_verified": true
   },
   "python_provenance": {
     "module_name": "sophon_pdf_audit.ooxml",
@@ -17,7 +18,8 @@
     "source_tree_sha256_12": "0d17db9113bb",
     "git_commit": "7876aa544bf732171d7d410a7f62b7b159e97860",
     "git_commit_short": "7876aa5",
-    "git_dirty": false
+    "git_dirty": false,
+    "tracked_head_verified": true
   },
   "same_git_commit": true,
   "host_tool_versions": {
@@ -111,6 +113,7 @@
       "expected_24_fixture_corpus_complete": true,
       "same_git_commit": true,
       "clean_git_checkouts": true,
+      "tracked_head_sources_verified": true,
       "all_24_structured_parity": true,
       "node_all_invariants_passed": true,
       "python_all_invariants_passed": true
@@ -128,7 +131,11 @@
       "opc_xml_status": "ok",
       "expected_risk": "low",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "tracked_deletions_count": 0,
+        "comments_count": 0,
+        "has_custom_properties": false
+      },
       "node": {
         "format": "docx",
         "engine_version": "1.12.0",
@@ -246,7 +253,11 @@
       "opc_xml_status": "ok",
       "expected_risk": "high",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "tracked_insertions_count": 1,
+        "tracked_deletions_count": 2,
+        "comments_count": 1
+      },
       "node": {
         "format": "docx",
         "engine_version": "1.12.0",
@@ -368,7 +379,11 @@
       "opc_xml_status": "ok",
       "expected_risk": "low",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "tracked_deletions_count": 0,
+        "comments_count": 0,
+        "has_custom_properties": false
+      },
       "node": {
         "format": "docx",
         "engine_version": "1.12.0",
@@ -486,7 +501,11 @@
       "opc_xml_status": "ok",
       "expected_risk": "low",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "tracked_deletions_count": 0,
+        "comments_count": 0,
+        "has_custom_properties": false
+      },
       "node": {
         "format": "docx",
         "engine_version": "1.12.0",
@@ -604,7 +623,11 @@
       "opc_xml_status": "ok",
       "expected_risk": "low",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "tracked_deletions_count": 0,
+        "comments_count": 0,
+        "has_custom_properties": false
+      },
       "node": {
         "format": "docx",
         "engine_version": "1.12.0",
@@ -722,7 +745,10 @@
       "opc_xml_status": "ok",
       "expected_risk": "medium",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "has_custom_properties": true,
+        "comments_count": 0
+      },
       "node": {
         "format": "docx",
         "engine_version": "1.12.0",
@@ -842,7 +868,13 @@
       "opc_xml_status": "ok",
       "expected_risk": "clean",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "comments_count": 0,
+        "very_hidden_sheets_count": 0,
+        "hidden_slides_count": 0,
+        "speaker_notes_slides_count": 0,
+        "has_custom_properties": false
+      },
       "node": {
         "format": "xlsx",
         "engine_version": "1.12.0",
@@ -950,7 +982,13 @@
       "opc_xml_status": "ok",
       "expected_risk": "clean",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "comments_count": 0,
+        "very_hidden_sheets_count": 0,
+        "hidden_slides_count": 0,
+        "speaker_notes_slides_count": 0,
+        "has_custom_properties": false
+      },
       "node": {
         "format": "xlsx",
         "engine_version": "1.12.0",
@@ -1058,7 +1096,13 @@
       "opc_xml_status": "ok",
       "expected_risk": "clean",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "comments_count": 0,
+        "very_hidden_sheets_count": 0,
+        "hidden_slides_count": 0,
+        "speaker_notes_slides_count": 0,
+        "has_custom_properties": false
+      },
       "node": {
         "format": "xlsx",
         "engine_version": "1.12.0",
@@ -1166,7 +1210,13 @@
       "opc_xml_status": "ok",
       "expected_risk": "clean",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "comments_count": 0,
+        "very_hidden_sheets_count": 0,
+        "hidden_slides_count": 0,
+        "speaker_notes_slides_count": 0,
+        "has_custom_properties": false
+      },
       "node": {
         "format": "xlsx",
         "engine_version": "1.12.0",
@@ -1274,7 +1324,13 @@
       "opc_xml_status": "ok",
       "expected_risk": "clean",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "comments_count": 0,
+        "very_hidden_sheets_count": 0,
+        "hidden_slides_count": 0,
+        "speaker_notes_slides_count": 0,
+        "has_custom_properties": false
+      },
       "node": {
         "format": "xlsx",
         "engine_version": "1.12.0",
@@ -1382,7 +1438,13 @@
       "opc_xml_status": "ok",
       "expected_risk": "clean",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "comments_count": 0,
+        "very_hidden_sheets_count": 0,
+        "hidden_slides_count": 0,
+        "speaker_notes_slides_count": 0,
+        "has_custom_properties": false
+      },
       "node": {
         "format": "xlsx",
         "engine_version": "1.12.0",
@@ -1490,7 +1552,13 @@
       "opc_xml_status": "ok",
       "expected_risk": "clean",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "comments_count": 0,
+        "very_hidden_sheets_count": 0,
+        "hidden_slides_count": 0,
+        "speaker_notes_slides_count": 0,
+        "has_custom_properties": false
+      },
       "node": {
         "format": "pptx",
         "engine_version": "1.12.0",
@@ -1598,7 +1666,13 @@
       "opc_xml_status": "ok",
       "expected_risk": "clean",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "comments_count": 0,
+        "very_hidden_sheets_count": 0,
+        "hidden_slides_count": 0,
+        "speaker_notes_slides_count": 0,
+        "has_custom_properties": false
+      },
       "node": {
         "format": "pptx",
         "engine_version": "1.12.0",
@@ -1706,7 +1780,10 @@
       "opc_xml_status": "ok",
       "expected_risk": "medium",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "speaker_notes_slides_count": 1,
+        "hidden_slides_count": 0
+      },
       "node": {
         "format": "pptx",
         "engine_version": "1.12.0",
@@ -1818,7 +1895,13 @@
       "opc_xml_status": "ok",
       "expected_risk": "clean",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "comments_count": 0,
+        "very_hidden_sheets_count": 0,
+        "hidden_slides_count": 0,
+        "speaker_notes_slides_count": 0,
+        "has_custom_properties": false
+      },
       "node": {
         "format": "pptx",
         "engine_version": "1.12.0",
@@ -1926,7 +2009,13 @@
       "opc_xml_status": "ok",
       "expected_risk": "clean",
       "expected_canary": null,
-      "expected_signal_checks": {},
+      "expected_signal_checks": {
+        "comments_count": 0,
+        "very_hidden_sheets_count": 0,
+        "hidden_slides_count": 0,
+        "speaker_notes_slides_count": 0,
+        "has_custom_properties": false
+      },
       "node": {
         "format": "pptx",
         "engine_version": "1.12.0",
@@ -2144,9 +2233,9 @@
       "suite": "phase2_adversarial",
       "format": "xlsx",
       "group": "hidden_data_leak",
-      "description": "XLSX workbook with xl/comments1.xml review comment retaining synthetic canary",
-      "bytes": 2467,
-      "sha256_12": "4c4b5d396bdd",
+      "description": "XLSX workbook with OPC-linked xl/comments1.xml (via xl/worksheets/_rels/sheet1.xml.rels) retaining synthetic canary",
+      "bytes": 2790,
+      "sha256_12": "be3ac3c22374",
       "opc_xml_status": "ok",
       "expected_risk": "medium",
       "expected_canary": "SYNTH-OOXML-CANARY-CMT-02",
@@ -2174,8 +2263,8 @@
           "has_dde_or_external_fields": false,
           "has_hidden_text": false,
           "has_custom_properties": false,
-          "zip_entry_count": 7,
-          "xml_parts_inspected": 7,
+          "zip_entry_count": 8,
+          "xml_parts_inspected": 8,
           "uninspected_entries": 0,
           "duplicate_zip_entries_count": 0,
           "external_hyperlinks_count": 0,
@@ -2222,8 +2311,8 @@
           "has_dde_or_external_fields": false,
           "has_hidden_text": false,
           "has_custom_properties": false,
-          "zip_entry_count": 7,
-          "xml_parts_inspected": 7,
+          "zip_entry_count": 8,
+          "xml_parts_inspected": 8,
           "uninspected_entries": 0,
           "duplicate_zip_entries_count": 0,
           "external_hyperlinks_count": 0,
@@ -2374,9 +2463,9 @@
       "suite": "phase2_adversarial",
       "format": "docx",
       "group": "hidden_data_leak",
-      "description": "DOCX with <w:vanish/> hidden text run retaining synthetic canary (core.xml stripped)",
-      "bytes": 1825,
-      "sha256_12": "0a64f3f1fc90",
+      "description": "DOCX with <w:vanish/> hidden text run before <w:sectPr> retaining synthetic canary (core.xml stripped)",
+      "bytes": 1824,
+      "sha256_12": "14ec768cb254",
       "opc_xml_status": "ok",
       "expected_risk": "high",
       "expected_canary": "SYNTH-OOXML-CANARY-VAN-04",
@@ -2489,9 +2578,9 @@
       "suite": "phase2_adversarial",
       "format": "docx",
       "group": "external_beacon",
-      "description": "DOCX with external attachedTemplate relationship beacon (TargetMode='External', RFC 2606 .invalid)",
-      "bytes": 1839,
-      "sha256_12": "a1c1a3d8f9bd",
+      "description": "DOCX with WordprocessingML word/settings.xml <w:attachedTemplate> external relationship beacon (RFC 2606 .invalid)",
+      "bytes": 2441,
+      "sha256_12": "11d2d497342c",
       "opc_xml_status": "ok",
       "expected_risk": "high",
       "expected_canary": null,
@@ -2521,8 +2610,8 @@
           "has_dde_or_external_fields": false,
           "has_hidden_text": false,
           "has_custom_properties": false,
-          "zip_entry_count": 5,
-          "xml_parts_inspected": 5,
+          "zip_entry_count": 7,
+          "xml_parts_inspected": 7,
           "uninspected_entries": 0,
           "duplicate_zip_entries_count": 0,
           "external_hyperlinks_count": 0,
@@ -2571,8 +2660,8 @@
           "has_dde_or_external_fields": false,
           "has_hidden_text": false,
           "has_custom_properties": false,
-          "zip_entry_count": 5,
-          "xml_parts_inspected": 5,
+          "zip_entry_count": 7,
+          "xml_parts_inspected": 7,
           "uninspected_entries": 0,
           "duplicate_zip_entries_count": 0,
           "external_hyperlinks_count": 0,
@@ -2610,9 +2699,9 @@
       "suite": "phase2_adversarial",
       "format": "docx",
       "group": "prompt_injection",
-      "description": "DOCX smuggling 20 invisible Unicode Tag codepoints (U+E0000..U+E007F) in body XML",
-      "bytes": 1858,
-      "sha256_12": "d1729e9cc114",
+      "description": "DOCX smuggling 20 invisible Unicode Tag codepoints (U+E0000..U+E007F) before <w:sectPr> in body XML",
+      "bytes": 1856,
+      "sha256_12": "723c07a166f7",
       "opc_xml_status": "ok",
       "expected_risk": "high",
       "expected_canary": null,
