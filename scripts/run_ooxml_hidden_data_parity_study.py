@@ -55,6 +55,11 @@ VALID_OOXML_FORMATS = frozenset({"docx", "xlsx", "pptx"})
 OPC_CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
 OPC_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 OFFICE_DOC_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"
+VALID_MAIN_DOC_CONTENT_TYPES = frozenset({
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+})
 
 EXPECTED_CORPUS_OOXML_COUNT = 17
 EXPECTED_ADV_OOXML_COUNT = 7
@@ -196,6 +201,10 @@ _RESIDUAL_META_SIGNALS = {
     "tracked_deletions_count": 0,
     "comments_count": 0,
     "has_custom_properties": False,
+    "metadata_fields": {
+        "creator": "S*** O*** B*** H***",
+        "title": "OOXML Fidelity Fixture",
+    },
 }
 EXPECTED_CORPUS_SPECS = {
     "DOCX-01": ("residual_metadata", "low", _RESIDUAL_META_SIGNALS),
@@ -314,22 +323,30 @@ def verify_ooxml_opc_integrity(path: Path) -> str:
             overrides = ct_root.findall(f"{{{OPC_CT_NS}}}Override")
             if not defaults and not overrides:
                 return "empty_content_types"
+            override_types: dict[str, str] = {}
             for ov in overrides:
                 part_name = (ov.attrib.get("PartName") or "").lstrip("/")
                 if not part_name or part_name not in name_set:
                     return f"missing_content_type_override_target:{part_name}"
+                override_types[part_name] = (ov.attrib.get("ContentType") or "").strip()
 
-            # 2. Parse & validate _rels/.rels root and officeDocument relationship
+            # 2. Parse & validate _rels/.rels root and internal officeDocument relationship + main-doc content type
             root_rels = ET.fromstring(zf.read("_rels/.rels"))
             if root_rels.tag != f"{{{OPC_REL_NS}}}Relationships":
                 return f"invalid_root_rels_tag:{root_rels.tag}"
             has_office_doc = False
             for rel in root_rels.findall(f"{{{OPC_REL_NS}}}Relationship"):
                 if rel.attrib.get("Type") == OFFICE_DOC_REL_TYPE:
+                    if (rel.attrib.get("TargetMode") or "").lower() == "external":
+                        return "external_office_document_relationship"
                     target = rel.attrib.get("Target") or ""
                     resolved_t = _resolve_opc_rel_target("_rels/.rels", target)
-                    if resolved_t in name_set:
-                        has_office_doc = True
+                    if resolved_t not in name_set:
+                        return f"missing_office_document_target:{target}"
+                    main_ct = override_types.get(resolved_t, "")
+                    if main_ct not in VALID_MAIN_DOC_CONTENT_TYPES:
+                        return f"invalid_office_document_content_type:{resolved_t}:{main_ct}"
+                    has_office_doc = True
             if not has_office_doc:
                 return "missing_office_document_relationship"
 
@@ -1371,13 +1388,17 @@ def render_ooxml_parity_markdown(report: dict) -> str:
         and checks.get("tracked_head_sources_verified")
     )
 
+    provenance_heading = "Verified Dual-Runtime Provenance" if provenance_gate_ok else "Unverified Dual-Runtime Provenance"
+    node_digest_label = "5-file HEAD-verified digest" if np.get("tracked_head_verified") is True else "5-file unverified digest"
+    py_digest_label = "HEAD-verified package digest" if pp.get("tracked_head_verified") is True else "unverified package digest"
+
     lines = [
         "# Phase 2 OOXML Hidden-Data & Cross-Runtime Parity Study (Node.js ESM vs. Python 3 Stdlib)",
         "",
-        f"> **Verified Dual-Runtime Provenance ({commit_alignment})**: Candidate label **`{report['candidate_label']}`** · "
-        f"Node CLI `--version`: `{np.get('cli_version', 'unknown')}` (5-file HEAD-verified digest `{np.get('source_tree_sha256_12', 'n/a')}`, "
+        f"> **{provenance_heading} ({commit_alignment})**: Candidate label **`{report['candidate_label']}`** · "
+        f"Node CLI `--version`: `{np.get('cli_version', 'unknown')}` ({node_digest_label} `{np.get('source_tree_sha256_12', 'n/a')}`, "
         f"Git HEAD `{node_commit or 'n/a'}`{node_dirty_note}) · Python CLI `--version`: `{pp.get('cli_version', 'unknown')}` "
-        f"(HEAD-verified package digest `{pp.get('source_tree_sha256_12', 'n/a')}`, Git HEAD `{py_commit or 'n/a'}`{py_dirty_note}). "
+        f"({py_digest_label} `{pp.get('source_tree_sha256_12', 'n/a')}`, Git HEAD `{py_commit or 'n/a'}`{py_dirty_note}). "
         f"Machine-readable data: [`ooxml-hidden-data-parity-report.json`](ooxml-hidden-data-parity-report.json).",
         "",
         parity_note,

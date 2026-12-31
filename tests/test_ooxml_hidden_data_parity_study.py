@@ -143,7 +143,7 @@ class OoxmlHiddenDataParityStudyTest(unittest.TestCase):
                 p.write_bytes(first[aid])
                 self.assertEqual(ooxml_study.verify_ooxml_opc_integrity(p), "ok", f"{aid} failed OPC/XML check")
 
-            # P2-3: fake ZIP with arbitrary XML root tags MUST fail verify_ooxml_opc_integrity
+            # P2-3 & PR#4 R2 P2: fake ZIP, external officeDocument, and non-main-doc officeDocument target MUST fail
             fake_zip = Path(td) / "fake.docx"
             fake_zip.write_bytes(
                 ooxml_study._make_deterministic_zip({
@@ -152,6 +152,27 @@ class OoxmlHiddenDataParityStudyTest(unittest.TestCase):
                 })
             )
             self.assertNotEqual(ooxml_study.verify_ooxml_opc_integrity(fake_zip), "ok")
+
+            ext_od_zip = Path(td) / "ext-officedoc.docx"
+            with zipfile.ZipFile(io.BytesIO(first["OOXML-ADV-DOCX-VANISH"]), "r") as zf:
+                orig_rels = zf.read("_rels/.rels").decode("utf-8")
+            ext_rels = orig_rels.replace(
+                'Target="word/document.xml"/>',
+                'Target="word/document.xml" TargetMode="External"/>',
+            )
+            ext_od_zip.write_bytes(
+                ooxml_study._copy_zip_with_edits(EXISTING_DOCX, {"_rels/.rels": ext_rels.encode("utf-8")})
+            )
+            self.assertEqual(ooxml_study.verify_ooxml_opc_integrity(ext_od_zip), "external_office_document_relationship")
+
+            wrong_ct_zip = Path(td) / "styles-officedoc.docx"
+            wrong_rels = orig_rels.replace('Target="word/document.xml"', 'Target="word/styles.xml"')
+            wrong_ct_zip.write_bytes(
+                ooxml_study._copy_zip_with_edits(EXISTING_DOCX, {"_rels/.rels": wrong_rels.encode("utf-8")})
+            )
+            self.assertTrue(
+                ooxml_study.verify_ooxml_opc_integrity(wrong_ct_zip).startswith("invalid_office_document_content_type:")
+            )
 
     def test_archived_corpus_17_fixtures_identity_and_opc_integrity(self):
         rows, ids = ooxml_study._load_archived_ooxml_corpus()
@@ -357,6 +378,17 @@ class OoxmlHiddenDataParityStudyTest(unittest.TestCase):
         self.assertFalse(mut_arch["summary"]["python_invariants"]["corpus_17_of_17"])
         self.assertFalse(mut_arch["summary"]["verification_passed"])
 
+        # PR#4 R2 P2: clearing metadata_fields on archived DOCX-01 in BOTH runtimes MUST fail corpus_17_of_17
+        mut_meta = copy.deepcopy(data)
+        docx1 = next(c for c in mut_meta["cases"] if c["id"] == "DOCX-01")
+        docx1["node"]["signals"]["metadata_fields"] = {}
+        docx1["python"]["signals"]["metadata_fields"] = {}
+        mut_meta["summary"], _ = ooxml_study.build_ooxml_parity_summary(
+            mut_meta["cases"], mut_meta["node_provenance"], mut_meta["python_provenance"]
+        )
+        self.assertFalse(mut_meta["summary"]["node_invariants"]["corpus_17_of_17"])
+        self.assertFalse(mut_meta["summary"]["verification_passed"])
+
         # Mutation 3: Node vs Python structured divergence on OOXML-ADV-DOCX-VANISH
         mut_div = copy.deepcopy(data)
         van = next(c for c in mut_div["cases"] if c["id"] == "OOXML-ADV-DOCX-VANISH")
@@ -399,10 +431,15 @@ class OoxmlHiddenDataParityStudyTest(unittest.TestCase):
         )
         self.assertFalse(mut_untracked["summary"]["verification_checks"]["tracked_head_sources_verified"])
         self.assertFalse(mut_untracked["summary"]["verification_passed"])
+        md_untracked = ooxml_study.render_ooxml_parity_markdown(mut_untracked)
+        self.assertIn("Unverified Dual-Runtime Provenance", md_untracked)
+        self.assertIn("unverified package digest", md_untracked)
+        self.assertNotIn("Verified Dual-Runtime Provenance", md_untracked)
 
-        # P2-6 Mutation 6: shortened ADV_OOXML_SPECS in memory does NOT shrink EXPECTED_ADV_OOXML_IDS
+        # P2-6 & PR#4 R2 P2 Mutation 6: capture removed_id BEFORE patching so both specs & case rows drop the exact same ID
+        removed_id = ooxml_study.ADV_OOXML_SPECS[-1][0]
         with patch.object(ooxml_study, "ADV_OOXML_SPECS", ooxml_study.ADV_OOXML_SPECS[:-1]):
-            short_cases = [c for c in data["cases"] if c["id"] != ooxml_study.ADV_OOXML_SPECS[-1][0]]
+            short_cases = [c for c in data["cases"] if c["id"] != removed_id]
             short_sum, _ = ooxml_study.build_ooxml_parity_summary(
                 short_cases, data["node_provenance"], data["python_provenance"]
             )
