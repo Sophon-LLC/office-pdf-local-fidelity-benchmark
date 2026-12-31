@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit, fail-closed, runtime-identity, mutation, cardinality, exit-code, and live cross-runtime parity tests."""
 import copy
+import importlib
 import json
 import os
 import sys
@@ -86,13 +87,18 @@ class CrossRuntimeParityCheckTest(unittest.TestCase):
         self.assertIn("possible_overlay_redaction_risk", res_div["mismatched_signals"])
 
     def test_runtime_identity_enforcement_for_node_esm_and_python_isolation(self):
-        # P1-01: non-.mjs executables and missing files MUST be rejected
+        # P1-01 & canonical entrypoint: non-audit-pdfs.mjs executables and missing files MUST be rejected
         with self.assertRaises(RuntimeError):
             parity._validate_node_esm_entrypoint(sys.executable)
         with self.assertRaises(RuntimeError):
             parity._validate_node_esm_entrypoint(Path(ROOT) / "scripts" / "run_cross_runtime_parity_check.py")
         with self.assertRaises(RuntimeError):
             parity._validate_node_esm_entrypoint(Path(ROOT) / "nonexistent-entrypoint.mjs")
+        with tempfile.TemporaryDirectory() as td:
+            wrong_mjs = Path(td) / "audit-ooxml.mjs"
+            wrong_mjs.write_text("export {};\n", encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                parity._validate_node_esm_entrypoint(wrong_mjs)
 
         # P1-01: isolated Python launcher MUST use -I and fail if sophon_pdf_audit directory is missing
         with self.assertRaises(FileNotFoundError):
@@ -244,7 +250,7 @@ class CrossRuntimeParityCheckTest(unittest.TestCase):
         self.assertIn("/tmp/sophon-mcp-python", md_rev)
         self.assertIn("deadbeef00000000000000000000000000000000", md_rev)
 
-        # P2-02 Mutation 5: deleting an adversarial fixture MUST fail corpus completeness & adversarial gate
+        # P2-02 Mutation 5: deleting an adversarial fixture, duplicating an adversarial fixture, or substituting a Phase 1 ID MUST fail
         mut_short = copy.deepcopy(data)
         mut_short["cases"] = [c for c in mut_short["cases"] if c["id"] != "ADV-INDIRECT-IMG-01"]
         mut_short["summary"], mut_short["same_git_commit"] = parity.build_cross_runtime_summary(
@@ -255,9 +261,72 @@ class CrossRuntimeParityCheckTest(unittest.TestCase):
         self.assertFalse(mut_short["summary"]["verification_checks"]["all_22_structured_parity"])
         self.assertFalse(mut_short["summary"]["node_invariants"]["adversarial_6_of_6"])
 
+        mut_dup = copy.deepcopy(data)
+        mut_dup["cases"] = [c for c in mut_dup["cases"] if c["id"] != "ADV-INDIRECT-IMG-01"]
+        mut_dup["cases"].append(copy.deepcopy(next(c for c in mut_dup["cases"] if c["id"] == "ADV-EXTGS-STICKY-BM-01")))
+        mut_dup["summary"], mut_dup["same_git_commit"] = parity.build_cross_runtime_summary(
+            mut_dup["cases"], mut_dup["node_provenance"], mut_dup["python_provenance"]
+        )
+        self.assertFalse(mut_dup["summary"]["verification_passed"])
+        self.assertFalse(mut_dup["summary"]["verification_checks"]["expected_22_fixture_corpus_complete"])
+        self.assertFalse(mut_dup["summary"]["node_invariants"]["adversarial_6_of_6"])
+
+        mut_p1_sub = copy.deepcopy(data)
+        mut_p1_sub["cases"][0]["id"] = "PDF-UNKNOWN-99"
+        mut_p1_sub["summary"], mut_p1_sub["same_git_commit"] = parity.build_cross_runtime_summary(
+            mut_p1_sub["cases"], mut_p1_sub["node_provenance"], mut_p1_sub["python_provenance"]
+        )
+        self.assertFalse(mut_p1_sub["summary"]["verification_passed"])
+        self.assertFalse(mut_p1_sub["summary"]["verification_checks"]["expected_22_fixture_corpus_complete"])
+
+        # Dirty or unknown Git working tree MUST fail clean_git_checkouts
+        for dirty_val in (True, None):
+            mut_dirty = copy.deepcopy(data)
+            mut_dirty["node_provenance"]["git_dirty"] = dirty_val
+            mut_dirty["summary"], mut_dirty["same_git_commit"] = parity.build_cross_runtime_summary(
+                mut_dirty["cases"], mut_dirty["node_provenance"], mut_dirty["python_provenance"]
+            )
+            self.assertFalse(mut_dirty["summary"]["verification_checks"]["clean_git_checkouts"])
+            self.assertFalse(mut_dirty["summary"]["verification_passed"])
+
+    def test_pre_import_spec_deletion_and_duplication_still_fail_completeness_gate(self):
+        # P2-02: mutating addendum.ADV_REGRESSION_SPECS BEFORE reloading parity MUST NOT shrink expected corpus
+        data = json.loads(parity.OUT_JSON_PATH.read_text(encoding="utf-8"))
+        orig_specs = addendum.ADV_REGRESSION_SPECS
+        try:
+            # 1. Pre-import deletion (5 specs)
+            addendum.ADV_REGRESSION_SPECS = orig_specs[:-1]
+            reloaded = importlib.reload(parity)
+            short_cases = [c for c in data["cases"] if c["id"] != orig_specs[-1][0]]
+            summary_short, _ = reloaded.build_cross_runtime_summary(
+                short_cases, data["node_provenance"], data["python_provenance"]
+            )
+            self.assertFalse(summary_short["verification_checks"]["expected_22_fixture_corpus_complete"])
+            self.assertFalse(summary_short["verification_checks"]["all_22_structured_parity"])
+            self.assertFalse(summary_short["node_invariants"]["adversarial_6_of_6"])
+            self.assertFalse(summary_short["verification_passed"])
+
+            # 2. Pre-import duplication (6 specs, 5 unique)
+            addendum.ADV_REGRESSION_SPECS = (*orig_specs[:-1], orig_specs[-2])
+            reloaded = importlib.reload(parity)
+            dup_cases = [c for c in data["cases"] if c["id"] != orig_specs[-1][0]]
+            dup_cases.append(copy.deepcopy(next(c for c in dup_cases if c["id"] == orig_specs[-2][0])))
+            summary_dup, _ = reloaded.build_cross_runtime_summary(
+                dup_cases, data["node_provenance"], data["python_provenance"]
+            )
+            self.assertFalse(summary_dup["verification_checks"]["expected_22_fixture_corpus_complete"])
+            self.assertFalse(summary_dup["node_invariants"]["adversarial_6_of_6"])
+            self.assertFalse(summary_dup["verification_passed"])
+        finally:
+            addendum.ADV_REGRESSION_SPECS = orig_specs
+            importlib.reload(parity)
+
     def test_shared_adv_regression_specs_cardinality(self):
+        expected_p1, expected_adv = parity._load_expected_corpus_ids()
+        self.assertEqual(len(expected_p1), 16)
+        self.assertEqual(len(expected_adv), 6)
         self.assertEqual(len(addendum.ADV_REGRESSION_SPECS), 6)
-        self.assertEqual(len(set(parity.EXPECTED_ADV_IDS)), 6)
+        self.assertEqual({s[0] for s in addendum.ADV_REGRESSION_SPECS}, expected_adv)
 
     def test_main_exits_nonzero_when_parity_fails(self):
         fake = {"summary": {"verification_passed": False, "structured_parity_rate": "21/22"}}

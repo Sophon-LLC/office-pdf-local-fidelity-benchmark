@@ -277,6 +277,20 @@ class PostStudyRemediationCheckTest(unittest.TestCase):
                     addendum.main()
                 self.assertEqual(cm.exception.code, 1)
 
+    def test_adv_regression_specs_rejects_omission_or_duplication(self):
+        # P2-02: mutating ADV_REGRESSION_SPECS to omit or duplicate an adversarial spec MUST fail closed
+        for bad_specs in (
+            addendum.ADV_REGRESSION_SPECS[:-1],
+            (*addendum.ADV_REGRESSION_SPECS[:-1], addendum.ADV_REGRESSION_SPECS[-2]),
+        ):
+            with patch.object(addendum, "ADV_REGRESSION_SPECS", bad_specs):
+                with self.assertRaises(RuntimeError):
+                    addendum.run_post_study_verification(
+                        candidate_bin="/usr/bin/true",
+                        candidate_ref="test",
+                        write_reports=False,
+                    )
+
     def test_optional_live_candidate_regeneration_when_env_provided(self):
         cand_bin = os.environ.get("SOPHON_CANDIDATE_BIN")
         if not cand_bin or not Path(cand_bin).is_file():

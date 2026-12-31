@@ -65,6 +65,7 @@ REQUIRED_INT_SIGNALS = (
     "image_xobjects_count",
     "extracted_text_spans_count",
 )
+EXPECTED_ADV_COUNT = 6
 ADV_REGRESSION_SPECS = (
     ("ADV-MULTI-TR-01", "evasion", "high", True, None, "Multi-stream /Contents [4 0 R 5 0 R] inheriting 3 Tr invisible text over dark rect"),
     ("ADV-STROKE-2TR-01", "evasion", "high", True, None, "Thick black stroke (0 G 5 w 2 Tr) covering white fill over dark rect"),
@@ -527,6 +528,12 @@ def run_post_study_verification(
     if candidate_bin.endswith(".mjs") and not shutil.which("node"):
         raise RuntimeError("node must be installed to run a .mjs candidate CLI")
 
+    adv_spec_ids = [s[0] for s in ADV_REGRESSION_SPECS]
+    if len(adv_spec_ids) != EXPECTED_ADV_COUNT or len(set(adv_spec_ids)) != EXPECTED_ADV_COUNT:
+        raise RuntimeError(
+            f"ADV_REGRESSION_SPECS must define {EXPECTED_ADV_COUNT} unique adversarial fixtures, got {adv_spec_ids!r}"
+        )
+
     baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
     baseline_version = baseline.get("tool_versions", {}).get("sophon_pdf_audit", "unknown")
     provenance = _collect_candidate_provenance(candidate_bin)
@@ -640,7 +647,11 @@ def run_post_study_verification(
             img_row.get("candidate_risk") == "low"
             and img_row.get("candidate_image_only_signal") is True
         ),
-        "adversarial_suite_all_passed": adv_passed == len(adv_results),
+        "adversarial_suite_all_passed": (
+            len(adv_results) == EXPECTED_ADV_COUNT
+            and len({r["id"] for r in adv_results}) == EXPECTED_ADV_COUNT
+            and adv_passed == EXPECTED_ADV_COUNT
+        ),
     }
     verification_passed = all(verification_checks.values())
 

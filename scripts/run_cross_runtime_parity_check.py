@@ -58,7 +58,30 @@ PARITY_SIGNAL_KEYS = (
 EXPECTED_PHASE1_COUNT = 16
 EXPECTED_PHASE1_LEAKS = 7
 EXPECTED_PHASE1_CONTROLS = 8
-EXPECTED_ADV_IDS = tuple(spec[0] for spec in addendum.ADV_REGRESSION_SPECS)
+EXPECTED_ADV_COUNT = 6
+EXPECTED_TOTAL_FIXTURES = EXPECTED_PHASE1_COUNT + EXPECTED_ADV_COUNT
+PHASE1_1_JSON_PATH = addendum.OUT_JSON_PATH
+
+
+def _load_expected_corpus_ids(
+    baseline_path: Path = addendum.BASELINE_JSON_PATH,
+    phase1_1_path: Path = PHASE1_1_JSON_PATH,
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Load independent expected Phase 1 (16) and Phase 1.1 adversarial (6) fixture IDs from immutable artifacts."""
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    p1_ids = [c["id"] for c in baseline.get("detection_cases", [])]
+    if len(p1_ids) != EXPECTED_PHASE1_COUNT or len(set(p1_ids)) != EXPECTED_PHASE1_COUNT:
+        raise RuntimeError(
+            f"Immutable Phase 1 baseline must define {EXPECTED_PHASE1_COUNT} unique IDs, got {len(p1_ids)}"
+        )
+
+    p1_1 = json.loads(phase1_1_path.read_text(encoding="utf-8"))
+    adv_ids = [c["id"] for c in p1_1.get("adversarial_regressions", [])]
+    if len(adv_ids) != EXPECTED_ADV_COUNT or len(set(adv_ids)) != EXPECTED_ADV_COUNT:
+        raise RuntimeError(
+            f"Immutable Phase 1.1 artifact must define {EXPECTED_ADV_COUNT} unique adversarial IDs, got {len(adv_ids)}"
+        )
+    return frozenset(p1_ids), frozenset(adv_ids)
 
 _ISOLATED_PYTHON_LAUNCHER = """
 import pathlib, sys
@@ -80,14 +103,14 @@ sys.exit(_cli.main(sys.argv[2:]))
 
 
 def _validate_node_esm_entrypoint(node_bin: str | Path) -> Path:
-    """Require an existing regular Node.js ESM (.mjs) entrypoint with sibling src/pdf-audit.mjs."""
+    """Require the canonical existing regular Node.js ESM entrypoint (audit-pdfs.mjs) with sibling src/pdf-audit.mjs."""
     p = Path(node_bin)
     if not p.is_file():
         raise RuntimeError(f"Node ESM entrypoint does not exist as a regular file: {str(node_bin)!r}")
     resolved = p.resolve(strict=True)
-    if resolved.suffix != ".mjs":
+    if resolved.name != "audit-pdfs.mjs":
         raise RuntimeError(
-            f"Cross-runtime parity harness requires a Node.js ESM (.mjs) entrypoint, got {resolved.name!r}"
+            f"Cross-runtime parity harness requires canonical Node.js ESM entrypoint 'audit-pdfs.mjs', got {resolved.name!r}"
         )
     repo_root = resolved.parent.parent if resolved.parent.name == "bin" else resolved.parent
     core_js = repo_root / "src" / "pdf-audit.mjs"
@@ -315,7 +338,13 @@ def _case_invariant_failure_reason(case: dict, runtime_key: str) -> str | None:
     return None
 
 
-def _evaluate_runtime_invariants(cases: list[dict], runtime_key: str) -> dict:
+def _evaluate_runtime_invariants(
+    cases: list[dict],
+    runtime_key: str,
+    expected_adv_ids: frozenset[str] | None = None,
+) -> dict:
+    if expected_adv_ids is None:
+        _, expected_adv_ids = _load_expected_corpus_ids()
     p1_cases = [c for c in cases if c["suite"] == "phase1"]
     p1_leaks = [c for c in p1_cases if c["group"] == "leak"]
     p1_controls = [c for c in p1_cases if c["group"] == "benign_control"]
@@ -337,11 +366,27 @@ def _evaluate_runtime_invariants(cases: list[dict], runtime_key: str) -> dict:
     adv_passed = len(adv_cases) - len(adv_failed)
 
     adv_ids_seen = [c["id"] for c in adv_cases]
-    adv_set_exact = len(adv_ids_seen) == len(EXPECTED_ADV_IDS) and set(adv_ids_seen) == set(EXPECTED_ADV_IDS)
+    adv_set_exact = (
+        len(adv_ids_seen) == EXPECTED_ADV_COUNT
+        and len(set(adv_ids_seen)) == EXPECTED_ADV_COUNT
+        and set(adv_ids_seen) == expected_adv_ids
+    )
 
-    struct_ok = len(p1_leaks) == EXPECTED_PHASE1_LEAKS and len(leak_failed) == 0
-    canary_ok = len(p1_leaks) == EXPECTED_PHASE1_LEAKS and len(canary_failed) == 0
-    zero_fp = len(p1_controls) == EXPECTED_PHASE1_CONTROLS and len(fp_ids) == 0
+    struct_ok = (
+        len(p1_leaks) == EXPECTED_PHASE1_LEAKS
+        and len({c["id"] for c in p1_leaks}) == EXPECTED_PHASE1_LEAKS
+        and len(leak_failed) == 0
+    )
+    canary_ok = (
+        len(p1_leaks) == EXPECTED_PHASE1_LEAKS
+        and len({c["id"] for c in p1_leaks}) == EXPECTED_PHASE1_LEAKS
+        and len(canary_failed) == 0
+    )
+    zero_fp = (
+        len(p1_controls) == EXPECTED_PHASE1_CONTROLS
+        and len({c["id"] for c in p1_controls}) == EXPECTED_PHASE1_CONTROLS
+        and len(fp_ids) == 0
+    )
     adv_ok = adv_set_exact and len(adv_failed) == 0
 
     return {
@@ -370,21 +415,33 @@ def build_cross_runtime_summary(
     node_prov: dict,
     py_prov: dict,
     phase1_identity_verified: bool = True,
+    expected_phase1_ids: frozenset[str] | None = None,
+    expected_adv_ids: frozenset[str] | None = None,
 ) -> tuple[dict, bool]:
-    """Aggregate summary, exact cardinality gates, and per-runtime invariants directly from case_rows."""
+    """Aggregate summary, independent 16/6/22 corpus gates, clean-checkout gates, and per-runtime invariants."""
+    if expected_phase1_ids is None or expected_adv_ids is None:
+        loaded_p1, loaded_adv = _load_expected_corpus_ids()
+        if expected_phase1_ids is None:
+            expected_phase1_ids = loaded_p1
+        if expected_adv_ids is None:
+            expected_adv_ids = loaded_adv
+
     total = len(case_rows)
     p1_rows = [r for r in case_rows if r["suite"] == "phase1"]
     adv_rows = [r for r in case_rows if r["suite"] == "phase1_1_adversarial"]
 
     p1_ids = [r["id"] for r in p1_rows]
     adv_ids = [r["id"] for r in adv_rows]
-    expected_total = EXPECTED_PHASE1_COUNT + len(EXPECTED_ADV_IDS)
+    all_ids = [r["id"] for r in case_rows]
     corpus_complete = (
         len(p1_rows) == EXPECTED_PHASE1_COUNT
         and len(set(p1_ids)) == EXPECTED_PHASE1_COUNT
-        and len(adv_rows) == len(EXPECTED_ADV_IDS)
-        and set(adv_ids) == set(EXPECTED_ADV_IDS)
-        and total == expected_total
+        and set(p1_ids) == expected_phase1_ids
+        and len(adv_rows) == EXPECTED_ADV_COUNT
+        and len(set(adv_ids)) == EXPECTED_ADV_COUNT
+        and set(adv_ids) == expected_adv_ids
+        and total == EXPECTED_TOTAL_FIXTURES
+        and len(set(all_ids)) == EXPECTED_TOTAL_FIXTURES
     )
 
     structured_matches = sum(1 for r in case_rows if r["structured_parity"])
@@ -392,13 +449,14 @@ def build_cross_runtime_summary(
     divergent_ids = [r["id"] for r in case_rows if not r["structured_parity"]]
     prose_diff_ids = [r["id"] for r in case_rows if r["structured_parity"] and not r["finding_text_exact_match"]]
 
-    node_inv = _evaluate_runtime_invariants(case_rows, "node")
-    py_inv = _evaluate_runtime_invariants(case_rows, "python")
+    node_inv = _evaluate_runtime_invariants(case_rows, "node", expected_adv_ids=expected_adv_ids)
+    py_inv = _evaluate_runtime_invariants(case_rows, "python", expected_adv_ids=expected_adv_ids)
     same_git_commit = bool(
         node_prov.get("git_commit")
         and py_prov.get("git_commit")
         and node_prov.get("git_commit") == py_prov.get("git_commit")
     )
+    clean_git_checkouts = node_prov.get("git_dirty") is False and py_prov.get("git_dirty") is False
 
     node_gate_ok = all(
         node_inv[k]
@@ -425,7 +483,8 @@ def build_cross_runtime_summary(
         "phase1_fixture_identity_16_of_16": bool(phase1_identity_verified),
         "expected_22_fixture_corpus_complete": corpus_complete,
         "same_git_commit": same_git_commit,
-        "all_22_structured_parity": corpus_complete and structured_matches == expected_total,
+        "clean_git_checkouts": clean_git_checkouts,
+        "all_22_structured_parity": corpus_complete and structured_matches == EXPECTED_TOTAL_FIXTURES,
         "node_all_invariants_passed": node_gate_ok,
         "python_all_invariants_passed": py_gate_ok,
     }
@@ -463,6 +522,7 @@ def run_cross_runtime_parity_check(
 
     node_resolved = _validate_node_esm_entrypoint(node_bin)
     py_dir = Path(python_src_dir).resolve(strict=True)
+    expected_p1_ids, expected_adv_ids = _load_expected_corpus_ids(baseline_path=baseline_path)
     baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
     node_prov = _collect_node_parity_provenance(node_resolved)
     py_prov = _collect_python_provenance(py_dir)
@@ -524,7 +584,12 @@ def run_cross_runtime_parity_check(
             })
 
     summary, same_git_commit = build_cross_runtime_summary(
-        case_rows, node_prov, py_prov, phase1_identity_verified=True
+        case_rows,
+        node_prov,
+        py_prov,
+        phase1_identity_verified=True,
+        expected_phase1_ids=expected_p1_ids,
+        expected_adv_ids=expected_adv_ids,
     )
 
     report = {
@@ -628,8 +693,8 @@ def render_cross_runtime_markdown(report: dict) -> str:
         "",
         "| Dimension | Measured Result |",
         "| --- | :---: |",
-        f"| Total fixtures audited (`{s['phase1_fixtures']}` Phase 1 + `{s['adversarial_fixtures']}` Phase 1.1 adversarial; expected `22`) | **`{s['total_fixtures']}`** (`{'PASS' if checks.get('expected_22_fixture_corpus_complete') else 'FAIL'}`) |",
-        f"| Same verified Git revision (`node` == `python`) | `{'PASS' if checks.get('same_git_commit') else 'FAIL'}` |",
+        f"| Total fixtures audited (`{s['phase1_fixtures']}` Phase 1 + `{s['adversarial_fixtures']}` Phase 1.1 adversarial; expected `{EXPECTED_TOTAL_FIXTURES}`) | **`{s['total_fixtures']}`** (`{'PASS' if checks.get('expected_22_fixture_corpus_complete') else 'FAIL'}`) |",
+        f"| Same verified clean Git revision (`node` == `python`, `dirty=false`) | `{'PASS' if (checks.get('same_git_commit') and checks.get('clean_git_checkouts')) else 'FAIL'}` |",
         f"| Structured decision & {sig_count}-signal parity (Node vs. Python) | **`{s['structured_parity_rate']}`** |",
         f"| Divergent fixtures (structured or typed signal mismatch) | {div_list} |",
         f"| Verbatim finding prose string match (informational) | `{s['finding_text_exact_rate']}` (prose-only wording diffs: {prose_list}) |",

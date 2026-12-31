@@ -9,7 +9,7 @@ All **22/22** tested fixtures achieved **100% structured parity** between the ze
 | Dimension | Measured Result |
 | --- | :---: |
 | Total fixtures audited (`16` Phase 1 + `6` Phase 1.1 adversarial; expected `22`) | **`22`** (`PASS`) |
-| Same verified Git revision (`node` == `python`) | `PASS` |
+| Same verified clean Git revision (`node` == `python`, `dirty=false`) | `PASS` |
 | Structured decision & 10-signal parity (Node vs. Python) | **`22/22`** |
 | Divergent fixtures (structured or typed signal mismatch) | none |
 | Verbatim finding prose string match (informational) | `13/22` (prose-only wording diffs: `PDF-02`, `PDF-04`, `PDF-06`, `STUDY-INCR-01`, `STUDY-CMAP-01`, `ADV-MULTI-TR-01`, `ADV-STROKE-2TR-01`, `ADV-SINGULAR-TM-01`, `ADV-EXTGS-STICKY-BM-01`) |

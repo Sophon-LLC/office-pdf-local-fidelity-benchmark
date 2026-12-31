@@ -101,6 +101,7 @@
       "phase1_fixture_identity_16_of_16": true,
       "expected_22_fixture_corpus_complete": true,
       "same_git_commit": true,
+      "clean_git_checkouts": true,
       "all_22_structured_parity": true,
       "node_all_invariants_passed": true,
       "python_all_invariants_passed": true
