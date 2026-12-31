@@ -1,6 +1,6 @@
 {
   "study": "Cross-Runtime Parity Verification (Zero-Dependency Node.js ESM vs. Python 3 Stdlib CLI)",
-  "methodology_boundary": "100% deterministic, zero-PII synthetic PDF corpus (16 original Phase 1 fixtures verified against the immutable v1.14.5 baseline + 6 qpdf-clean Phase 1.1 adversarial PDF-spec regression fixtures). Measures exact parity on structured risk decisions, canary confirmation, and all 10 typed signals across both runtimes; finding prose wording differences are reported separately.",
+  "methodology_boundary": "100% deterministic, zero-PII synthetic PDF corpus (16 original Phase 1 fixtures verified against the immutable v1.14.5 baseline + 6 qpdf-clean Phase 1.1 adversarial PDF-spec regression fixtures; fresh qpdf --check executed on all 22). Measures exact parity on structured risk decisions, canary confirmation, and all 10 typed signals across both runtimes; finding prose wording differences are reported separately.",
   "candidate_label": "Sophon-LLC/sophon-mcp@7876aa5 (PR #6)",
   "node_provenance": {
     "entrypoint_name": "audit-pdfs.mjs",
@@ -9,7 +9,8 @@
     "source_tree_sha256_12": "f77df74e57dc",
     "git_commit": "7876aa544bf732171d7d410a7f62b7b159e97860",
     "git_commit_short": "7876aa5",
-    "git_dirty": false
+    "git_dirty": false,
+    "full_source_tree_sha256_12": "cd1ab9d7ae54"
   },
   "python_provenance": {
     "module_name": "sophon_pdf_audit.cli",
@@ -59,21 +60,47 @@
       "ADV-EXTGS-STICKY-BM-01"
     ],
     "node_invariants": {
+      "phase1_leaks_detected": 7,
+      "phase1_leaks_total": 7,
+      "phase1_leaks_failed_ids": [],
       "phase1_leaks_7_of_7": true,
+      "phase1_canary_hits": 7,
+      "phase1_canary_total": 7,
+      "phase1_canary_failed_ids": [],
       "phase1_canary_7_of_7": true,
+      "phase1_benign_fp": 0,
+      "phase1_benign_total": 8,
+      "phase1_benign_fp_ids": [],
       "phase1_benign_0_of_8_fp": true,
       "phase1_image_only_signal_active": true,
+      "adversarial_passed": 6,
+      "adversarial_total": 6,
+      "adversarial_failed_ids": [],
       "adversarial_6_of_6": true
     },
     "python_invariants": {
+      "phase1_leaks_detected": 7,
+      "phase1_leaks_total": 7,
+      "phase1_leaks_failed_ids": [],
       "phase1_leaks_7_of_7": true,
+      "phase1_canary_hits": 7,
+      "phase1_canary_total": 7,
+      "phase1_canary_failed_ids": [],
       "phase1_canary_7_of_7": true,
+      "phase1_benign_fp": 0,
+      "phase1_benign_total": 8,
+      "phase1_benign_fp_ids": [],
       "phase1_benign_0_of_8_fp": true,
       "phase1_image_only_signal_active": true,
+      "adversarial_passed": 6,
+      "adversarial_total": 6,
+      "adversarial_failed_ids": [],
       "adversarial_6_of_6": true
     },
     "verification_checks": {
       "phase1_fixture_identity_16_of_16": true,
+      "expected_22_fixture_corpus_complete": true,
+      "same_git_commit": true,
       "all_22_structured_parity": true,
       "node_all_invariants_passed": true,
       "python_all_invariants_passed": true
