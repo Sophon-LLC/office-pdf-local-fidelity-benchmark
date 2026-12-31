@@ -355,11 +355,14 @@ def _run_sophon_pdf_audit(pdf_path: Path, sophon_bin: str | None, expected_canar
         return {"status": "error", "error": (p.stderr or p.stdout).strip()[:200]}
     try:
         data = json.loads(p.stdout)
-        rep = (data.get("results") or [{}])[0]
     except json.JSONDecodeError as exc:
         return {"status": "error", "error": f"json_decode_error: {exc}"}
+    results_list = data.get("results")
+    if not isinstance(results_list, list) or not results_list:
+        return {"status": "error", "error": "empty_results_list"}
+    rep = results_list[0]
 
-    # 2. Explicit canary verification pass when a ground-truth canary is known
+    # 2. Explicit canary verification pass when a ground-truth canary is known (fail closed!)
     canary_found = None
     if expected_canary:
         pc = subprocess.run(
@@ -368,13 +371,17 @@ def _run_sophon_pdf_audit(pdf_path: Path, sophon_bin: str | None, expected_canar
             text=True,
             check=False,
         )
-        if pc.returncode == 0 and pc.stdout.strip():
-            try:
-                cdata = json.loads(pc.stdout)
-                crep = (cdata.get("results") or [{}])[0]
-                canary_found = bool((crep.get("signals") or {}).get("canary_found_in_bytes"))
-            except json.JSONDecodeError:
-                canary_found = None
+        if pc.returncode != 0 or not pc.stdout.strip():
+            return {"status": "error", "error": f"canary_pass_failed(rc={pc.returncode}): {(pc.stderr or pc.stdout).strip()[:160]}"}
+        try:
+            cdata = json.loads(pc.stdout)
+        except json.JSONDecodeError as exc:
+            return {"status": "error", "error": f"canary_pass_json_error: {exc}"}
+        cresults = cdata.get("results")
+        if not isinstance(cresults, list) or not cresults:
+            return {"status": "error", "error": "canary_pass_empty_results"}
+        crep = cresults[0]
+        canary_found = bool((crep.get("signals") or {}).get("canary_found_in_bytes"))
 
     return {
         "status": "ok",
@@ -459,9 +466,12 @@ def render_study_markdown(report: dict) -> str:
         img_risk = (img_case["sophon_pdf_audit"] or {}).get("risk_level", "unknown")
         img_note += f" **Disclosed limitation**: `{tv['sophon_pdf_audit']}` returned `{img_risk}` (0 findings) on `STUDY-IMG-01` because it does not run OCR or emit an empty-text warning; non-OCR static audits must never certify image-only PDFs safe."
     lines.append(img_note)
+    raster_wfs = (wf3, wf4, wf5)
+    raster_clean = sum(not r["canary_survived"] for r in raster_wfs)
+    raster_lost_ctrl = sum(not r["control_phrase_retained"] for r in raster_wfs)
     lines.extend([
         f"5. **Vector rewrite misconception vs. targeted structural rewrite**: `gs -sDEVICE=pdfwrite` **{'failed' if wf2['canary_survived'] else 'succeeded'}** on fake black-box overlay `PDF-02` (`WF-02`: canary survived = `{wf2['canary_survived']}`, control phrase retained = `{wf2['control_phrase_retained']}`, `{wf2['size_ratio']}x` size), whereas `qpdf --linearize` **{'eliminated' if not wf1['canary_survived'] else 'retained'}** the unreferenced incremental-save leak (`WF-01`: canary survived = `{wf1['canary_survived']}`, control phrase retained = `{wf1['control_phrase_retained']}`, `{wf1['size_ratio']}x` size).",
-        f"6. **Control-phrase searchability & file-size cost of rasterization**: Ghostscript `pdfimage24` eliminated both black-box (`WF-03`/`WF-04`) and `/CropBox` (`WF-05`) canaries, but dropped control-phrase text extraction (`control_phrase_retained = False`) and expanded single-page size by **`{lo_150}x`–`{hi_150}x` at 150 DPI** and **`{wf4['size_ratio']}x` at 300 DPI**.",
+        f"6. **Control-phrase searchability & file-size cost of rasterization**: Ghostscript `pdfimage24` eliminated canaries in **`{raster_clean}/{len(raster_wfs)}`** raster workflows (`WF-03`/`WF-04`/`WF-05`), dropped control-phrase text extraction in **`{raster_lost_ctrl}/{len(raster_wfs)}`** workflows (`control_phrase_retained`), and expanded single-page size by **`{lo_150}x`–`{hi_150}x` at 150 DPI** and **`{wf4['size_ratio']}x` at 300 DPI**.",
         "",
         f"## 3. Detection Reliability Matrix ({s['total_cases']} Synthetic Cases)",
         "",
@@ -508,12 +518,19 @@ def render_study_markdown(report: dict) -> str:
         "- **Encryption vs. Unsupported Compression Filters**: Encrypted PDFs cannot be statically inspected without decryption; separately, non-Flate or multi-filter compressed streams (e.g., `/JBIG2Decode`, `/JPXDecode`, `/LZWDecode` chains) require dedicated decoders beyond single-stage Flate decompression.",
     ])
     if has_sophon:
+        fp_cases_list = s.get("sophon_pdf_audit_fp_cases") or []
+        fp_cases_fmt = ", ".join(f"`{x}`" for x in fp_cases_list) if fp_cases_list else "none"
+        fp_rate = s["sophon_pdf_audit_benign_false_positives"]
+        img_case = next(c for c in cases if c["id"] == "STUDY-IMG-01")
+        img_risk = (img_case["sophon_pdf_audit"] or {}).get("risk_level", "unknown")
+        pdf01_case = next(c for c in cases if c["id"] == "PDF-01")
+        pdf01_risk = (pdf01_case["sophon_pdf_audit"] or {}).get("risk_level", "unknown")
         lines.extend([
             f"- **Disclosed Blind Spots & False Positives of `{tv['sophon_pdf_audit']}`**:",
-            "  1. **True-Dark Banner False Positives (`STUDY-FP-BLACK-HEADER`, `STUDY-FP-BLACK-TABLE`)**: Flagged **`2/8`** benign controls as `high` risk because its geometric overlap detector checks RGB `<= 0.15` dark rectangles overlapping text coordinates without excluding white text (`1 1 1 rg`) painted *after* the background rectangle.",
+            f"  1. **Benign Control False Positives ({fp_cases_fmt})**: Flagged **`{fp_rate}`** benign controls (structural geometric overlap checks dark RGB `<= 0.15` rectangles without excluding white text `1 1 1 rg` painted *after* the background rectangle).",
             "  2. **Dark-Color Threshold Sensitivity (`STUDY-FP-DARK-HEADER`, `STUDY-FP-DARK-TABLE`)**: Dark navy (`#111827`, blue `0.153`) and slate (`#0F172A`, blue `0.165`) fell just above `0.15` RGB and returned `clean` — demonstrating that RGB thresholds alone cannot separate styling from redaction overlays.",
-            "  3. **Image-Only Empty-Text Boundary (`STUDY-IMG-01`)**: Returned `clean` (0 findings) because it is non-OCR and does not emit an `INCONCLUSIVE_NO_TEXT` warning; pair static checks with `pdftotext` length verification and visual/OCR review.",
-            "  4. **`/CropBox` Risk Tier (`PDF-01`)**: Reported at `low` severity; CI pipelines using `--fail-on high` or `--fail-on medium` will not fail on `/CropBox` mismatches unless configured with `--fail-on low`.",
+            f"  3. **Image-Only Empty-Text Boundary (`STUDY-IMG-01`)**: Returned `{img_risk}` because it is non-OCR and does not emit an `INCONCLUSIVE_NO_TEXT` warning; pair static checks with `pdftotext` length verification and visual/OCR review.",
+            f"  4. **`/CropBox` Risk Tier (`PDF-01`)**: Reported at `{pdf01_risk}` severity; CI pipelines using `--fail-on high` or `--fail-on medium` will not fail on `low`-severity `/CropBox` mismatches unless configured with `--fail-on low`.",
         ])
     lines.extend([
         "- **Conflict-of-Interest & Licensing Disclosure**: This repository, synthetic fixtures, study scripts, and reports are maintained by **Sophon LLC** under MIT / CC0-1.0. Sophon LLC also publishes [Cue Office](https://cueoffice.ai/) and the MIT-licensed [`sophon-mcp`](https://github.com/Sophon-LLC/sophon-mcp) toolset. Third-party tools evaluated in this study (`qpdf`, Poppler `pdftotext`, Ghostscript) remain subject to their respective upstream open-source licenses.",
@@ -546,6 +563,7 @@ def render_tradeoffs_svg(report: dict) -> str:
     raw_miss = _short_miss_label(cases, "raw_ascii_detected")
     uncomp_miss = _short_miss_label(cases, "qpdf_uncompressed_detected")
     pdftxt_miss = _short_miss_label(cases, "pdftotext_detected")
+    combined_suffix = "all classes" if combined_n == leak_total else f"{leak_total - combined_n} missed"
     bar_w = lambda n: int(round((n / float(max(leak_total, 1))) * 210))
 
     if "sophon_pdf_audit_benign_false_positives" in s:
@@ -607,7 +625,7 @@ def render_tradeoffs_svg(report: dict) -> str:
   <text x="40" y="316" fill="#cbd5e1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">Combined 3-Layer Check</text>
   <rect x="40" y="324" width="210" height="18" rx="4" fill="#0f172a"/>
   <rect x="40" y="324" width="{bar_w(combined_n)}" height="18" rx="4" fill="#10b981"/>
-  <text x="258" y="337" fill="#34d399" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5" font-weight="700">{combined_n}/{leak_total} (all classes)</text>
+  <text x="258" y="337" fill="#34d399" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5" font-weight="700">{combined_n}/{leak_total} ({combined_suffix})</text>
 
   <text x="40" y="374" fill="#94a3b8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="10.5">{fp_line}</text>
   <text x="40" y="393" fill="#64748b" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="10.5">Blind empty-text check: {s['blind_non_ocr_classification_accuracy']} (flags STUDY-IMG-01 INCONCLUSIVE_NO_TEXT)</text>

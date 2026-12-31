@@ -114,6 +114,30 @@ class RedactionReliabilityStudyTest(unittest.TestCase):
         self.assertEqual(study.render_tradeoffs_svg(data), svg_committed)
         ET.parse(svg_path)
 
+    def test_canary_pass_fails_closed_and_report_mutations_reflect_data(self):
+        from subprocess import CompletedProcess
+        from unittest.mock import patch
+
+        ok_primary = CompletedProcess([], 0, json.dumps({"results": [{"risk_level": "high", "findings": [], "signals": {}}]}), "")
+        for rc, out in [(2, ""), (0, "not-json"), (0, json.dumps({"results": []}))]:
+            with patch.object(study.subprocess, "run", side_effect=[ok_primary, CompletedProcess([], rc, out, "err")]):
+                res = study._run_sophon_pdf_audit(study.Path("dummy.pdf"), "/usr/bin/true", expected_canary="CANARY")
+                self.assertEqual(res["status"], "error", f"Failed to fail closed on rc={rc}, out={out!r}")
+
+        with open(os.path.join(ROOT, "results", "pdf-redaction-reliability-study.json"), encoding="utf-8") as f:
+            mut = json.load(f)
+        mut["summary"]["combined_3layer_detection_rate"] = "6/7"
+        mut["summary"]["sophon_pdf_audit_benign_false_positives"] = "0/8"
+        mut["summary"]["sophon_pdf_audit_fp_cases"] = []
+        mut["remediation_workflows"][2]["canary_survived"] = True  # WF-03
+        svg_mut = study.render_tradeoffs_svg(mut)
+        md_mut = study.render_study_markdown(mut)
+        self.assertIn("6/7 (1 missed)", svg_mut)
+        self.assertNotIn("6/7 (all classes)", svg_mut)
+        self.assertIn("eliminated canaries in **`2/3`** raster workflows", md_mut)
+        self.assertIn("Flagged **`0/8`** benign controls", md_mut)
+        self.assertNotIn("Flagged **`2/8`**", md_mut)
+
 
 if __name__ == "__main__":
     unittest.main()
