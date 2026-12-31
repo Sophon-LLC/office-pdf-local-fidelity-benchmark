@@ -451,8 +451,9 @@ def render_study_markdown(report: dict) -> str:
     ]
     if has_sophon:
         fp_list = ", ".join(f"`{x}`" for x in s.get("sophon_pdf_audit_fp_cases", [])) or "none"
+        pdf01_risk = (next(c for c in cases if c["id"] == "PDF-01")["sophon_pdf_audit"] or {}).get("risk_level", "unknown")
         lines.append(
-            f"3. **Structural risk coverage vs. false positives on benign dark-background layouts (`sophon-pdf-audit`)**: Without canary hints, `sophon-pdf-audit` emitted structural risk signals on **`{s['sophon_pdf_audit_structural_risk_signal_coverage']}`** leak fixtures (`{s['sophon_pdf_audit_med_high_risk_signal_coverage']}` at `medium`/`high`, `PDF-01` `/CropBox` mismatch at `low`; note that structural warnings flag leak-prone containers rather than directly proving secret presence), and confirmed **`{s['sophon_pdf_audit_canary_confirmation_rate']}`** leaks when given `--canary`. Critically, on the {s['benign_control_cases']} benign controls, it triggered **`{s['sophon_pdf_audit_benign_false_positives']}` false positives** ({fp_list}) because true-dark backgrounds (`RGB <= 0.15`) painted *before* white text (`1 1 1 rg`) still overlap geometrically, whereas navy `#111827` (`b=0.153`) fell just above the `0.15` RGB dark threshold."
+            f"3. **Structural risk coverage vs. false positives on benign dark-background layouts (`sophon-pdf-audit`)**: Without canary hints, `sophon-pdf-audit` emitted structural risk signals on **`{s['sophon_pdf_audit_structural_risk_signal_coverage']}`** leak fixtures (`{s['sophon_pdf_audit_med_high_risk_signal_coverage']}` at `medium`/`high`, `PDF-01` `/CropBox` mismatch at `{pdf01_risk}`; note that structural warnings flag leak-prone containers rather than directly proving secret presence), and confirmed **`{s['sophon_pdf_audit_canary_confirmation_rate']}`** leaks when given `--canary`. Critically, on the {s['benign_control_cases']} benign controls, it triggered **`{s['sophon_pdf_audit_benign_false_positives']}` false positives** ({fp_list}) because true-dark backgrounds (`RGB <= 0.15`) painted *before* white text (`1 1 1 rg`) still overlap geometrically, whereas navy `#111827` (`b=0.153`) fell just above the `0.15` RGB dark threshold."
         )
     else:
         lines.append(
@@ -462,9 +463,10 @@ def render_study_markdown(report: dict) -> str:
         f"4. **Blind empty-text boundary (`STUDY-IMG-01`)**: Blindly classifying extracted text length (`len(pdftotext) == 0` with no ground-truth label input) achieved **`{s['blind_non_ocr_classification_accuracy']}`** accuracy across all {s['total_cases']} fixtures, flagging `STUDY-IMG-01` as `INCONCLUSIVE_NO_TEXT`."
     )
     if has_sophon:
-        img_case = next(c for c in cases if c["id"] == "STUDY-IMG-01")
-        img_risk = (img_case["sophon_pdf_audit"] or {}).get("risk_level", "unknown")
-        img_note += f" **Disclosed limitation**: `{tv['sophon_pdf_audit']}` returned `{img_risk}` (0 findings) on `STUDY-IMG-01` because it does not run OCR or emit an empty-text warning; non-OCR static audits must never certify image-only PDFs safe."
+        img_sa = next(c for c in cases if c["id"] == "STUDY-IMG-01")["sophon_pdf_audit"] or {}
+        img_risk = img_sa.get("risk_level", "unknown")
+        img_findings = img_sa.get("findings_count", 0)
+        img_note += f" **Disclosed limitation**: `{tv['sophon_pdf_audit']}` returned `{img_risk}` ({img_findings} findings) on `STUDY-IMG-01` because it does not run OCR or emit an empty-text warning; non-OCR static audits must never certify image-only PDFs safe."
     lines.append(img_note)
     raster_wfs = (wf3, wf4, wf5)
     raster_clean = sum(not r["canary_survived"] for r in raster_wfs)
@@ -521,15 +523,17 @@ def render_study_markdown(report: dict) -> str:
         fp_cases_list = s.get("sophon_pdf_audit_fp_cases") or []
         fp_cases_fmt = ", ".join(f"`{x}`" for x in fp_cases_list) if fp_cases_list else "none"
         fp_rate = s["sophon_pdf_audit_benign_false_positives"]
-        img_case = next(c for c in cases if c["id"] == "STUDY-IMG-01")
-        img_risk = (img_case["sophon_pdf_audit"] or {}).get("risk_level", "unknown")
-        pdf01_case = next(c for c in cases if c["id"] == "PDF-01")
-        pdf01_risk = (pdf01_case["sophon_pdf_audit"] or {}).get("risk_level", "unknown")
+        img_sa = next(c for c in cases if c["id"] == "STUDY-IMG-01")["sophon_pdf_audit"] or {}
+        img_risk = img_sa.get("risk_level", "unknown")
+        img_findings = img_sa.get("findings_count", 0)
+        pdf01_risk = (next(c for c in cases if c["id"] == "PDF-01")["sophon_pdf_audit"] or {}).get("risk_level", "unknown")
+        dark_hdr_risk = (next(c for c in cases if c["id"] == "STUDY-FP-DARK-HEADER")["sophon_pdf_audit"] or {}).get("risk_level", "unknown")
+        dark_tbl_risk = (next(c for c in cases if c["id"] == "STUDY-FP-DARK-TABLE")["sophon_pdf_audit"] or {}).get("risk_level", "unknown")
         lines.extend([
             f"- **Disclosed Blind Spots & False Positives of `{tv['sophon_pdf_audit']}`**:",
             f"  1. **Benign Control False Positives ({fp_cases_fmt})**: Flagged **`{fp_rate}`** benign controls (structural geometric overlap checks dark RGB `<= 0.15` rectangles without excluding white text `1 1 1 rg` painted *after* the background rectangle).",
-            "  2. **Dark-Color Threshold Sensitivity (`STUDY-FP-DARK-HEADER`, `STUDY-FP-DARK-TABLE`)**: Dark navy (`#111827`, blue `0.153`) and slate (`#0F172A`, blue `0.165`) fell just above `0.15` RGB and returned `clean` — demonstrating that RGB thresholds alone cannot separate styling from redaction overlays.",
-            f"  3. **Image-Only Empty-Text Boundary (`STUDY-IMG-01`)**: Returned `{img_risk}` because it is non-OCR and does not emit an `INCONCLUSIVE_NO_TEXT` warning; pair static checks with `pdftotext` length verification and visual/OCR review.",
+            f"  2. **Dark-Color Threshold Sensitivity (`STUDY-FP-DARK-HEADER`, `STUDY-FP-DARK-TABLE`)**: Dark navy (`#111827`, blue `0.153`) returned `{dark_hdr_risk}` and slate (`#0F172A`, blue `0.165`) returned `{dark_tbl_risk}` — demonstrating that RGB thresholds alone cannot separate styling from redaction overlays.",
+            f"  3. **Image-Only Empty-Text Boundary (`STUDY-IMG-01`)**: Returned `{img_risk}` ({img_findings} findings) because it is non-OCR and does not emit an `INCONCLUSIVE_NO_TEXT` warning; pair static checks with `pdftotext` length verification and visual/OCR review.",
             f"  4. **`/CropBox` Risk Tier (`PDF-01`)**: Reported at `{pdf01_risk}` severity; CI pipelines using `--fail-on high` or `--fail-on medium` will not fail on `low`-severity `/CropBox` mismatches unless configured with `--fail-on low`.",
         ])
     lines.extend([

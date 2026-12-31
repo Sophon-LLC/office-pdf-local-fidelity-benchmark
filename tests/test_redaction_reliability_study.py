@@ -130,6 +130,10 @@ class RedactionReliabilityStudyTest(unittest.TestCase):
         mut["summary"]["sophon_pdf_audit_benign_false_positives"] = "0/8"
         mut["summary"]["sophon_pdf_audit_fp_cases"] = []
         mut["remediation_workflows"][2]["canary_survived"] = True  # WF-03
+        by_id_mut = {c["id"]: c for c in mut["detection_cases"]}
+        by_id_mut["PDF-01"]["sophon_pdf_audit"]["risk_level"] = "high"
+        by_id_mut["STUDY-IMG-01"]["sophon_pdf_audit"]["risk_level"] = "medium"
+        by_id_mut["STUDY-IMG-01"]["sophon_pdf_audit"]["findings_count"] = 1
         svg_mut = study.render_tradeoffs_svg(mut)
         md_mut = study.render_study_markdown(mut)
         self.assertIn("6/7 (1 missed)", svg_mut)
@@ -137,6 +141,9 @@ class RedactionReliabilityStudyTest(unittest.TestCase):
         self.assertIn("eliminated canaries in **`2/3`** raster workflows", md_mut)
         self.assertIn("Flagged **`0/8`** benign controls", md_mut)
         self.assertNotIn("Flagged **`2/8`**", md_mut)
+        self.assertIn("`PDF-01` `/CropBox` mismatch at `high`", md_mut)
+        self.assertIn("returned `medium` (1 findings) on `STUDY-IMG-01`", md_mut)
+        self.assertNotIn("(0 findings)", md_mut)
 
 
 if __name__ == "__main__":
