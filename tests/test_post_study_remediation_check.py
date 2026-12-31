@@ -20,6 +20,8 @@ import run_redaction_reliability_study as phase1  # noqa: E402
 
 
 def _valid_cli_payload(
+    file: str = "dummy.pdf",
+    byte_size: int = 512,
     risk: str = "clean",
     findings: list[str] | None = None,
     overlay: bool = False,
@@ -34,6 +36,8 @@ def _valid_cli_payload(
         "error_count": 0,
         "results": [
             {
+                "file": file,
+                "bytes": byte_size,
                 "risk_level": risk,
                 "findings": list(findings or []),
                 "signals": {
@@ -107,10 +111,21 @@ class PostStudyRemediationCheckTest(unittest.TestCase):
         bad_findings["results"][0]["findings"] = "HIGH: nope"
         bad_cases.append((0, json.dumps(bad_findings), None))
 
+        # P2-R2-01: replayed file mismatch, cross-directory replay, missing file, or wrong byte size MUST be rejected
+        bad_file = _valid_cli_payload(file="ADV-MULTI-TR-01.pdf")
+        bad_cases.append((0, json.dumps(bad_file), None))
+        cross_dir_file = _valid_cli_payload(file="other-dir/dummy.pdf")
+        bad_cases.append((0, json.dumps(cross_dir_file), None))
+        missing_file = _valid_cli_payload()
+        del missing_file["results"][0]["file"]
+        bad_cases.append((0, json.dumps(missing_file), None))
+        bad_bytes = _valid_cli_payload(byte_size=999)
+        bad_cases.append((0, json.dumps(bad_bytes), None))
+
         for rc, out, canary in bad_cases:
             with patch.object(addendum.subprocess, "run", return_value=CompletedProcess([], rc, out, "err")):
                 with self.assertRaises(RuntimeError):
-                    addendum._run_candidate_audit_raw(Path("dummy.pdf"), "/usr/bin/true", canary=canary)
+                    addendum._run_candidate_audit_raw(Path("dummy.pdf"), "/usr/bin/true", canary=canary, expected_bytes=512)
 
     def test_phase1_fixture_identity_verification_rejects_drift_and_mismatches(self):
         baseline = json.loads(addendum.BASELINE_JSON_PATH.read_text(encoding="utf-8"))
@@ -220,6 +235,8 @@ class PostStudyRemediationCheckTest(unittest.TestCase):
         self.assertEqual(live["summary"], committed["summary"])
         self.assertEqual(live["phase1_comparisons"], committed["phase1_comparisons"])
         self.assertEqual(live["adversarial_regressions"], committed["adversarial_regressions"])
+        # P2-R2-02: verify stable candidate provenance matches committed JSON
+        self.assertEqual(live["candidate_provenance"], committed["candidate_provenance"])
 
 
 if __name__ == "__main__":

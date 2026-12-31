@@ -168,8 +168,15 @@ def _candidate_base_cmd(candidate_bin: str) -> list[str]:
     return ["node", candidate_bin] if candidate_bin.endswith(".mjs") else [candidate_bin]
 
 
-def _validate_candidate_payload(data: object, pdf_name: str, expect_canary_bool: bool = False) -> dict:
-    """Strictly validate candidate CLI JSON output (fail closed on any incomplete/malformed response)."""
+def _validate_candidate_payload(
+    data: object,
+    pdf_path: Path | str,
+    expected_bytes: int | None = None,
+    expect_canary_bool: bool = False,
+) -> dict:
+    """Strictly validate candidate CLI JSON output and bind file/bytes to the requested fixture."""
+    req_path = Path(pdf_path)
+    pdf_name = req_path.name
     if not isinstance(data, dict):
         raise RuntimeError(f"candidate CLI payload is not a JSON object on {pdf_name}")
 
@@ -189,13 +196,34 @@ def _validate_candidate_payload(data: object, pdf_name: str, expect_canary_bool:
 
     results = data.get("results")
     if not isinstance(results, list) or len(results) != 1:
-        raise RuntimeError(f"candidate CLI must return exactly 1 result for {pdf_name}, got {type(results).__name__} len={len(results) if isinstance(results, list) else 'n/a'}")
+        raise RuntimeError(
+            f"candidate CLI must return exactly 1 result for {pdf_name}, "
+            f"got {type(results).__name__} len={len(results) if isinstance(results, list) else 'n/a'}"
+        )
 
     res = results[0]
     if not isinstance(res, dict):
         raise RuntimeError(f"candidate CLI result[0] is not an object on {pdf_name}")
     if res.get("error"):
         raise RuntimeError(f"candidate CLI result[0] contains error={res.get('error')!r} on {pdf_name}")
+
+    # Bind returned file identity & byte size to the requested fixture (blocks cross-fixture & cross-directory replay)
+    returned_file = res.get("file")
+    if not isinstance(returned_file, str) or not returned_file.strip():
+        raise RuntimeError(f"candidate CLI result[0] missing/invalid file field={returned_file!r} on {pdf_name}")
+    ret_path = Path(returned_file)
+    if ret_path.resolve() != req_path.resolve():
+        raise RuntimeError(
+            f"candidate CLI returned file={returned_file!r} which does not match requested {str(req_path)!r}"
+        )
+
+    returned_bytes = res.get("bytes")
+    if type(returned_bytes) is not int or returned_bytes < 0:
+        raise RuntimeError(f"candidate CLI result[0] missing/invalid bytes={returned_bytes!r} on {pdf_name}")
+    if expected_bytes is not None and returned_bytes != expected_bytes:
+        raise RuntimeError(
+            f"candidate CLI returned bytes={returned_bytes} != expected {expected_bytes} on {pdf_name}"
+        )
 
     risk = res.get("risk_level")
     if not isinstance(risk, str) or risk not in VALID_RISK_LEVELS:
@@ -229,8 +257,15 @@ def _validate_candidate_payload(data: object, pdf_name: str, expect_canary_bool:
     return res
 
 
-def _run_candidate_audit_raw(pdf_path: Path, candidate_bin: str, canary: str | None = None) -> dict:
-    """Invoke candidate sophon-pdf-audit CLI fail-closed and return validated result object."""
+def _run_candidate_audit_raw(
+    pdf_path: Path,
+    candidate_bin: str,
+    canary: str | None = None,
+    expected_bytes: int | None = None,
+) -> dict:
+    """Invoke candidate sophon-pdf-audit CLI fail-closed and return validated result object bound to pdf_path."""
+    if expected_bytes is None and pdf_path.is_file():
+        expected_bytes = pdf_path.stat().st_size
     args = [*_candidate_base_cmd(candidate_bin), "--json", "--fail-on", "none"]
     if canary is not None:
         args.append(f"--canary={canary}")
@@ -242,7 +277,12 @@ def _run_candidate_audit_raw(pdf_path: Path, candidate_bin: str, canary: str | N
         data = json.loads(p.stdout)
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"candidate CLI returned invalid JSON on {pdf_path.name}: {exc}") from exc
-    return _validate_candidate_payload(data, pdf_path.name, expect_canary_bool=(canary is not None))
+    return _validate_candidate_payload(
+        data,
+        pdf_path,
+        expected_bytes=expected_bytes,
+        expect_canary_bool=(canary is not None),
+    )
 
 
 def _run_candidate_case(pdf_path: Path, candidate_bin: str, expected_canary: str | None) -> dict:
