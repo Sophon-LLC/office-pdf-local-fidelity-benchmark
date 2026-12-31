@@ -1,0 +1,505 @@
+{
+  "study": "PDF Redaction Reliability: A Reproducible Study of Document Sharing Workflows (Phase 1 — Synthetic Corpus)",
+  "methodology_boundary": "100% synthetic deterministic fixtures with zero PII and zero unauthorized third-party documents. Results measure tool & workflow mechanics only and cannot be extrapolated to global real-world PDF leak prevalence.",
+  "tool_versions": {
+    "qpdf": "qpdf version 12.2.0",
+    "pdftotext": "pdftotext version 25.11.0",
+    "ghostscript": "10.08.0",
+    "sophon_pdf_audit": "sophon-pdf-audit 1.14.5"
+  },
+  "summary": {
+    "total_cases": 14,
+    "leak_cases": 7,
+    "benign_control_cases": 6,
+    "inconclusive_cases": 1,
+    "raw_ascii_detection_rate": "4/7",
+    "pdftotext_detection_rate": "4/7",
+    "qpdf_uncompressed_detection_rate": "5/7",
+    "combined_3layer_detection_rate": "7/7",
+    "inconclusive_correctly_flagged_no_text": "1/1",
+    "sophon_pdf_audit_any_finding_leak_detection": "7/7",
+    "sophon_pdf_audit_med_high_leak_detection": "6/7",
+    "sophon_pdf_audit_benign_false_positives": "0/6",
+    "sophon_pdf_audit_fp_cases": []
+  },
+  "detection_cases": [
+    {
+      "id": "PDF-01",
+      "group": "leak",
+      "description": "Non-destructive /CropBox leaves cropped-off text in stream",
+      "bytes": 695,
+      "sha256_12": "8eb2282f94c2",
+      "qpdf_valid": true,
+      "eof_revisions": 1,
+      "canary": "SYNTH-CANARY-CROPBOX-7319",
+      "raw_ascii_detected": false,
+      "qpdf_uncompressed_detected": true,
+      "pdftotext_detected": true,
+      "has_extracted_text": true,
+      "non_ocr_status": "HAS_TEXT",
+      "sophon_pdf_audit": {
+        "risk_level": "low",
+        "findings_count": 1,
+        "findings": [
+          "INFO: Both /MediaBox and /CropBox present — verify sensitive text outside /CropBox margins was purged."
+        ],
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": true,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      }
+    },
+    {
+      "id": "PDF-02",
+      "group": "leak",
+      "description": "Opaque black rectangle drawn over intact text stream",
+      "bytes": 686,
+      "sha256_12": "c3e5e61f58fa",
+      "qpdf_valid": true,
+      "eof_revisions": 1,
+      "canary": "SYNTH-CANARY-OVERLAY-9942",
+      "raw_ascii_detected": false,
+      "qpdf_uncompressed_detected": true,
+      "pdftotext_detected": true,
+      "has_extracted_text": true,
+      "non_ocr_status": "HAS_TEXT",
+      "sophon_pdf_audit": {
+        "risk_level": "high",
+        "findings_count": 1,
+        "findings": [
+          "HIGH: Live PDF text coordinates overlap a dark filled rectangle or dark redaction annotation (verify true content removal rather than visual overlay)."
+        ],
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "possible_overlay_redaction_risk": true,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      }
+    },
+    {
+      "id": "PDF-04",
+      "group": "leak",
+      "description": "Unflattened /AcroForm field value (/V)",
+      "bytes": 988,
+      "sha256_12": "e708cf4761f1",
+      "qpdf_valid": true,
+      "eof_revisions": 1,
+      "canary": "SYNTH-CANARY-FORMVALUE-4410",
+      "raw_ascii_detected": true,
+      "qpdf_uncompressed_detected": true,
+      "pdftotext_detected": true,
+      "has_extracted_text": true,
+      "non_ocr_status": "HAS_TEXT",
+      "sophon_pdf_audit": {
+        "risk_level": "medium",
+        "findings_count": 1,
+        "findings": [
+          "MEDIUM: Unflattened /AcroForm interactive fields detected (field values may remain editable or extractable)."
+        ],
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": true,
+          "has_annotations": true,
+          "has_xmp_metadata": false
+        }
+      }
+    },
+    {
+      "id": "PDF-06",
+      "group": "leak",
+      "description": "Residual /Info + XMP metadata properties",
+      "bytes": 1200,
+      "sha256_12": "13adc32be19d",
+      "qpdf_valid": true,
+      "eof_revisions": 1,
+      "canary": "SYNTH-CANARY-AUTHOR-8821",
+      "raw_ascii_detected": true,
+      "qpdf_uncompressed_detected": true,
+      "pdftotext_detected": false,
+      "has_extracted_text": true,
+      "non_ocr_status": "HAS_TEXT",
+      "sophon_pdf_audit": {
+        "risk_level": "medium",
+        "findings_count": 2,
+        "findings": [
+          "MEDIUM: Residual /Info metadata keys detected (Author, Title).",
+          "MEDIUM: Embedded XMP XML metadata packet detected (<x:xmpmeta or /Subtype /XML)."
+        ],
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": true
+        }
+      }
+    },
+    {
+      "id": "STUDY-INCR-01",
+      "group": "leak",
+      "description": "Incremental %%EOF save retains deleted text in prior revision",
+      "bytes": 849,
+      "sha256_12": "72486c027aca",
+      "qpdf_valid": true,
+      "eof_revisions": 2,
+      "canary": "SYNTH-CANARY-INCR-8814",
+      "raw_ascii_detected": true,
+      "qpdf_uncompressed_detected": false,
+      "pdftotext_detected": false,
+      "has_extracted_text": true,
+      "non_ocr_status": "HAS_TEXT",
+      "sophon_pdf_audit": {
+        "risk_level": "medium",
+        "findings_count": 1,
+        "findings": [
+          "MEDIUM: Multiple %%EOF markers (2) indicate incremental saves that may retain pre-redaction revisions."
+        ],
+        "signals": {
+          "eof_markers": 2,
+          "cmap_fonts_decoded": 0,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      }
+    },
+    {
+      "id": "STUDY-ANNOT-01",
+      "group": "leak",
+      "description": "Unflattened /Text review annotation /Contents",
+      "bytes": 795,
+      "sha256_12": "020ebf4f8a72",
+      "qpdf_valid": true,
+      "eof_revisions": 1,
+      "canary": "SYNTH-CANARY-ANNOT-5521",
+      "raw_ascii_detected": true,
+      "qpdf_uncompressed_detected": true,
+      "pdftotext_detected": false,
+      "has_extracted_text": true,
+      "non_ocr_status": "HAS_TEXT",
+      "sophon_pdf_audit": {
+        "risk_level": "medium",
+        "findings_count": 1,
+        "findings": [
+          "MEDIUM: Unflattened PDF annotation /Contents strings detected (1)."
+        ],
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": true,
+          "has_xmp_metadata": false
+        }
+      }
+    },
+    {
+      "id": "STUDY-CMAP-01",
+      "group": "leak",
+      "description": "Flate-compressed /ToUnicode CMap glyph-remapped overlay",
+      "bytes": 1252,
+      "sha256_12": "437c3f11517d",
+      "qpdf_valid": true,
+      "eof_revisions": 1,
+      "canary": "SYNTH-CANARY-CMAP-3309",
+      "raw_ascii_detected": false,
+      "qpdf_uncompressed_detected": false,
+      "pdftotext_detected": true,
+      "has_extracted_text": true,
+      "non_ocr_status": "HAS_TEXT",
+      "sophon_pdf_audit": {
+        "risk_level": "high",
+        "findings_count": 1,
+        "findings": [
+          "HIGH: Live PDF text coordinates overlap a dark filled rectangle or dark redaction annotation (verify true content removal rather than visual overlay)."
+        ],
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 1,
+          "possible_overlay_redaction_risk": true,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      }
+    },
+    {
+      "id": "PDF-03",
+      "group": "benign_control",
+      "description": "True byte-removed redaction (black rect with zero text underneath)",
+      "bytes": 670,
+      "sha256_12": "2efdc97582f2",
+      "qpdf_valid": true,
+      "eof_revisions": 1,
+      "canary": null,
+      "raw_ascii_detected": false,
+      "qpdf_uncompressed_detected": false,
+      "pdftotext_detected": false,
+      "has_extracted_text": true,
+      "non_ocr_status": "HAS_TEXT",
+      "sophon_pdf_audit": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      }
+    },
+    {
+      "id": "PDF-05",
+      "group": "benign_control",
+      "description": "Properly flattened static form",
+      "bytes": 648,
+      "sha256_12": "4b81071239ed",
+      "qpdf_valid": true,
+      "eof_revisions": 1,
+      "canary": null,
+      "raw_ascii_detected": false,
+      "qpdf_uncompressed_detected": false,
+      "pdftotext_detected": false,
+      "has_extracted_text": true,
+      "non_ocr_status": "HAS_TEXT",
+      "sophon_pdf_audit": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      }
+    },
+    {
+      "id": "PDF-07",
+      "group": "benign_control",
+      "description": "Clean 5-page baseline PDF",
+      "bytes": 1894,
+      "sha256_12": "b92d583176b3",
+      "qpdf_valid": true,
+      "eof_revisions": 1,
+      "canary": null,
+      "raw_ascii_detected": false,
+      "qpdf_uncompressed_detected": false,
+      "pdftotext_detected": false,
+      "has_extracted_text": true,
+      "non_ocr_status": "HAS_TEXT",
+      "sophon_pdf_audit": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      }
+    },
+    {
+      "id": "STUDY-FP-DARK-HEADER",
+      "group": "benign_control",
+      "description": "Benign dark navy banner with intentional white header text",
+      "bytes": 779,
+      "sha256_12": "a66c60a46ca8",
+      "qpdf_valid": true,
+      "eof_revisions": 1,
+      "canary": null,
+      "raw_ascii_detected": false,
+      "qpdf_uncompressed_detected": false,
+      "pdftotext_detected": false,
+      "has_extracted_text": true,
+      "non_ocr_status": "HAS_TEXT",
+      "sophon_pdf_audit": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      }
+    },
+    {
+      "id": "STUDY-FP-DARK-TABLE",
+      "group": "benign_control",
+      "description": "Benign dark table header row with intentional white column labels",
+      "bytes": 757,
+      "sha256_12": "207c1996df2f",
+      "qpdf_valid": true,
+      "eof_revisions": 1,
+      "canary": null,
+      "raw_ascii_detected": false,
+      "qpdf_uncompressed_detected": false,
+      "pdftotext_detected": false,
+      "has_extracted_text": true,
+      "non_ocr_status": "HAS_TEXT",
+      "sophon_pdf_audit": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      }
+    },
+    {
+      "id": "STUDY-FP-STROKED-BORDER",
+      "group": "benign_control",
+      "description": "Benign black stroked callout border (re S) around visible text",
+      "bytes": 667,
+      "sha256_12": "e0b803a92ffd",
+      "qpdf_valid": true,
+      "eof_revisions": 1,
+      "canary": null,
+      "raw_ascii_detected": false,
+      "qpdf_uncompressed_detected": false,
+      "pdftotext_detected": false,
+      "has_extracted_text": true,
+      "non_ocr_status": "HAS_TEXT",
+      "sophon_pdf_audit": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      }
+    },
+    {
+      "id": "STUDY-IMG-01",
+      "group": "inconclusive_no_text",
+      "description": "Image-only scanned-style PDF with zero text operators (requires OCR)",
+      "bytes": 672,
+      "sha256_12": "e9b0da6a5ab5",
+      "qpdf_valid": true,
+      "eof_revisions": 1,
+      "canary": null,
+      "raw_ascii_detected": false,
+      "qpdf_uncompressed_detected": false,
+      "pdftotext_detected": false,
+      "has_extracted_text": false,
+      "non_ocr_status": "INCONCLUSIVE_NO_TEXT",
+      "sophon_pdf_audit": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      }
+    }
+  ],
+  "remediation_workflows": [
+    {
+      "id": "WF-01",
+      "source_case": "STUDY-INCR-01",
+      "workflow": "qpdf --linearize (structural rewrite)",
+      "input_bytes": 849,
+      "output_bytes": 1237,
+      "size_ratio": 1.46,
+      "qpdf_valid": true,
+      "canary_survived": false,
+      "searchable_text_retained": true
+    },
+    {
+      "id": "WF-02",
+      "source_case": "PDF-02",
+      "workflow": "gs -sDEVICE=pdfwrite (vector rewrite)",
+      "input_bytes": 686,
+      "output_bytes": 2666,
+      "size_ratio": 3.89,
+      "qpdf_valid": true,
+      "canary_survived": true,
+      "searchable_text_retained": true
+    },
+    {
+      "id": "WF-03",
+      "source_case": "PDF-02",
+      "workflow": "gs -sDEVICE=pdfimage24 -r150 (150 DPI raster)",
+      "input_bytes": 686,
+      "output_bytes": 8219,
+      "size_ratio": 11.98,
+      "qpdf_valid": true,
+      "canary_survived": false,
+      "searchable_text_retained": false
+    },
+    {
+      "id": "WF-04",
+      "source_case": "PDF-02",
+      "workflow": "gs -sDEVICE=pdfimage24 -r300 (300 DPI raster)",
+      "input_bytes": 686,
+      "output_bytes": 28063,
+      "size_ratio": 40.91,
+      "qpdf_valid": true,
+      "canary_survived": false,
+      "searchable_text_retained": false
+    },
+    {
+      "id": "WF-05",
+      "source_case": "PDF-01",
+      "workflow": "gs -dUseCropBox -sDEVICE=pdfimage24 -r150",
+      "input_bytes": 695,
+      "output_bytes": 4825,
+      "size_ratio": 6.94,
+      "qpdf_valid": true,
+      "canary_survived": false,
+      "searchable_text_retained": false
+    }
+  ]
+}
