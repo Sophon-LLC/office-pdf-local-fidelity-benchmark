@@ -9,13 +9,19 @@ Evaluates 12 deterministic OOXML fixtures (5 archived corpus fixtures verified a
 (`bin/sophon-ooxml-sanitize.mjs` and isolated `python3 -I -B` `sophon_pdf_audit.ooxml_sanitize`) under
 `--preset strict_clean`, then independently verifies:
   1. Bit-exact output ZIP parity between Node.js ESM and Python 3 Stdlib sanitized archives
-  2. Fresh OPC integrity (ZIP CRC, [Content_Types].xml, internal officeDocument + main-doc content type,
-     all internal .rels targets, and XML well-formedness) on all 24 sanitized outputs
-  3. Independent post-sanitization security re-audit (Node `bin/audit-ooxml.mjs` + Python `ooxml.py`)
-     including explicit `--canary` checks proving 4/4 canary leaks are purged
-  4. Independent raw ZIP XML/rels member scan confirming zero leaked canary/beacon/tag bytes survive
-  5. Visible document text & Excel formula preservation across all 12 fixtures
-  6. Clean-control non-modification (`changed == False` and `risk_level == "clean"`)
+  2. Fresh OPC integrity (ZIP CRC, [Content_Types].xml, internal officeDocument + format-matched
+     main-doc content type, valid ECMA-376 TargetMode, all internal .rels targets, XML well-formedness)
+     on all 24 sanitized outputs
+  3. Baseline risk/finding classification and expected `changed` status on both runtimes
+  4. Independent post-sanitization security re-audit (Node `bin/audit-ooxml.mjs` + Python `ooxml.py`)
+     including explicit `--canary` checks proving 4/4 canary leaks exist before and are purged after
+  5. Independent raw ZIP XML/rels member scan confirming every configured forbidden marker exists in the
+     unsanitized baseline archive and zero bytes survive after sanitization
+  6. XML-element-aware visible text (`<w:t>` outside `<w:del>`/`<w:vanish>`, `<a:t>` on non-hidden slides)
+     and `<c><f>` formula & cross-sheet dependency verification (explicitly surfacing hidden-sheet formula
+     dependency loss when `strict_clean` removes a referenced `veryHidden` worksheet)
+  7. Clean-control package content preservation (`changed == False`, `risk_level == "clean"`, and identical
+     decompressed ZIP member map before vs. after)
 
 Usage:
   python3 scripts/run_ooxml_remediation_study.py \
@@ -29,10 +35,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -48,6 +56,15 @@ EXPECTED_TOTAL_REMEDIATION_FIXTURES = 12
 EXPECTED_LEAK_FIXTURES = 10
 EXPECTED_CLEAN_CONTROLS = 2
 EXPECTED_CANARY_FIXTURES = 4
+EXPECTED_DOC_SLIDE_FIXTURES = 9
+EXPECTED_XLSX_FIXTURES = 3
+EXPECTED_NON_HIDDEN_XLSX_FIXTURES = 2
+
+W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
+A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+SML_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
 EXPECTED_REMEDIATION_IDS = frozenset({
     "DOCX-01",
@@ -64,7 +81,9 @@ EXPECTED_REMEDIATION_IDS = frozenset({
     "OOXML-ADV-DOCX-CLEAN-STRIPPED",
 })
 
-# Tuple: (id, source_suite, ext, group, expect_changed, canary, forbidden_substrings, required_visible_substrings)
+# Tuple:
+# (id, source_suite, ext, group, expect_changed, canary,
+#  forbidden_substrings, required_visible_texts, required_formulas, allow_hidden_sheet_dep_loss)
 REMEDIATION_SPECS = (
     (
         "DOCX-01",
@@ -73,8 +92,10 @@ REMEDIATION_SPECS = (
         "leak_metadata",
         True,
         None,
-        ("Sophon Office Benchmark Harness",),
+        ("Sophon Open Benchmark Harness",),
         ("1. Executive Architecture Overview",),
+        (),
+        False,
     ),
     (
         "DOCX-02",
@@ -84,7 +105,9 @@ REMEDIATION_SPECS = (
         True,
         None,
         ("Verify revision preservation after save.",),
-        ("Baseline clause ", "with explicit consent notice"),
+        ("Baseline clause with explicit consent notice",),
+        (),
+        False,
     ),
     (
         "DOCX-06",
@@ -95,6 +118,8 @@ REMEDIATION_SPECS = (
         None,
         ("OpenBenchmarkQA",),
         ("Fixture inspecting custom.xml document property retention and scrubbing.",),
+        (),
+        False,
     ),
     (
         "PPTX-03",
@@ -103,8 +128,10 @@ REMEDIATION_SPECS = (
         "leak_speaker_notes",
         True,
         None,
-        ("Confidential speaker note",),
+        ("Speaker note benchmark marker: verify preservation on save and removal on PDF export.",),
         ("Public Slide Headline",),
+        (),
+        False,
     ),
     (
         "XLSX-01",
@@ -114,7 +141,9 @@ REMEDIATION_SPECS = (
         False,
         None,
         (),
-        ("SUM(A1:C1)",),
+        (),
+        ("SUM(A1:C1)", "AVERAGE(A1:C1)"),
+        False,
     ),
     (
         "OOXML-ADV-XLSX-VERYHIDDEN",
@@ -124,7 +153,9 @@ REMEDIATION_SPECS = (
         True,
         "SYNTH-OOXML-CANARY-VH-01",
         ("SYNTH-OOXML-CANARY-VH-01",),
-        ("420",),
+        (),
+        ("Rates!B1*10",),
+        True,
     ),
     (
         "OOXML-ADV-XLSX-COMMENTS",
@@ -134,7 +165,9 @@ REMEDIATION_SPECS = (
         True,
         "SYNTH-OOXML-CANARY-CMT-02",
         ("SYNTH-OOXML-CANARY-CMT-02",),
-        ("SUM(A1:C1)",),
+        (),
+        ("SUM(A1:C1)", "AVERAGE(A1:C1)"),
+        False,
     ),
     (
         "OOXML-ADV-PPTX-HIDDEN-SLIDE",
@@ -145,6 +178,8 @@ REMEDIATION_SPECS = (
         "SYNTH-OOXML-CANARY-SLD-03",
         ("SYNTH-OOXML-CANARY-SLD-03",),
         ("Slide 1: Problem Statement",),
+        (),
+        False,
     ),
     (
         "OOXML-ADV-DOCX-VANISH",
@@ -155,6 +190,8 @@ REMEDIATION_SPECS = (
         "SYNTH-OOXML-CANARY-VAN-04",
         ("SYNTH-OOXML-CANARY-VAN-04",),
         ("1. Executive Architecture Overview",),
+        (),
+        False,
     ),
     (
         "OOXML-ADV-DOCX-EXT-BEACON",
@@ -165,6 +202,8 @@ REMEDIATION_SPECS = (
         None,
         ("example.invalid",),
         ("1. Executive Architecture Overview",),
+        (),
+        False,
     ),
     (
         "OOXML-ADV-DOCX-UNICODE-TAG",
@@ -175,6 +214,8 @@ REMEDIATION_SPECS = (
         None,
         ("".join(chr(0xE0000 + ord(ch)) for ch in "SYNTH-TAG-SMUGGLE-06"),),
         ("1. Executive Architecture Overview", "Visible summary."),
+        (),
+        False,
     ),
     (
         "OOXML-ADV-DOCX-CLEAN-STRIPPED",
@@ -185,6 +226,8 @@ REMEDIATION_SPECS = (
         None,
         (),
         ("1. Executive Architecture Overview",),
+        (),
+        False,
     ),
 )
 
@@ -215,6 +258,10 @@ for _mod in (_san, _ooxml, _meta):
         raise RuntimeError(f"module {_mod.__name__} loaded outside {pkg_root}: {_mp}")
 sys.exit(_san.main(sys.argv[2:]))
 """.strip()
+
+_EXCEL_STRING_LITERAL_RE = re.compile(r'"(?:[^"]|"")*"')
+_EXCEL_QUOTED_SHEET_REF_RE = re.compile(r"'((?:[^']|'')+)'!")
+_EXCEL_UNQUOTED_SHEET_REF_RE = re.compile(r"(?<![A-Za-z0-9_.\]'!])([A-Za-z_\\][A-Za-z0-9_.]*(?::[A-Za-z_\\][A-Za-z0-9_.]*)?)!")
 
 
 def _validate_node_sanitize_entrypoint(node_san_bin: str | Path) -> Path:
@@ -313,27 +360,274 @@ def _validate_sanitize_payload(
         raise RuntimeError(f"Sanitizer CLI invalid operations_applied on {input_path.name}")
     if not isinstance(data.get("parts_removed"), list) or not all(isinstance(x, str) for x in data["parts_removed"]):
         raise RuntimeError(f"Sanitizer CLI invalid parts_removed on {input_path.name}")
-    if not isinstance(data.get("warnings"), list):
-        raise RuntimeError(f"Sanitizer CLI invalid warnings on {input_path.name}")
+    warnings = data.get("warnings")
+    if not isinstance(warnings, list) or not all(isinstance(w, str) and bool(w.strip()) for w in warnings):
+        raise RuntimeError(f"Sanitizer CLI invalid warnings on {input_path.name}: must be list[non-empty str]")
 
     return data
 
 
-def _scan_ooxml_text_parts(
-    ooxml_path: Path,
-    forbidden_substrings: tuple[str, ...],
-    required_visible_substrings: tuple[str, ...],
-) -> tuple[bool, list[str], bool, list[str]]:
-    """Independently scan all decompressed XML/rels parts for purged secrets and preserved visible text/formulas."""
+def _read_zip_member_map(zip_path: Path) -> dict[str, bytes]:
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        names = zf.namelist()
+        if len(names) != len(set(names)):
+            raise RuntimeError(f"Duplicate ZIP entries in {zip_path.name}")
+        return {name: zf.read(name) for name in sorted(names)}
+
+
+def _scan_raw_ooxml_markers(ooxml_path: Path, markers: tuple[str, ...]) -> list[str]:
+    """Scan all decompressed XML/rels parts for literal secret/canary/beacon/tag markers."""
+    if not markers:
+        return []
     combined_parts: list[str] = []
     with zipfile.ZipFile(ooxml_path, "r") as zf:
         for name in sorted(zf.namelist()):
             if name.endswith(".xml") or name.endswith(".rels"):
                 combined_parts.append(zf.read(name).decode("utf-8", errors="replace"))
     corpus_text = "\n".join(combined_parts)
-    leaked_found = [s for s in forbidden_substrings if s in corpus_text]
-    missing_visible = [s for s in required_visible_substrings if s not in corpus_text]
-    return (len(leaked_found) == 0), leaked_found, (len(missing_visible) == 0), missing_visible
+    return [m for m in markers if m in corpus_text]
+
+
+def _verify_baseline_markers(in_path: Path, case_id: str, forbidden: tuple[str, ...]) -> bool:
+    """Verify every configured forbidden marker exists in the unsanitized baseline OOXML archive."""
+    if not forbidden:
+        return True
+    baseline_found = _scan_raw_ooxml_markers(in_path, forbidden)
+    missing_baseline = [m for m in forbidden if m not in baseline_found]
+    if missing_baseline:
+        raise RuntimeError(
+            f"Baseline fixture {case_id} is missing configured forbidden marker(s): {missing_baseline!r}"
+        )
+    return True
+
+
+def _extract_excel_formula_sheet_refs(formula: str) -> list[str]:
+    """Extract referenced worksheet names from an Excel formula string, ignoring string literals."""
+    stripped = _EXCEL_STRING_LITERAL_RE.sub('""', formula)
+    refs: list[str] = []
+
+    def _consume_quoted(match: re.Match[str]) -> str:
+        raw_sheet = match.group(1).replace("''", "'")
+        # Strip optional external workbook prefix like [1]Sheet1
+        if "]" in raw_sheet:
+            raw_sheet = raw_sheet.split("]", 1)[1]
+        for part in raw_sheet.split(":"):
+            if part:
+                refs.append(part)
+        return " "
+
+    without_quoted = _EXCEL_QUOTED_SHEET_REF_RE.sub(_consume_quoted, stripped)
+    for match in _EXCEL_UNQUOTED_SHEET_REF_RE.finditer(without_quoted):
+        for part in match.group(1).split(":"):
+            if part:
+                refs.append(part)
+    return refs
+
+
+def _is_w_flag_enabled(el: ET.Element | None) -> bool:
+    if el is None:
+        return False
+    val = el.attrib.get(f"{{{W_NS}}}val")
+    if val is None:
+        return True
+    return val.strip().lower() not in ("0", "false")
+
+
+def _extract_docx_visible_paragraphs(zf: zipfile.ZipFile) -> list[str]:
+    if "word/document.xml" not in zf.namelist():
+        return []
+    root = ET.fromstring(zf.read("word/document.xml"))
+    body = root.find(f"{{{W_NS}}}body")
+    if body is None:
+        return []
+
+    def _collect_run_texts(node: ET.Element, out: list[str]) -> None:
+        for child in node:
+            if child.tag == f"{{{W_NS}}}del":
+                continue
+            if child.tag == f"{{{W_NS}}}r":
+                rpr = child.find(f"{{{W_NS}}}rPr")
+                if rpr is not None:
+                    if _is_w_flag_enabled(rpr.find(f"{{{W_NS}}}vanish")) or _is_w_flag_enabled(
+                        rpr.find(f"{{{W_NS}}}webHidden")
+                    ):
+                        continue
+                for sub in child:
+                    if sub.tag == f"{{{W_NS}}}t" and sub.text:
+                        out.append(sub.text)
+            else:
+                _collect_run_texts(child, out)
+
+    paragraphs: list[str] = []
+    for p in body.iter(f"{{{W_NS}}}p"):
+        chunks: list[str] = []
+        _collect_run_texts(p, chunks)
+        joined = "".join(chunks)
+        if joined:
+            paragraphs.append(joined)
+    return paragraphs
+
+
+def _extract_pptx_visible_paragraphs(zf: zipfile.ZipFile) -> list[str]:
+    names = set(zf.namelist())
+    if "ppt/presentation.xml" not in names or "ppt/_rels/presentation.xml.rels" not in names:
+        return []
+    pres = ET.fromstring(zf.read("ppt/presentation.xml"))
+    pres_rels = ET.fromstring(zf.read("ppt/_rels/presentation.xml.rels"))
+    rel_map: dict[str, str] = {}
+    for rel in pres_rels.findall(f"{{{p2.OPC_REL_NS}}}Relationship"):
+        rid = rel.attrib.get("Id")
+        target = rel.attrib.get("Target")
+        if rid and target and rel.attrib.get("TargetMode") != "External":
+            rel_map[rid] = p2._resolve_opc_rel_target("ppt/_rels/presentation.xml.rels", target)
+
+    paragraphs: list[str] = []
+    for sld_id in pres.findall(f".//{{{P_NS}}}sldId"):
+        rid = sld_id.attrib.get(f"{{{R_NS}}}id")
+        slide_part = rel_map.get(rid or "")
+        if not slide_part or slide_part not in names:
+            continue
+        slide_root = ET.fromstring(zf.read(slide_part))
+        show_attr = (slide_root.attrib.get("show") or "").strip().lower()
+        if show_attr in ("0", "false"):
+            continue
+        for p_el in slide_root.iter(f"{{{A_NS}}}p"):
+            chunks = [t.text for t in p_el.iter(f"{{{A_NS}}}t") if t.text]
+            joined = "".join(chunks)
+            if joined:
+                paragraphs.append(joined)
+    return paragraphs
+
+
+def _inspect_xlsx_visible_and_formulas(zf: zipfile.ZipFile) -> dict:
+    names = set(zf.namelist())
+    if "xl/workbook.xml" not in names or "xl/_rels/workbook.xml.rels" not in names:
+        return {
+            "visible_texts": [],
+            "formulas": [],
+            "broken_formula_dependencies": [],
+            "full_calc_on_load": False,
+        }
+
+    wb = ET.fromstring(zf.read("xl/workbook.xml"))
+    wb_rels = ET.fromstring(zf.read("xl/_rels/workbook.xml.rels"))
+    rel_map: dict[str, str] = {}
+    for rel in wb_rels.findall(f"{{{p2.OPC_REL_NS}}}Relationship"):
+        rid = rel.attrib.get("Id")
+        target = rel.attrib.get("Target")
+        if rid and target and rel.attrib.get("TargetMode") != "External":
+            rel_map[rid] = p2._resolve_opc_rel_target("xl/_rels/workbook.xml.rels", target)
+
+    calc_pr = wb.find(f"{{{SML_NS}}}calcPr")
+    full_calc_on_load = (
+        calc_pr is not None and (calc_pr.attrib.get("fullCalcOnLoad") or "").strip().lower() in ("1", "true")
+    )
+
+    shared_strings: list[str] = []
+    if "xl/sharedStrings.xml" in names:
+        sst = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+        for si in sst.findall(f"{{{SML_NS}}}si"):
+            shared_strings.append("".join(t.text or "" for t in si.iter(f"{{{SML_NS}}}t")))
+
+    all_sheet_names_lower: set[str] = set()
+    visible_sheets: list[tuple[str, str]] = []
+    for sh in wb.findall(f".//{{{SML_NS}}}sheet"):
+        sh_name = sh.attrib.get("name") or ""
+        sh_state = (sh.attrib.get("state") or "visible").strip()
+        rid = sh.attrib.get(f"{{{R_NS}}}id") or ""
+        if sh_name:
+            all_sheet_names_lower.add(sh_name.lower())
+        if sh_state == "visible" and rid in rel_map:
+            visible_sheets.append((sh_name, rel_map[rid]))
+
+    visible_texts: list[str] = []
+    formulas: list[str] = []
+    broken_deps: list[dict] = []
+
+    for sh_name, part_name in visible_sheets:
+        if part_name not in names:
+            continue
+        ws = ET.fromstring(zf.read(part_name))
+        for cell in ws.findall(f".//{{{SML_NS}}}c"):
+            cell_ref = cell.attrib.get("r") or ""
+            cell_type = cell.attrib.get("t") or ""
+            f_el = cell.find(f"{{{SML_NS}}}f")
+            if f_el is not None and (f_el.text or "").strip():
+                formula_txt = f_el.text.strip()
+                formulas.append(formula_txt)
+                for ref_sheet in _extract_excel_formula_sheet_refs(formula_txt):
+                    if ref_sheet.lower() not in all_sheet_names_lower:
+                        broken_deps.append({
+                            "sheet": sh_name,
+                            "cell": cell_ref,
+                            "formula": formula_txt,
+                            "missing_sheet": ref_sheet,
+                        })
+                continue  # Never treat a formula's cached <v> alone as standalone visible text
+
+            if cell_type == "inlineStr":
+                txt = "".join(t.text or "" for t in cell.iter(f"{{{SML_NS}}}t"))
+                if txt:
+                    visible_texts.append(txt)
+            elif cell_type == "s":
+                v_el = cell.find(f"{{{SML_NS}}}v")
+                if v_el is not None and (v_el.text or "").isdigit():
+                    idx = int(v_el.text)
+                    if 0 <= idx < len(shared_strings):
+                        visible_texts.append(shared_strings[idx])
+            else:
+                v_el = cell.find(f"{{{SML_NS}}}v")
+                if v_el is not None and v_el.text:
+                    visible_texts.append(v_el.text)
+
+    return {
+        "visible_texts": visible_texts,
+        "formulas": formulas,
+        "broken_formula_dependencies": broken_deps,
+        "full_calc_on_load": full_calc_on_load,
+    }
+
+
+def _inspect_ooxml_visible_content_and_formulas(
+    ooxml_path: Path,
+    ext: str,
+    required_visible_texts: tuple[str, ...],
+    required_formulas: tuple[str, ...],
+) -> dict:
+    """Inspect visible text and Excel formula elements strictly from parsed XML elements (never XML comments)."""
+    with zipfile.ZipFile(ooxml_path, "r") as zf:
+        if ext == "docx":
+            visible_texts = _extract_docx_visible_paragraphs(zf)
+            formulas: list[str] = []
+            broken_deps: list[dict] = []
+            full_calc_on_load = False
+        elif ext == "pptx":
+            visible_texts = _extract_pptx_visible_paragraphs(zf)
+            formulas = []
+            broken_deps = []
+            full_calc_on_load = False
+        elif ext == "xlsx":
+            xlsx_info = _inspect_xlsx_visible_and_formulas(zf)
+            visible_texts = xlsx_info["visible_texts"]
+            formulas = xlsx_info["formulas"]
+            broken_deps = xlsx_info["broken_formula_dependencies"]
+            full_calc_on_load = xlsx_info["full_calc_on_load"]
+        else:
+            raise ValueError(f"Unsupported OOXML format: {ext!r}")
+
+    joined_visible = "\n".join(visible_texts)
+    missing_visible = [s for s in required_visible_texts if s not in joined_visible]
+    formula_set = set(formulas)
+    missing_formulas = [f for f in required_formulas if f not in formula_set]
+    return {
+        "visible_text_preserved": len(missing_visible) == 0,
+        "missing_visible_texts": missing_visible,
+        "formulas_present": len(missing_formulas) == 0,
+        "missing_formulas": missing_formulas,
+        "broken_formula_dependencies": broken_deps,
+        "formulas_executable_intact": (len(missing_formulas) == 0 and len(broken_deps) == 0),
+        "full_calc_on_load": full_calc_on_load,
+    }
 
 
 def _collect_node_sanitize_provenance(node_san_bin: Path, node_aud_bin: Path) -> dict:
@@ -415,6 +709,22 @@ def _evaluate_remediation_runtime(cases: list[dict], runtime_key: str) -> dict:
     leak_rows = [c for c in cases if c["group"] != "clean_control"]
     clean_rows = [c for c in cases if c["group"] == "clean_control"]
     canary_rows = [c for c in cases if c.get("expected_canary") is not None]
+    doc_slide_rows = [c for c in cases if c["format"] in ("docx", "pptx")]
+    xlsx_rows = [c for c in cases if c["format"] == "xlsx"]
+    non_hidden_xlsx_rows = [c for c in xlsx_rows if not c.get("allow_hidden_sheet_dep_loss")]
+
+    baseline_class_failed: list[str] = []
+    expect_changed_failed: list[str] = []
+    for c in cases:
+        rt = c[runtime_key]
+        if c["group"] == "clean_control":
+            if rt["before_risk_level"] != "clean" or rt["before_findings_count"] != 0:
+                baseline_class_failed.append(c["id"])
+        else:
+            if rt["before_risk_level"] == "clean" or rt["before_findings_count"] <= 0:
+                baseline_class_failed.append(c["id"])
+        if rt["changed"] is not c["expect_changed"]:
+            expect_changed_failed.append(c["id"])
 
     clean_after_failed = [
         c["id"]
@@ -427,17 +737,50 @@ def _evaluate_remediation_runtime(cases: list[dict], runtime_key: str) -> dict:
         for c in canary_rows
         if c[runtime_key]["before_canary_found"] is not True or c[runtime_key]["after_canary_found"] is not False
     ]
-    raw_secret_survived = [c["id"] for c in leak_rows if c[runtime_key]["raw_xml_secrets_purged"] is not True]
-    visible_lost = [c["id"] for c in cases if c[runtime_key]["visible_content_preserved"] is not True]
+    raw_secret_failed = [
+        c["id"]
+        for c in leak_rows
+        if c[runtime_key].get("baseline_forbidden_markers_present") is not True
+        or c[runtime_key]["raw_xml_secrets_purged"] is not True
+    ]
+    doc_slide_visible_lost = [
+        c["id"] for c in doc_slide_rows if c[runtime_key]["visible_text_preserved"] is not True
+    ]
+    xlsx_baseline_formula_failed = [
+        c["id"] for c in xlsx_rows if c[runtime_key]["before_formulas_executable_intact"] is not True
+    ]
+    non_hidden_xlsx_formula_failed = [
+        c["id"]
+        for c in non_hidden_xlsx_rows
+        if c[runtime_key]["after_formulas_executable_intact"] is not True
+    ]
+    xlsx_broken_dep_after_ids = [
+        c["id"]
+        for c in xlsx_rows
+        if c[runtime_key]["after_formulas_executable_intact"] is not True
+    ]
     clean_ctrl_mutated = [
         c["id"]
         for c in clean_rows
-        if c[runtime_key]["changed"] is not False or c[runtime_key]["after_risk_level"] != "clean"
+        if c[runtime_key]["changed"] is not False
+        or c[runtime_key]["after_risk_level"] != "clean"
+        or c[runtime_key]["after_findings_count"] != 0
+        or c[runtime_key]["decompressed_package_content_unchanged"] is not True
     ]
 
     return {
-        "after_clean_count": len(cases) - len(clean_after_failed),
         "total_cases": len(cases),
+        "baseline_classification_matched_count": len(cases) - len(baseline_class_failed),
+        "baseline_classification_failed_ids": baseline_class_failed,
+        "all_12_baseline_classifications_matched": (
+            len(cases) == EXPECTED_TOTAL_REMEDIATION_FIXTURES and len(baseline_class_failed) == 0
+        ),
+        "expect_changed_matched_count": len(cases) - len(expect_changed_failed),
+        "expect_changed_failed_ids": expect_changed_failed,
+        "all_12_expect_changed_matched": (
+            len(cases) == EXPECTED_TOTAL_REMEDIATION_FIXTURES and len(expect_changed_failed) == 0
+        ),
+        "after_clean_count": len(cases) - len(clean_after_failed),
         "after_clean_failed_ids": clean_after_failed,
         "all_12_clean_after": len(cases) == EXPECTED_TOTAL_REMEDIATION_FIXTURES and len(clean_after_failed) == 0,
         "opc_valid_count": len(cases) - len(opc_failed),
@@ -447,17 +790,36 @@ def _evaluate_remediation_runtime(cases: list[dict], runtime_key: str) -> dict:
         "canary_total": len(canary_rows),
         "canary_survived_ids": canary_survived,
         "all_4_canaries_purged": len(canary_rows) == EXPECTED_CANARY_FIXTURES and len(canary_survived) == 0,
-        "raw_xml_purged_count": len(leak_rows) - len(raw_secret_survived),
+        "raw_xml_purged_count": len(leak_rows) - len(raw_secret_failed),
         "leak_total": len(leak_rows),
-        "raw_xml_survived_ids": raw_secret_survived,
-        "all_10_raw_secrets_purged": len(leak_rows) == EXPECTED_LEAK_FIXTURES and len(raw_secret_survived) == 0,
-        "visible_preserved_count": len(cases) - len(visible_lost),
-        "visible_lost_ids": visible_lost,
-        "all_12_visible_preserved": len(cases) == EXPECTED_TOTAL_REMEDIATION_FIXTURES and len(visible_lost) == 0,
-        "clean_controls_untouched_count": len(clean_rows) - len(clean_ctrl_mutated),
+        "raw_xml_failed_ids": raw_secret_failed,
+        "all_10_raw_secrets_purged": len(leak_rows) == EXPECTED_LEAK_FIXTURES and len(raw_secret_failed) == 0,
+        "doc_slide_visible_preserved_count": len(doc_slide_rows) - len(doc_slide_visible_lost),
+        "doc_slide_total": len(doc_slide_rows),
+        "doc_slide_visible_lost_ids": doc_slide_visible_lost,
+        "all_9_doc_slide_visible_text_preserved": (
+            len(doc_slide_rows) == EXPECTED_DOC_SLIDE_FIXTURES and len(doc_slide_visible_lost) == 0
+        ),
+        "xlsx_total": len(xlsx_rows),
+        "xlsx_baseline_formulas_intact_count": len(xlsx_rows) - len(xlsx_baseline_formula_failed),
+        "xlsx_baseline_formula_failed_ids": xlsx_baseline_formula_failed,
+        "all_3_xlsx_baseline_formulas_intact": (
+            len(xlsx_rows) == EXPECTED_XLSX_FIXTURES and len(xlsx_baseline_formula_failed) == 0
+        ),
+        "non_hidden_xlsx_formulas_intact_count": len(non_hidden_xlsx_rows) - len(non_hidden_xlsx_formula_failed),
+        "non_hidden_xlsx_total": len(non_hidden_xlsx_rows),
+        "non_hidden_xlsx_formula_failed_ids": non_hidden_xlsx_formula_failed,
+        "all_2_non_hidden_xlsx_formulas_intact": (
+            len(non_hidden_xlsx_rows) == EXPECTED_NON_HIDDEN_XLSX_FIXTURES and len(non_hidden_xlsx_formula_failed) == 0
+        ),
+        "xlsx_formulas_intact_after_count": len(xlsx_rows) - len(xlsx_broken_dep_after_ids),
+        "xlsx_broken_formula_dependency_ids": xlsx_broken_dep_after_ids,
+        "clean_controls_content_unchanged_count": len(clean_rows) - len(clean_ctrl_mutated),
         "clean_control_total": len(clean_rows),
         "clean_control_mutated_ids": clean_ctrl_mutated,
-        "all_2_clean_controls_untouched": len(clean_rows) == EXPECTED_CLEAN_CONTROLS and len(clean_ctrl_mutated) == 0,
+        "all_2_clean_controls_content_unchanged": (
+            len(clean_rows) == EXPECTED_CLEAN_CONTROLS and len(clean_ctrl_mutated) == 0
+        ),
     }
 
 
@@ -476,6 +838,7 @@ def build_ooxml_remediation_summary(
 
     bit_exact_matches = sum(1 for r in case_rows if r["bit_exact_output_parity"])
     divergent_output_ids = [r["id"] for r in case_rows if not r["bit_exact_output_parity"]]
+    warnings_divergent_ids = [r["id"] for r in case_rows if r["node"].get("warnings") != r["python"].get("warnings")]
 
     node_inv = _evaluate_remediation_runtime(case_rows, "node")
     py_inv = _evaluate_remediation_runtime(case_rows, "python")
@@ -491,12 +854,16 @@ def build_ooxml_remediation_summary(
     )
 
     gate_keys = (
+        "all_12_baseline_classifications_matched",
+        "all_12_expect_changed_matched",
         "all_12_clean_after",
         "all_12_opc_valid",
         "all_4_canaries_purged",
         "all_10_raw_secrets_purged",
-        "all_12_visible_preserved",
-        "all_2_clean_controls_untouched",
+        "all_9_doc_slide_visible_text_preserved",
+        "all_3_xlsx_baseline_formulas_intact",
+        "all_2_non_hidden_xlsx_formulas_intact",
+        "all_2_clean_controls_content_unchanged",
     )
     node_gate_ok = all(node_inv[k] for k in gate_keys)
     py_gate_ok = all(py_inv[k] for k in gate_keys)
@@ -520,6 +887,7 @@ def build_ooxml_remediation_summary(
         "bit_exact_output_matches": bit_exact_matches,
         "bit_exact_output_rate": f"{bit_exact_matches}/{total}",
         "divergent_output_ids": divergent_output_ids,
+        "warnings_divergent_ids": warnings_divergent_ids,
         "node_invariants": node_inv,
         "python_invariants": py_inv,
         "verification_checks": verification_checks,
@@ -535,9 +903,13 @@ def _run_runtime_sanitize_case(
     ext: str,
     in_bytes: int,
     in_sha256: str,
+    in_member_map: dict[str, bytes],
+    baseline_forbidden_present: bool,
+    before_content_check: dict,
     canary: str | None,
     forbidden_substrings: tuple[str, ...],
-    required_visible_substrings: tuple[str, ...],
+    required_visible_texts: tuple[str, ...],
+    required_formulas: tuple[str, ...],
     node_san_bin: Path,
     node_aud_bin: Path,
     py_src_dir: Path,
@@ -581,8 +953,8 @@ def _run_runtime_sanitize_case(
     out_bytes = out_path.read_bytes()
     out_sha256 = hashlib.sha256(out_bytes).hexdigest()
 
-    # 2. Fresh OPC/XML integrity check on sanitized output
-    after_opc_status = p2.verify_ooxml_opc_integrity(out_path)
+    # 2. Fresh OPC/XML integrity check on sanitized output (format-bound)
+    after_opc_status = p2.verify_ooxml_opc_integrity(out_path, expected_format=ext)
 
     # 3. Independent post-sanitization re-audit
     if runtime == "node":
@@ -600,14 +972,23 @@ def _run_runtime_sanitize_case(
             else None
         )
 
-    # 4. Independent raw XML/rels scan for purged secrets & preserved visible content
-    purged_ok, leaked_found, visible_ok, missing_visible = _scan_ooxml_text_parts(
-        out_path, forbidden_substrings, required_visible_substrings
+    # 4. Independent raw XML/rels scan for purged baseline secrets
+    leaked_found = _scan_raw_ooxml_markers(out_path, forbidden_substrings)
+    purged_ok = baseline_forbidden_present and (len(leaked_found) == 0)
+
+    # 5. Independent XML-element-aware visible text & Excel formula/dependency verification
+    after_content = _inspect_ooxml_visible_content_and_formulas(
+        out_path, ext, required_visible_texts, required_formulas
     )
+
+    # 6. Independent decompressed ZIP member-map equality (for clean-control verification)
+    out_member_map = _read_zip_member_map(out_path)
+    decompressed_unchanged = out_member_map == in_member_map
 
     return (
         {
             "changed": san_validated["changed"],
+            "decompressed_package_content_unchanged": decompressed_unchanged,
             "bytes_before": in_bytes,
             "bytes_after": len(out_bytes),
             "bytes_delta": len(out_bytes) - in_bytes,
@@ -620,12 +1001,20 @@ def _run_runtime_sanitize_case(
             "after_findings": list(after_struct["findings"]),
             "after_canary_found": after_canary,
             "after_opc_xml_status": after_opc_status,
+            "baseline_forbidden_markers_present": baseline_forbidden_present,
             "raw_xml_secrets_purged": purged_ok,
             "raw_xml_leaked_substrings": leaked_found,
-            "visible_content_preserved": visible_ok,
-            "missing_visible_substrings": missing_visible,
+            "visible_text_preserved": after_content["visible_text_preserved"],
+            "missing_visible_texts": after_content["missing_visible_texts"],
+            "before_formulas_executable_intact": before_content_check["formulas_executable_intact"],
+            "after_formulas_present": after_content["formulas_present"],
+            "after_missing_formulas": after_content["missing_formulas"],
+            "after_broken_formula_dependencies": after_content["broken_formula_dependencies"],
+            "after_formulas_executable_intact": after_content["formulas_executable_intact"],
+            "after_full_calc_on_load": after_content["full_calc_on_load"],
             "operations_applied": dict(san_validated["operations_applied"]),
             "parts_removed": list(san_validated["parts_removed"]),
+            "warnings": list(san_validated["warnings"]),
         },
         out_bytes,
     )
@@ -653,6 +1042,12 @@ def run_ooxml_remediation_study(
             f"REMEDIATION_SPECS must match the {EXPECTED_TOTAL_REMEDIATION_FIXTURES} canonical remediation IDs "
             f"({sorted(EXPECTED_REMEDIATION_IDS)!r}), got {spec_ids!r}"
         )
+    for spec in REMEDIATION_SPECS:
+        cid, _suite, _ext, group, expect_changed, _can, forbidden, _vis, _form, _allow_loss = spec
+        if group == "clean_control" and (expect_changed or len(forbidden) != 0):
+            raise RuntimeError(f"Clean control {cid} must declare expect_changed=False and zero forbidden markers")
+        if group != "clean_control" and (not expect_changed or len(forbidden) == 0):
+            raise RuntimeError(f"Leak fixture {cid} must declare expect_changed=True and >=1 forbidden marker")
 
     archived_rows, _ = p2._load_archived_ooxml_corpus(fixtures_jsonl_path=fixtures_jsonl_path, corpus_dir=corpus_dir)
     archived_by_id = {r["id"]: r for r in archived_rows}
@@ -668,7 +1063,18 @@ def run_ooxml_remediation_study(
     case_rows: list[dict] = []
     with tempfile.TemporaryDirectory() as td:
         td_path = Path(td)
-        for cid, suite, ext, group, expect_changed, canary, forbidden, required_vis in REMEDIATION_SPECS:
+        for (
+            cid,
+            suite,
+            ext,
+            group,
+            expect_changed,
+            canary,
+            forbidden,
+            required_vis,
+            required_formulas,
+            allow_hidden_dep_loss,
+        ) in REMEDIATION_SPECS:
             if suite == "archived_corpus":
                 in_path = archived_by_id[cid]["path"]
                 in_raw = in_path.read_bytes()
@@ -678,10 +1084,28 @@ def run_ooxml_remediation_study(
                 in_path.write_bytes(in_raw)
 
             in_sha = hashlib.sha256(in_raw).hexdigest()
-            in_opc = p2.verify_ooxml_opc_integrity(in_path)
+            in_opc = p2.verify_ooxml_opc_integrity(in_path, expected_format=ext)
             if in_opc != "ok":
                 raise RuntimeError(f"Input fixture {cid} failed OPC/XML check: {in_opc}")
 
+            # P1-1: Mandatory baseline check — every configured forbidden marker MUST exist before sanitization
+            baseline_forbidden_present = _verify_baseline_markers(in_path, cid, forbidden)
+
+            # P1-2: Baseline XML-element visible text & formula dependency verification
+            before_content = _inspect_ooxml_visible_content_and_formulas(
+                in_path, ext, required_vis, required_formulas
+            )
+            if not before_content["visible_text_preserved"]:
+                raise RuntimeError(
+                    f"Baseline fixture {cid} missing required visible text(s): {before_content['missing_visible_texts']!r}"
+                )
+            if not before_content["formulas_executable_intact"]:
+                raise RuntimeError(
+                    f"Baseline fixture {cid} failed baseline formula integrity: "
+                    f"missing={before_content['missing_formulas']!r}, broken={before_content['broken_formula_dependencies']!r}"
+                )
+
+            in_member_map = _read_zip_member_map(in_path)
             out_node = td_path / f"{cid}.sanitized.node.{ext}"
             out_py = td_path / f"{cid}.sanitized.py.{ext}"
 
@@ -692,9 +1116,13 @@ def run_ooxml_remediation_study(
                 ext,
                 len(in_raw),
                 in_sha,
+                in_member_map,
+                baseline_forbidden_present,
+                before_content,
                 canary,
                 forbidden,
                 required_vis,
+                required_formulas,
                 node_san_resolved,
                 node_aud_resolved,
                 py_dir,
@@ -706,9 +1134,13 @@ def run_ooxml_remediation_study(
                 ext,
                 len(in_raw),
                 in_sha,
+                in_member_map,
+                baseline_forbidden_present,
+                before_content,
                 canary,
                 forbidden,
                 required_vis,
+                required_formulas,
                 node_san_resolved,
                 node_aud_resolved,
                 py_dir,
@@ -721,6 +1153,7 @@ def run_ooxml_remediation_study(
                 "format": ext,
                 "group": group,
                 "expect_changed": expect_changed,
+                "allow_hidden_sheet_dep_loss": allow_hidden_dep_loss,
                 "expected_canary": canary,
                 "before_bytes": len(in_raw),
                 "before_sha256_12": in_sha[:12],
@@ -736,9 +1169,11 @@ def run_ooxml_remediation_study(
             "100% deterministic, zero-PII synthetic OOXML corpus (5 archived DOCX/XLSX/PPTX corpus fixtures verified "
             "against data/fixtures.jsonl + 7 Phase 2 adversarial/control fixtures). Runs both zero-dependency sanitizers "
             "(Node.js ESM bin/sophon-ooxml-sanitize.mjs and isolated Python 3 stdlib sophon_pdf_audit.ooxml_sanitize) "
-            f"under --preset {SANITIZE_PRESET}, then independently verifies bit-exact output ZIP parity, fresh OPC/XML "
-            "integrity, post-sanitization security re-audit + explicit --canary purge, raw XML member scan, visible "
-            "text/formula preservation, and clean-control non-modification."
+            f"under --preset {SANITIZE_PRESET}, then independently verifies bit-exact output ZIP parity between runtimes, "
+            "format-bound OPC/XML integrity, baseline risk/change classification, post-sanitization security re-audit + "
+            "explicit --canary purge, baseline-confirmed raw XML/rels secret purge, XML-element-aware visible text & "
+            "formula/cross-sheet dependency integrity (explicitly reporting hidden-sheet formula dependency loss), and "
+            "decompressed package-content equality on clean controls."
         ),
         "candidate_label": candidate_ref,
         "node_provenance": node_prov,
@@ -758,12 +1193,16 @@ def run_ooxml_remediation_study(
 
 def _format_remediation_metrics(inv: dict) -> str:
     return (
+        f"`{inv['baseline_classification_matched_count']}/{inv['total_cases']}` baseline class, "
+        f"`{inv['expect_changed_matched_count']}/{inv['total_cases']}` change status, "
         f"`{inv['after_clean_count']}/{inv['total_cases']}` clean after, "
         f"`{inv['opc_valid_count']}/{inv['total_cases']}` OPC ok, "
         f"`{inv['canaries_purged_count']}/{inv['canary_total']}` canaries purged, "
-        f"`{inv['raw_xml_purged_count']}/{inv['leak_total']}` raw XML purged, "
-        f"`{inv['visible_preserved_count']}/{inv['total_cases']}` visible preserved, "
-        f"`{inv['clean_controls_untouched_count']}/{inv['clean_control_total']}` clean controls untouched"
+        f"`{inv['raw_xml_purged_count']}/{inv['leak_total']}` baseline-verified raw XML purged, "
+        f"`{inv['doc_slide_visible_preserved_count']}/{inv['doc_slide_total']}` DOCX/PPTX visible text, "
+        f"`{inv['xlsx_formulas_intact_after_count']}/{inv['xlsx_total']}` XLSX formulas intact "
+        f"(`{inv['non_hidden_xlsx_formulas_intact_count']}/{inv['non_hidden_xlsx_total']}` non-hidden-sheet), "
+        f"`{inv['clean_controls_content_unchanged_count']}/{inv['clean_control_total']}` clean controls package-content unchanged"
     )
 
 
@@ -793,15 +1232,25 @@ def render_ooxml_remediation_markdown(report: dict) -> str:
     node_digest_label = "7-file HEAD-verified digest" if np.get("tracked_head_verified") is True else "7-file unverified digest"
     py_digest_label = "HEAD-verified package digest" if pp.get("tracked_head_verified") is True else "unverified package digest"
 
+    ni = s["node_invariants"]
     if s["bit_exact_output_matches"] == s["total_fixtures"] and s.get("verification_passed"):
-        ni = s["node_invariants"]
+        dep_note = (
+            f"; `{ni['xlsx_formulas_intact_after_count']}/{ni['xlsx_total']}` XLSX workbooks retain fully intact "
+            f"executable formulas (`{', '.join(ni['xlsx_broken_formula_dependency_ids'])}` loses its cross-sheet "
+            "dependency when its referenced `veryHidden` worksheet is deleted under `strict_clean`, documented below)"
+            if ni.get("xlsx_broken_formula_dependency_ids")
+            else f", and `{ni['xlsx_formulas_intact_after_count']}/{ni['xlsx_total']}` XLSX workbooks retain intact executable formulas"
+        )
         lead = (
             f"All **{s['bit_exact_output_rate']}** sanitized OOXML archives (DOCX, XLSX, PPTX) produced **byte-for-byte identical ZIP output** "
             f"across the zero-dependency Node.js ESM and Python 3 stdlib sanitizers (`--preset {s['preset']}`), reducing all "
             f"**{s['leak_fixtures']}/{s['leak_fixtures']}** leak-bearing fixtures to `clean (0 findings)` with "
             f"`{ni['canaries_purged_count']}/{ni['canary_total']}` canaries purged, "
-            f"`{ni['opc_valid_count']}/{s['total_fixtures']}` OPC/XML-valid outputs, and "
-            f"`{ni['visible_preserved_count']}/{s['total_fixtures']}` visible text/formula preservation."
+            f"`{ni['raw_xml_purged_count']}/{ni['leak_total']}` baseline-confirmed raw XML markers purged, "
+            f"`{ni['opc_valid_count']}/{s['total_fixtures']}` format-bound OPC/XML-valid outputs, "
+            f"`{ni['doc_slide_visible_preserved_count']}/{ni['doc_slide_total']}` DOCX/PPTX visible text elements preserved, "
+            f"and `{ni['clean_controls_content_unchanged_count']}/{ni['clean_control_total']}` clean controls with unchanged "
+            f"decompressed package content (`changed=false`){dep_note}."
         )
     elif s["bit_exact_output_matches"] == s["total_fixtures"]:
         failed_gates = [k for k, v in checks.items() if not v]
@@ -833,21 +1282,25 @@ def render_ooxml_remediation_markdown(report: dict) -> str:
         f"| Total fixtures sanitized (`{s['leak_fixtures']}` leak-bearing + `{s['clean_control_fixtures']}` clean controls; expected `{EXPECTED_TOTAL_REMEDIATION_FIXTURES}`) | **`{s['total_fixtures']}`** (`{'PASS' if checks.get('expected_12_fixture_corpus_complete') else 'FAIL'}`) |",
         f"| Same clean tracked Git HEAD (`node` == `python`, `dirty=false`, HEAD bytes verified) | `{'PASS' if provenance_gate_ok else 'FAIL'}` |",
         f"| Bit-exact sanitized ZIP archive parity (Node SHA-256 == Python SHA-256) | **`{s['bit_exact_output_rate']}`** |",
-        f"| Divergent sanitized outputs | {div_list} |",
+        f"| Divergent sanitized outputs (Node vs. Python) | {div_list} |",
         f"| Node CLI measured remediation ({_format_remediation_metrics(s['node_invariants'])}) | `{'PASS' if checks.get('node_all_remediation_invariants_passed') else 'FAIL'}` |",
         f"| Python stdlib CLI measured remediation ({_format_remediation_metrics(s['python_invariants'])}) | `{'PASS' if checks.get('python_all_remediation_invariants_passed') else 'FAIL'}` |",
         f"| Overall OOXML remediation verification gate | {gate_badge} |",
         "",
         f"## 2. Before-vs-After Sanitization Matrix ({s['total_fixtures']} Fixtures)",
         "",
-        "| Case ID | Format · Group | Before (`risk` / `findings`) | After (`risk` / `findings`) | Canary (Before → After) | Bytes (Before → After) | Visible & OPC | Bit-Exact ZIP Parity |",
+        "| Case ID | Format · Group | Before (`risk` / `findings`) | After (`risk` / `findings`) | Canary (Before → After) | Bytes (Before → After) | Content, Formula & OPC | Bit-Exact ZIP Parity |",
         "| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
 
     for r in report["cases"]:
         n = r["node"]
         p = r["python"]
-        before_cell = f"`{n['before_risk_level']}` ({n['before_findings_count']})"
+        before_cell = (
+            f"`{n['before_risk_level']}` ({n['before_findings_count']})"
+            if (n["before_risk_level"] == p["before_risk_level"] and n["before_findings_count"] == p["before_findings_count"])
+            else f"N:`{n['before_risk_level']}`({n['before_findings_count']}) / P:`{p['before_risk_level']}`({p['before_findings_count']})"
+        )
         after_cell = (
             f"`{n['after_risk_level']}` ({n['after_findings_count']})"
             if (n["after_risk_level"] == p["after_risk_level"] and n["after_findings_count"] == p["after_findings_count"])
@@ -862,23 +1315,88 @@ def render_ooxml_remediation_markdown(report: dict) -> str:
         delta = n["bytes_delta"]
         sign = "+" if delta > 0 else ""
         bytes_cell = f"`{r['before_bytes']}` → `{n['bytes_after']}` ({sign}{delta})"
-        vis_opc_ok = (
-            n["visible_content_preserved"]
-            and p["visible_content_preserved"]
-            and n["after_opc_xml_status"] == "ok"
-            and p["after_opc_xml_status"] == "ok"
+
+        opc_ok = n["after_opc_xml_status"] == "ok" and p["after_opc_xml_status"] == "ok"
+        purge_ok = (
+            n.get("baseline_forbidden_markers_present") is True
+            and p.get("baseline_forbidden_markers_present") is True
             and n["raw_xml_secrets_purged"]
             and p["raw_xml_secrets_purged"]
         )
-        vis_cell = "**OK**" if vis_opc_ok else "**FAIL**"
+        if r["format"] in ("docx", "pptx"):
+            content_ok = n["visible_text_preserved"] and p["visible_text_preserved"]
+            extra_ok = (
+                n["decompressed_package_content_unchanged"] and p["decompressed_package_content_unchanged"]
+                if r["group"] == "clean_control"
+                else True
+            )
+            if opc_ok and purge_ok and content_ok and extra_ok:
+                vis_cell = "**OK** (pkg unchanged)" if r["group"] == "clean_control" else "**OK**"
+            else:
+                vis_cell = "**FAIL**"
+        else:
+            # XLSX
+            broken_n = n.get("after_broken_formula_dependencies") or []
+            broken_p = p.get("after_broken_formula_dependencies") or []
+            extra_ok = (
+                n["decompressed_package_content_unchanged"] and p["decompressed_package_content_unchanged"]
+                if r["group"] == "clean_control"
+                else True
+            )
+            if opc_ok and purge_ok and extra_ok and n["after_formulas_executable_intact"] and p["after_formulas_executable_intact"]:
+                vis_cell = "**OK** (pkg unchanged)" if r["group"] == "clean_control" else "**OK**"
+            elif opc_ok and purge_ok and r.get("allow_hidden_sheet_dep_loss") and (broken_n or broken_p):
+                miss_sheets = sorted({d["missing_sheet"] for d in (broken_n + broken_p)})
+                vis_cell = f"**OPC OK · DEP LOST** (`{', '.join(miss_sheets)}`)"
+            else:
+                vis_cell = "**FAIL**"
+
         par_cell = f"**BIT-EXACT** (`{n['after_sha256_12']}`)" if r["bit_exact_output_parity"] else f"**DIFF** (`{n['after_sha256_12']}` vs `{p['after_sha256_12']}`)"
         lines.append(
             f"| `{r['id']}` | `{r['format']}` · `{r['group']}` | {before_cell} | {after_cell} | {can_cell} | {bytes_cell} | {vis_cell} | {par_cell} |"
         )
 
+    # Documented remediation trade-offs, clean-control container normalization, and sanitizer warnings
     lines.extend([
         "",
-        "## 3. Reproduce Locally",
+        "## 3. Documented Remediation Trade-Offs, Warnings & Measurement Boundaries",
+        "",
+    ])
+    dep_loss_cases = [
+        r for r in report["cases"]
+        if (r["node"].get("after_broken_formula_dependencies") or r["python"].get("after_broken_formula_dependencies"))
+    ]
+    if dep_loss_cases:
+        for r in dep_loss_cases:
+            deps = r["node"].get("after_broken_formula_dependencies") or r["python"].get("after_broken_formula_dependencies")
+            dep_desc = "; ".join(f"`{d['sheet']}!{d['cell']}` formula `{d['formula']}` → deleted sheet `{d['missing_sheet']}`" for d in deps)
+            fcol = r["node"].get("after_full_calc_on_load")
+            warn_cnt = len(r["node"].get("warnings") or [])
+            lines.append(
+                f"- **Cross-sheet formula dependency loss (`{r['id']}`)**: Removing the `veryHidden` worksheet under `--preset {s['preset']}` "
+                f"eliminates the hidden canary and produces an OPC-valid workbook, but leaves dangling formula dependency {dep_desc} "
+                f"(with `fullCalcOnLoad={str(bool(fcol)).lower()}` and `{warn_cnt}` sanitizer warning(s) emitted). Spreadsheet engines recalculate "
+                "this cell to `#REF!` on open; the cached `<v>` value alone does not establish live formula continuity."
+            )
+    else:
+        lines.append("- **Cross-sheet formula dependencies**: All 3/3 XLSX workbooks retained intact formula dependencies after sanitization.")
+
+    warn_cases = [r for r in report["cases"] if r["node"].get("warnings") or r["python"].get("warnings")]
+    for r in warn_cases:
+        ws = r["node"].get("warnings") or r["python"].get("warnings")
+        lines.append(
+            f"- **Sanitizer warning (`{r['id']}`)**: " + " | ".join(f"`{w}`" for w in ws)
+        )
+
+    lines.append(
+        "- **Clean-control container normalization (`XLSX-01`, `OOXML-ADV-DOCX-CLEAN-STRIPPED`)**: Both clean controls report `changed=false` "
+        "and preserve **100% identical decompressed ZIP member names and byte contents** before vs. after sanitization; container ZIP headers/timestamps "
+        "are deterministically normalized on rewrite so output archive bytes differ from the input archive while remaining **bit-exact** between Node.js and Python."
+    )
+
+    lines.extend([
+        "",
+        "## 4. Reproduce Locally",
         "",
         f"Recorded host environment: {tool_summary}." if tool_summary else "Requires `python3` and `node` on `PATH`.",
         "",

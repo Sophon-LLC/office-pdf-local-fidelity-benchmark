@@ -55,11 +55,12 @@ VALID_OOXML_FORMATS = frozenset({"docx", "xlsx", "pptx"})
 OPC_CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
 OPC_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 OFFICE_DOC_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"
-VALID_MAIN_DOC_CONTENT_TYPES = frozenset({
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
-})
+MAIN_DOC_CONTENT_TYPE_BY_FORMAT = {
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+}
+VALID_MAIN_DOC_CONTENT_TYPES = frozenset(MAIN_DOC_CONTENT_TYPE_BY_FORMAT.values())
 
 EXPECTED_CORPUS_OOXML_COUNT = 17
 EXPECTED_ADV_OOXML_COUNT = 7
@@ -301,8 +302,16 @@ def _resolve_opc_rel_target(rels_part_name: str, target: str) -> str:
     return posixpath.normpath(posixpath.join(base_dir, target))
 
 
-def verify_ooxml_opc_integrity(path: Path) -> str:
+def verify_ooxml_opc_integrity(path: Path, expected_format: str | None = None) -> str:
     """Run fresh ZIP CRC, OPC root/content-type, relationship-target, and XML well-formedness checks."""
+    fmt = expected_format
+    if fmt is None:
+        ext = path.suffix.lstrip(".").lower()
+        if ext in MAIN_DOC_CONTENT_TYPE_BY_FORMAT:
+            fmt = ext
+    if fmt is not None and fmt not in MAIN_DOC_CONTENT_TYPE_BY_FORMAT:
+        return f"unsupported_ooxml_format:{fmt}"
+
     try:
         with zipfile.ZipFile(path, "r") as zf:
             bad = zf.testzip()
@@ -337,14 +346,20 @@ def verify_ooxml_opc_integrity(path: Path) -> str:
             has_office_doc = False
             for rel in root_rels.findall(f"{{{OPC_REL_NS}}}Relationship"):
                 if rel.attrib.get("Type") == OFFICE_DOC_REL_TYPE:
-                    if (rel.attrib.get("TargetMode") or "").lower() == "external":
+                    target_mode = rel.attrib.get("TargetMode")
+                    if target_mode is not None and target_mode not in ("Internal", "External"):
+                        return f"invalid_office_document_target_mode:{target_mode}"
+                    if target_mode == "External":
                         return "external_office_document_relationship"
                     target = rel.attrib.get("Target") or ""
                     resolved_t = _resolve_opc_rel_target("_rels/.rels", target)
                     if resolved_t not in name_set:
                         return f"missing_office_document_target:{target}"
                     main_ct = override_types.get(resolved_t, "")
-                    if main_ct not in VALID_MAIN_DOC_CONTENT_TYPES:
+                    if fmt is not None:
+                        if main_ct != MAIN_DOC_CONTENT_TYPE_BY_FORMAT[fmt]:
+                            return f"mismatched_office_document_content_type:{fmt}:{resolved_t}:{main_ct}"
+                    elif main_ct not in VALID_MAIN_DOC_CONTENT_TYPES:
                         return f"invalid_office_document_content_type:{resolved_t}:{main_ct}"
                     has_office_doc = True
             if not has_office_doc:
@@ -359,7 +374,10 @@ def verify_ooxml_opc_integrity(path: Path) -> str:
                     if r_root.tag != f"{{{OPC_REL_NS}}}Relationships":
                         return f"invalid_rels_tag:{name}"
                     for rel in r_root.findall(f"{{{OPC_REL_NS}}}Relationship"):
-                        if (rel.attrib.get("TargetMode") or "").lower() == "external":
+                        target_mode = rel.attrib.get("TargetMode")
+                        if target_mode is not None and target_mode not in ("Internal", "External"):
+                            return f"invalid_rel_target_mode:{name}:{target_mode}"
+                        if target_mode == "External":
                             continue
                         target = rel.attrib.get("Target") or ""
                         if not target:
@@ -1230,7 +1248,7 @@ def run_ooxml_hidden_data_parity_study(
 
     # 1. All 17 archived OOXML corpus fixtures (fresh OPC/XML integrity check on every file)
     for rec in archived_rows:
-        opc_status = verify_ooxml_opc_integrity(rec["path"])
+        opc_status = verify_ooxml_opc_integrity(rec["path"], expected_format=rec["format"])
         if opc_status != "ok":
             raise RuntimeError(f"Archived OOXML fixture {rec['id']} failed OPC/XML check: {opc_status}")
         node_out = _run_ooxml_runtime_case(
@@ -1267,7 +1285,7 @@ def run_ooxml_hidden_data_parity_study(
             payload = adv_blobs[aid]
             fp = td_path / f"{aid}.{ext}"
             fp.write_bytes(payload)
-            opc_status = verify_ooxml_opc_integrity(fp)
+            opc_status = verify_ooxml_opc_integrity(fp, expected_format=ext)
             if opc_status != "ok":
                 raise RuntimeError(f"Adversarial OOXML fixture {aid} failed OPC/XML check: {opc_status}")
             node_out = _run_ooxml_runtime_case(fp, "node", node_resolved, ext, exp_canary, len(payload))

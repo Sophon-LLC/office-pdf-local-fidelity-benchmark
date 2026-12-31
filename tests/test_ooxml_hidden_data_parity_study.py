@@ -171,7 +171,39 @@ class OoxmlHiddenDataParityStudyTest(unittest.TestCase):
                 ooxml_study._copy_zip_with_edits(EXISTING_DOCX, {"_rels/.rels": wrong_rels.encode("utf-8")})
             )
             self.assertTrue(
-                ooxml_study.verify_ooxml_opc_integrity(wrong_ct_zip).startswith("invalid_office_document_content_type:")
+                ooxml_study.verify_ooxml_opc_integrity(wrong_ct_zip, expected_format="docx").startswith(
+                    "mismatched_office_document_content_type:docx:"
+                )
+            )
+
+            # PR#5 R1 P2-4: unknown TargetMode and cross-format main ContentType (DOCX declaring XLSX main CT) MUST fail
+            unk_mode_zip = Path(td) / "unknown-targetmode.docx"
+            unk_rels = orig_rels.replace(
+                'Target="word/document.xml"/>',
+                'Target="word/document.xml" TargetMode="Unknown"/>',
+            )
+            unk_mode_zip.write_bytes(
+                ooxml_study._copy_zip_with_edits(EXISTING_DOCX, {"_rels/.rels": unk_rels.encode("utf-8")})
+            )
+            self.assertEqual(
+                ooxml_study.verify_ooxml_opc_integrity(unk_mode_zip, expected_format="docx"),
+                "invalid_office_document_target_mode:Unknown",
+            )
+
+            cross_fmt_zip = Path(td) / "docx-with-xlsx-ct.docx"
+            with zipfile.ZipFile(EXISTING_DOCX, "r") as zf:
+                orig_ct = zf.read("[Content_Types].xml").decode("utf-8")
+            bad_ct = orig_ct.replace(
+                ooxml_study.MAIN_DOC_CONTENT_TYPE_BY_FORMAT["docx"],
+                ooxml_study.MAIN_DOC_CONTENT_TYPE_BY_FORMAT["xlsx"],
+            )
+            cross_fmt_zip.write_bytes(
+                ooxml_study._copy_zip_with_edits(EXISTING_DOCX, {"[Content_Types].xml": bad_ct.encode("utf-8")})
+            )
+            self.assertTrue(
+                ooxml_study.verify_ooxml_opc_integrity(cross_fmt_zip, expected_format="docx").startswith(
+                    "mismatched_office_document_content_type:docx:"
+                )
             )
 
     def test_archived_corpus_17_fixtures_identity_and_opc_integrity(self):

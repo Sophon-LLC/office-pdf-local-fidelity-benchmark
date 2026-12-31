@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit, fail-closed sanitizer contract, tracked-HEAD, mutation, exit-code, and live OOXML remediation study tests."""
+"""Unit, baseline-marker, XML-element preservation, formula-dependency, contract, mutation, and live OOXML remediation tests."""
 import copy
 import hashlib
 import json
@@ -8,17 +8,20 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
+import run_ooxml_hidden_data_parity_study as p2  # noqa: E402
 import run_ooxml_remediation_study as rem  # noqa: E402
 
 EXISTING_DOCX = Path(ROOT) / "corpus" / "DOCX-01-headings-hierarchy.docx"
 EXISTING_DOCX_RAW = EXISTING_DOCX.read_bytes()
 EXISTING_DOCX_SHA = hashlib.sha256(EXISTING_DOCX_RAW).hexdigest()
+EXISTING_XLSX = Path(ROOT) / "corpus" / "XLSX-01-core-formulas-sum-if.xlsx"
 
 
 class OoxmlRemediationStudyTest(unittest.TestCase):
@@ -41,6 +44,143 @@ class OoxmlRemediationStudyTest(unittest.TestCase):
                         candidate_ref="test",
                         write_reports=False,
                     )
+
+    def test_all_10_leak_fixtures_actually_contain_configured_baseline_markers_and_visible_elements(self):
+        """PR#5 R1 P1-1 regression: every configured forbidden marker and visible/formula baseline MUST exist pre-sanitization."""
+        archived_rows, _ = p2._load_archived_ooxml_corpus()
+        archived_by_id = {r["id"]: r for r in archived_rows}
+        adv_blobs = p2.generate_adversarial_ooxml_blobs()
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            for (
+                cid,
+                suite,
+                ext,
+                group,
+                expect_changed,
+                _canary,
+                forbidden,
+                req_vis,
+                req_formulas,
+                _allow_loss,
+            ) in rem.REMEDIATION_SPECS:
+                if suite == "archived_corpus":
+                    fp = archived_by_id[cid]["path"]
+                else:
+                    fp = td_path / f"{cid}.{ext}"
+                    fp.write_bytes(adv_blobs[cid])
+
+                self.assertEqual(p2.verify_ooxml_opc_integrity(fp, expected_format=ext), "ok", cid)
+                found = rem._scan_raw_ooxml_markers(fp, forbidden)
+                if group == "clean_control":
+                    self.assertFalse(expect_changed, cid)
+                    self.assertEqual(forbidden, (), cid)
+                else:
+                    self.assertTrue(expect_changed, cid)
+                    self.assertGreaterEqual(len(forbidden), 1, cid)
+                    self.assertEqual(
+                        found,
+                        list(forbidden),
+                        f"Unsanitized baseline fixture {cid} is missing configured forbidden marker(s)",
+                    )
+
+                baseline_vis = rem._inspect_ooxml_visible_content_and_formulas(fp, ext, req_vis, req_formulas)
+                self.assertTrue(baseline_vis["visible_text_preserved"], f"{cid}: {baseline_vis['missing_visible_texts']}")
+                self.assertTrue(
+                    baseline_vis["formulas_executable_intact"],
+                    f"{cid}: missing={baseline_vis['missing_formulas']} broken={baseline_vis['broken_formula_dependencies']}",
+                )
+
+            # Negative test: bogus non-existent marker MUST be rejected by baseline verifier
+            self.assertEqual(rem._scan_raw_ooxml_markers(EXISTING_DOCX, ("NONEXISTENT-MARKER-XYZ",)), [])
+            with self.assertRaisesRegex(RuntimeError, r"missing configured forbidden marker"):
+                rem._verify_baseline_markers(EXISTING_DOCX, "DOCX-01", ("NONEXISTENT-MARKER-XYZ",))
+
+    def test_xml_element_formula_and_dependency_verification_rejects_comments_cached_only_and_deleted_sheets(self):
+        """PR#5 R1 P1-2 regression: reject cached-value-only survival, formulas moved to XML comments, and removed sheet deps."""
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+
+            # 1. Baseline XLSX-01 passes strict <f> formula inspection
+            ok_res = rem._inspect_ooxml_visible_content_and_formulas(
+                EXISTING_XLSX, "xlsx", (), ("SUM(A1:C1)", "AVERAGE(A1:C1)")
+            )
+            self.assertTrue(ok_res["formulas_executable_intact"])
+            self.assertEqual(ok_res["broken_formula_dependencies"], [])
+
+            with zipfile.ZipFile(EXISTING_XLSX, "r") as zf:
+                sheet1_orig = zf.read("xl/worksheets/sheet1.xml").decode("utf-8")
+
+            # 2. Cached-value-only survival (<f>SUM(A1:C1)</f> deleted, <v>600</v> kept) MUST FAIL
+            cached_only_xml = sheet1_orig.replace("<f>SUM(A1:C1)</f>", "")
+            cached_only_path = td_path / "cached-only.xlsx"
+            cached_only_path.write_bytes(
+                p2._copy_zip_with_edits(EXISTING_XLSX, {"xl/worksheets/sheet1.xml": cached_only_xml.encode("utf-8")})
+            )
+            res_cached = rem._inspect_ooxml_visible_content_and_formulas(
+                cached_only_path, "xlsx", (), ("SUM(A1:C1)",)
+            )
+            self.assertFalse(res_cached["formulas_present"])
+            self.assertFalse(res_cached["formulas_executable_intact"])
+            self.assertEqual(res_cached["missing_formulas"], ["SUM(A1:C1)"])
+
+            # 3. Formula moved into an XML comment (<!-- SUM(A1:C1) -->) MUST FAIL
+            commented_xml = sheet1_orig.replace("<f>SUM(A1:C1)</f>", "<!-- SUM(A1:C1) -->")
+            commented_path = td_path / "commented-formula.xlsx"
+            commented_path.write_bytes(
+                p2._copy_zip_with_edits(EXISTING_XLSX, {"xl/worksheets/sheet1.xml": commented_xml.encode("utf-8")})
+            )
+            res_comment = rem._inspect_ooxml_visible_content_and_formulas(
+                commented_path, "xlsx", (), ("SUM(A1:C1)",)
+            )
+            self.assertFalse(res_comment["formulas_present"])
+            self.assertFalse(res_comment["formulas_executable_intact"])
+
+            # 4. Removed worksheet dependency (Rates sheet removed from workbook while Summary!A1 keeps <f>Rates!B1*10</f>) MUST be flagged
+            adv_blobs = p2.generate_adversarial_ooxml_blobs()
+            vh_orig = td_path / "vh-orig.xlsx"
+            vh_orig.write_bytes(adv_blobs["OOXML-ADV-XLSX-VERYHIDDEN"])
+            res_vh_before = rem._inspect_ooxml_visible_content_and_formulas(vh_orig, "xlsx", (), ("Rates!B1*10",))
+            self.assertTrue(res_vh_before["formulas_executable_intact"])
+            self.assertEqual(res_vh_before["broken_formula_dependencies"], [])
+
+            with zipfile.ZipFile(vh_orig, "r") as zf:
+                wb_xml = zf.read("xl/workbook.xml").decode("utf-8")
+            wb_no_rates = wb_xml.replace(
+                '<sheet name="Rates" sheetId="2" state="veryHidden" r:id="rIdSheet2"/>',
+                "",
+            )
+            vh_broken = td_path / "vh-broken.xlsx"
+            vh_broken.write_bytes(
+                p2._copy_zip_with_edits(vh_orig, {"xl/workbook.xml": wb_no_rates.encode("utf-8")})
+            )
+            res_vh_broken = rem._inspect_ooxml_visible_content_and_formulas(vh_broken, "xlsx", (), ("Rates!B1*10",))
+            self.assertTrue(res_vh_broken["formulas_present"])
+            self.assertFalse(res_vh_broken["formulas_executable_intact"])
+            self.assertEqual(len(res_vh_broken["broken_formula_dependencies"]), 1)
+            self.assertEqual(res_vh_broken["broken_formula_dependencies"][0]["missing_sheet"], "Rates")
+            self.assertEqual(res_vh_broken["broken_formula_dependencies"][0]["cell"], "A1")
+
+            # 5. String literal containing "FakeSheet!B1" inside formula MUST NOT false-positive as missing sheet
+            self.assertEqual(rem._extract_excel_formula_sheet_refs('IF(A1>0,"FakeSheet!B1","OK")'), [])
+            self.assertEqual(rem._extract_excel_formula_sheet_refs("'Q1 Rates'!B1*10 + Rates!C2"), ["Q1 Rates", "Rates"])
+
+            # 6. DOCX visible text moved into XML comment or <w:vanish/> run MUST FAIL
+            with zipfile.ZipFile(EXISTING_DOCX, "r") as zf:
+                doc_xml = zf.read("word/document.xml").decode("utf-8")
+            doc_commented = doc_xml.replace(
+                "<w:t>1. Executive Architecture Overview</w:t>",
+                "<!-- 1. Executive Architecture Overview --><w:t>Replaced</w:t>",
+            )
+            doc_c_path = td_path / "doc-commented.docx"
+            doc_c_path.write_bytes(
+                p2._copy_zip_with_edits(EXISTING_DOCX, {"word/document.xml": doc_commented.encode("utf-8")})
+            )
+            res_doc_c = rem._inspect_ooxml_visible_content_and_formulas(
+                doc_c_path, "docx", ("1. Executive Architecture Overview",), ()
+            )
+            self.assertFalse(res_doc_c["visible_text_preserved"])
 
     def test_runtime_identity_canonical_sanitize_entrypoint_and_python_isolation(self):
         with self.assertRaisesRegex(RuntimeError, r"canonical Node\.js ESM entrypoint 'bin/sophon-ooxml-sanitize\.mjs'"):
@@ -90,7 +230,7 @@ class OoxmlRemediationStudyTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertEqual(proc.stdout.strip(), "sophon-ooxml-sanitize 1.0")
 
-    def test_validate_sanitize_payload_fails_closed_on_mismatches(self):
+    def test_validate_sanitize_payload_fails_closed_on_mismatches_and_malformed_warnings(self):
         base = {
             "ok": True,
             "valid_document": True,
@@ -111,10 +251,15 @@ class OoxmlRemediationStudyTest(unittest.TestCase):
         }
         res = rem._validate_sanitize_payload(base, EXISTING_DOCX, EXISTING_DOCX, "docx", len(EXISTING_DOCX_RAW), EXISTING_DOCX_SHA)
         self.assertTrue(res["ok"])
-        # Basename-only output (privacy-preserving sanitizer CLI format) is also accepted when SHA-256 & bytes bind
-        base_name_only = {**base, "input_file": EXISTING_DOCX.name, "output_file": EXISTING_DOCX.name}
+        # Basename-only output & valid string warnings accepted
+        base_ok = {
+            **base,
+            "input_file": EXISTING_DOCX.name,
+            "output_file": EXISTING_DOCX.name,
+            "warnings": ["Tracked revisions were resolved using default redline_mode=\"accept_all\"."],
+        }
         self.assertTrue(
-            rem._validate_sanitize_payload(base_name_only, EXISTING_DOCX, EXISTING_DOCX, "docx", len(EXISTING_DOCX_RAW), EXISTING_DOCX_SHA)["ok"]
+            rem._validate_sanitize_payload(base_ok, EXISTING_DOCX, EXISTING_DOCX, "docx", len(EXISTING_DOCX_RAW), EXISTING_DOCX_SHA)["ok"]
         )
 
         bad_mutations = [
@@ -132,10 +277,13 @@ class OoxmlRemediationStudyTest(unittest.TestCase):
             {"input_file": str(Path(ROOT) / "corpus" / "DOCX-02-tracked-changes-and-comments.docx")},
             {"output_file": str(Path(ROOT) / "corpus" / "DOCX-02-tracked-changes-and-comments.docx")},
             {"warnings": "none"},
+            {"warnings": [None, 23, {}]},
+            {"warnings": [""]},
+            {"warnings": ["   "]},
         ]
         for mut in bad_mutations:
             cand = {**base, **mut}
-            with self.assertRaises(RuntimeError):
+            with self.assertRaises(RuntimeError, msg=f"Should reject {mut!r}"):
                 rem._validate_sanitize_payload(cand, EXISTING_DOCX, EXISTING_DOCX, "docx", len(EXISTING_DOCX_RAW), EXISTING_DOCX_SHA)
 
     def test_committed_remediation_artifacts_match_generator_and_mutations(self):
@@ -149,6 +297,19 @@ class OoxmlRemediationStudyTest(unittest.TestCase):
         self.assertTrue(data["same_git_commit"])
         self.assertTrue(data["summary"]["verification_checks"]["tracked_head_sources_verified"])
         self.assertEqual(rem.render_ooxml_remediation_markdown(data), md_committed)
+
+        # Verify P1-2 documented dependency loss and P2-3 DOCX-02 warning are honestly surfaced in committed artifacts
+        vh_case = next(c for c in data["cases"] if c["id"] == "OOXML-ADV-XLSX-VERYHIDDEN")
+        self.assertFalse(vh_case["node"]["after_formulas_executable_intact"])
+        self.assertEqual(vh_case["node"]["after_broken_formula_dependencies"][0]["missing_sheet"], "Rates")
+        self.assertEqual(data["summary"]["node_invariants"]["xlsx_formulas_intact_after_count"], 2)
+        self.assertEqual(data["summary"]["node_invariants"]["xlsx_broken_formula_dependency_ids"], ["OOXML-ADV-XLSX-VERYHIDDEN"])
+        self.assertIn("OPC OK · DEP LOST", md_committed)
+        self.assertIn("#REF!", md_committed)
+
+        docx2_case = next(c for c in data["cases"] if c["id"] == "DOCX-02")
+        self.assertTrue(any("accept_all" in w for w in docx2_case["node"]["warnings"]))
+        self.assertIn("redline_mode=\"accept_all\"", md_committed)
 
         # Mutation 1: canary survives sanitization on OOXML-ADV-XLSX-VERYHIDDEN
         mut_can = copy.deepcopy(data)
@@ -176,16 +337,76 @@ class OoxmlRemediationStudyTest(unittest.TestCase):
         self.assertIn("**OUTPUT PARITY MISMATCH DETECTED**: Only **11/12**", md_div)
         self.assertIn("**DIFF**", md_div)
 
-        # Mutation 3: visible content lost during sanitization
+        # Mutation 3 (P1-1): missing baseline forbidden marker on DOCX-01 fails raw_secrets_purged
+        mut_base_m = copy.deepcopy(data)
+        d1 = next(c for c in mut_base_m["cases"] if c["id"] == "DOCX-01")
+        d1["node"]["baseline_forbidden_markers_present"] = False
+        mut_base_m["summary"], _ = rem.build_ooxml_remediation_summary(
+            mut_base_m["cases"], mut_base_m["node_provenance"], mut_base_m["python_provenance"]
+        )
+        self.assertFalse(mut_base_m["summary"]["verification_passed"])
+        self.assertFalse(mut_base_m["summary"]["node_invariants"]["all_10_raw_secrets_purged"])
+
+        # Mutation 4 (P2-1): DOCX-01 changed=False, DOCX-01 starts clean, XLSX-01 starts high-risk MUST ALL FAIL
+        mut_chg = copy.deepcopy(data)
+        for rt in ("node", "python"):
+            mut_chg["cases"][0][rt]["changed"] = False
+        mut_chg["summary"], _ = rem.build_ooxml_remediation_summary(
+            mut_chg["cases"], mut_chg["node_provenance"], mut_chg["python_provenance"]
+        )
+        self.assertFalse(mut_chg["summary"]["verification_passed"])
+        self.assertEqual(mut_chg["summary"]["node_invariants"]["expect_changed_failed_ids"], ["DOCX-01"])
+
+        mut_bclean = copy.deepcopy(data)
+        for rt in ("node", "python"):
+            mut_bclean["cases"][0][rt]["before_risk_level"] = "clean"
+            mut_bclean["cases"][0][rt]["before_findings_count"] = 0
+        mut_bclean["summary"], _ = rem.build_ooxml_remediation_summary(
+            mut_bclean["cases"], mut_bclean["node_provenance"], mut_bclean["python_provenance"]
+        )
+        self.assertFalse(mut_bclean["summary"]["verification_passed"])
+        self.assertEqual(mut_bclean["summary"]["node_invariants"]["baseline_classification_failed_ids"], ["DOCX-01"])
+
+        mut_xhigh = copy.deepcopy(data)
+        x1 = next(c for c in mut_xhigh["cases"] if c["id"] == "XLSX-01")
+        for rt in ("node", "python"):
+            x1[rt]["before_risk_level"] = "high"
+            x1[rt]["before_findings_count"] = 1
+        mut_xhigh["summary"], _ = rem.build_ooxml_remediation_summary(
+            mut_xhigh["cases"], mut_xhigh["node_provenance"], mut_xhigh["python_provenance"]
+        )
+        self.assertFalse(mut_xhigh["summary"]["verification_passed"])
+        self.assertEqual(mut_xhigh["summary"]["node_invariants"]["baseline_classification_failed_ids"], ["XLSX-01"])
+
+        # Mutation 5 (P2-2): clean control mutating decompressed package content MUST FAIL
+        mut_pkg = copy.deepcopy(data)
+        x1_p = next(c for c in mut_pkg["cases"] if c["id"] == "XLSX-01")
+        x1_p["node"]["decompressed_package_content_unchanged"] = False
+        mut_pkg["summary"], _ = rem.build_ooxml_remediation_summary(
+            mut_pkg["cases"], mut_pkg["node_provenance"], mut_pkg["python_provenance"]
+        )
+        self.assertFalse(mut_pkg["summary"]["verification_passed"])
+        self.assertFalse(mut_pkg["summary"]["node_invariants"]["all_2_clean_controls_content_unchanged"])
+
+        # Mutation 6 (P1-2): visible DOCX text lost or non-hidden XLSX formula broken MUST FAIL
         mut_vis = copy.deepcopy(data)
-        mut_vis["cases"][1]["node"]["visible_content_preserved"] = False
+        mut_vis["cases"][1]["node"]["visible_text_preserved"] = False
         mut_vis["summary"], _ = rem.build_ooxml_remediation_summary(
             mut_vis["cases"], mut_vis["node_provenance"], mut_vis["python_provenance"]
         )
         self.assertFalse(mut_vis["summary"]["verification_passed"])
-        self.assertFalse(mut_vis["summary"]["node_invariants"]["all_12_visible_preserved"])
+        self.assertFalse(mut_vis["summary"]["node_invariants"]["all_9_doc_slide_visible_text_preserved"])
 
-        # Mutation 4: untracked provenance flips heading to Unverified Dual-Runtime Provenance
+        mut_xf = copy.deepcopy(data)
+        x1_f = next(c for c in mut_xf["cases"] if c["id"] == "XLSX-01")
+        x1_f["node"]["after_formulas_executable_intact"] = False
+        mut_xf["summary"], _ = rem.build_ooxml_remediation_summary(
+            mut_xf["cases"], mut_xf["node_provenance"], mut_xf["python_provenance"]
+        )
+        self.assertFalse(mut_xf["summary"]["verification_passed"])
+        self.assertFalse(mut_xf["summary"]["node_invariants"]["all_2_non_hidden_xlsx_formulas_intact"])
+
+        # Mutation 7: untracked provenance flips heading to Unverified Dual-Runtime Provenance
         mut_prov = copy.deepcopy(data)
         mut_prov["python_provenance"]["tracked_head_verified"] = False
         mut_prov["summary"], _ = rem.build_ooxml_remediation_summary(
