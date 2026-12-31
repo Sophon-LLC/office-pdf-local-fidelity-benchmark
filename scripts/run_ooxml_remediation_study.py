@@ -65,6 +65,7 @@ P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 SML_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+WORKSHEET_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
 
 EXPECTED_REMEDIATION_IDS = frozenset({
     "DOCX-01",
@@ -142,7 +143,7 @@ REMEDIATION_SPECS = (
         None,
         (),
         (),
-        ("SUM(A1:C1)", "AVERAGE(A1:C1)"),
+        ("SUM(A1:C1)", "AVERAGE(A1:C1)", 'IF(A2>500,"OK","LOW")'),
         False,
     ),
     (
@@ -166,7 +167,7 @@ REMEDIATION_SPECS = (
         "SYNTH-OOXML-CANARY-CMT-02",
         ("SYNTH-OOXML-CANARY-CMT-02",),
         (),
-        ("SUM(A1:C1)", "AVERAGE(A1:C1)"),
+        ("SUM(A1:C1)", "AVERAGE(A1:C1)", 'IF(A2>500,"OK","LOW")'),
         False,
     ),
     (
@@ -505,18 +506,26 @@ def _inspect_xlsx_visible_and_formulas(zf: zipfile.ZipFile) -> dict:
         return {
             "visible_texts": [],
             "formulas": [],
+            "visible_formula_map": {},
             "broken_formula_dependencies": [],
+            "dangling_sheet_declarations": [],
             "full_calc_on_load": False,
         }
 
     wb = ET.fromstring(zf.read("xl/workbook.xml"))
     wb_rels = ET.fromstring(zf.read("xl/_rels/workbook.xml.rels"))
-    rel_map: dict[str, str] = {}
+    worksheet_rel_map: dict[str, str] = {}
     for rel in wb_rels.findall(f"{{{p2.OPC_REL_NS}}}Relationship"):
         rid = rel.attrib.get("Id")
         target = rel.attrib.get("Target")
-        if rid and target and rel.attrib.get("TargetMode") != "External":
-            rel_map[rid] = p2._resolve_opc_rel_target("xl/_rels/workbook.xml.rels", target)
+        rel_type = rel.attrib.get("Type")
+        if (
+            rid
+            and target
+            and rel.attrib.get("TargetMode") != "External"
+            and rel_type == WORKSHEET_REL_TYPE
+        ):
+            worksheet_rel_map[rid] = p2._resolve_opc_rel_target("xl/_rels/workbook.xml.rels", target)
 
     calc_pr = wb.find(f"{{{SML_NS}}}calcPr")
     full_calc_on_load = (
@@ -529,24 +538,36 @@ def _inspect_xlsx_visible_and_formulas(zf: zipfile.ZipFile) -> dict:
         for si in sst.findall(f"{{{SML_NS}}}si"):
             shared_strings.append("".join(t.text or "" for t in si.iter(f"{{{SML_NS}}}t")))
 
-    all_sheet_names_lower: set[str] = set()
+    resolved_sheet_names_lower: set[str] = set()
+    dangling_sheet_declarations: list[str] = []
     visible_sheets: list[tuple[str, str]] = []
     for sh in wb.findall(f".//{{{SML_NS}}}sheet"):
         sh_name = sh.attrib.get("name") or ""
         sh_state = (sh.attrib.get("state") or "visible").strip()
         rid = sh.attrib.get(f"{{{R_NS}}}id") or ""
+        part_name = worksheet_rel_map.get(rid)
+        if not part_name or part_name not in names:
+            dangling_sheet_declarations.append(sh_name or rid or "<unnamed>")
+            continue
+        try:
+            ws_root = ET.fromstring(zf.read(part_name))
+        except ET.ParseError:
+            dangling_sheet_declarations.append(sh_name or rid or "<unnamed>")
+            continue
+        if ws_root.tag != f"{{{SML_NS}}}worksheet":
+            dangling_sheet_declarations.append(sh_name or rid or "<unnamed>")
+            continue
         if sh_name:
-            all_sheet_names_lower.add(sh_name.lower())
-        if sh_state == "visible" and rid in rel_map:
-            visible_sheets.append((sh_name, rel_map[rid]))
+            resolved_sheet_names_lower.add(sh_name.lower())
+        if sh_state == "visible":
+            visible_sheets.append((sh_name, part_name))
 
     visible_texts: list[str] = []
     formulas: list[str] = []
+    visible_formula_map: dict[str, str] = {}
     broken_deps: list[dict] = []
 
     for sh_name, part_name in visible_sheets:
-        if part_name not in names:
-            continue
         ws = ET.fromstring(zf.read(part_name))
         for cell in ws.findall(f".//{{{SML_NS}}}c"):
             cell_ref = cell.attrib.get("r") or ""
@@ -555,8 +576,9 @@ def _inspect_xlsx_visible_and_formulas(zf: zipfile.ZipFile) -> dict:
             if f_el is not None and (f_el.text or "").strip():
                 formula_txt = f_el.text.strip()
                 formulas.append(formula_txt)
+                visible_formula_map[f"{sh_name}!{cell_ref}"] = formula_txt
                 for ref_sheet in _extract_excel_formula_sheet_refs(formula_txt):
-                    if ref_sheet.lower() not in all_sheet_names_lower:
+                    if ref_sheet.lower() not in resolved_sheet_names_lower:
                         broken_deps.append({
                             "sheet": sh_name,
                             "cell": cell_ref,
@@ -583,7 +605,9 @@ def _inspect_xlsx_visible_and_formulas(zf: zipfile.ZipFile) -> dict:
     return {
         "visible_texts": visible_texts,
         "formulas": formulas,
+        "visible_formula_map": visible_formula_map,
         "broken_formula_dependencies": broken_deps,
+        "dangling_sheet_declarations": dangling_sheet_declarations,
         "full_calc_on_load": full_calc_on_load,
     }
 
@@ -593,24 +617,31 @@ def _inspect_ooxml_visible_content_and_formulas(
     ext: str,
     required_visible_texts: tuple[str, ...],
     required_formulas: tuple[str, ...],
+    baseline_formula_map: dict[str, str] | None = None,
 ) -> dict:
     """Inspect visible text and Excel formula elements strictly from parsed XML elements (never XML comments)."""
     with zipfile.ZipFile(ooxml_path, "r") as zf:
         if ext == "docx":
             visible_texts = _extract_docx_visible_paragraphs(zf)
             formulas: list[str] = []
+            visible_formula_map: dict[str, str] = {}
             broken_deps: list[dict] = []
+            dangling_sheets: list[str] = []
             full_calc_on_load = False
         elif ext == "pptx":
             visible_texts = _extract_pptx_visible_paragraphs(zf)
             formulas = []
+            visible_formula_map = {}
             broken_deps = []
+            dangling_sheets = []
             full_calc_on_load = False
         elif ext == "xlsx":
             xlsx_info = _inspect_xlsx_visible_and_formulas(zf)
             visible_texts = xlsx_info["visible_texts"]
             formulas = xlsx_info["formulas"]
+            visible_formula_map = xlsx_info["visible_formula_map"]
             broken_deps = xlsx_info["broken_formula_dependencies"]
+            dangling_sheets = xlsx_info["dangling_sheet_declarations"]
             full_calc_on_load = xlsx_info["full_calc_on_load"]
         else:
             raise ValueError(f"Unsupported OOXML format: {ext!r}")
@@ -619,13 +650,24 @@ def _inspect_ooxml_visible_content_and_formulas(
     missing_visible = [s for s in required_visible_texts if s not in joined_visible]
     formula_set = set(formulas)
     missing_formulas = [f for f in required_formulas if f not in formula_set]
+    baseline_formula_diffs: list[str] = []
+    if baseline_formula_map is not None:
+        for cell_key, expected_expr in sorted(baseline_formula_map.items()):
+            got_expr = visible_formula_map.get(cell_key)
+            if got_expr != expected_expr:
+                baseline_formula_diffs.append(f"{cell_key}: expected {expected_expr!r}, got {got_expr!r}")
+
+    formulas_present = len(missing_formulas) == 0 and len(baseline_formula_diffs) == 0
     return {
         "visible_text_preserved": len(missing_visible) == 0,
         "missing_visible_texts": missing_visible,
-        "formulas_present": len(missing_formulas) == 0,
+        "visible_formula_map": visible_formula_map,
+        "formulas_present": formulas_present,
         "missing_formulas": missing_formulas,
+        "baseline_formula_diffs": baseline_formula_diffs,
         "broken_formula_dependencies": broken_deps,
-        "formulas_executable_intact": (len(missing_formulas) == 0 and len(broken_deps) == 0),
+        "dangling_sheet_declarations": dangling_sheets,
+        "formulas_executable_intact": (formulas_present and len(broken_deps) == 0 and len(dangling_sheets) == 0),
         "full_calc_on_load": full_calc_on_load,
     }
 
@@ -749,11 +791,30 @@ def _evaluate_remediation_runtime(cases: list[dict], runtime_key: str) -> dict:
     xlsx_baseline_formula_failed = [
         c["id"] for c in xlsx_rows if c[runtime_key]["before_formulas_executable_intact"] is not True
     ]
+    xlsx_formula_elements_missing_ids = [
+        c["id"]
+        for c in xlsx_rows
+        if c[runtime_key]["after_formulas_present"] is not True
+        or bool(c[runtime_key].get("after_dangling_sheet_declarations"))
+    ]
     non_hidden_xlsx_formula_failed = [
         c["id"]
         for c in non_hidden_xlsx_rows
         if c[runtime_key]["after_formulas_executable_intact"] is not True
     ]
+    xlsx_unexpected_dep_loss_ids: list[str] = []
+    for c in xlsx_rows:
+        if c.get("allow_hidden_sheet_dep_loss"):
+            deps = c[runtime_key].get("after_broken_formula_dependencies") or []
+            for d in deps:
+                if (d.get("sheet"), d.get("cell"), d.get("formula"), d.get("missing_sheet")) != (
+                    "Summary",
+                    "A1",
+                    "Rates!B1*10",
+                    "Rates",
+                ):
+                    xlsx_unexpected_dep_loss_ids.append(c["id"])
+                    break
     xlsx_broken_dep_after_ids = [
         c["id"]
         for c in xlsx_rows
@@ -806,6 +867,14 @@ def _evaluate_remediation_runtime(cases: list[dict], runtime_key: str) -> dict:
         "all_3_xlsx_baseline_formulas_intact": (
             len(xlsx_rows) == EXPECTED_XLSX_FIXTURES and len(xlsx_baseline_formula_failed) == 0
         ),
+        "xlsx_formulas_present_after_count": len(xlsx_rows) - len(xlsx_formula_elements_missing_ids),
+        "xlsx_formula_elements_missing_ids": xlsx_formula_elements_missing_ids,
+        "all_3_xlsx_formula_elements_preserved": (
+            len(xlsx_rows) == EXPECTED_XLSX_FIXTURES
+            and len(xlsx_formula_elements_missing_ids) == 0
+            and len(xlsx_unexpected_dep_loss_ids) == 0
+        ),
+        "xlsx_unexpected_dep_loss_ids": xlsx_unexpected_dep_loss_ids,
         "non_hidden_xlsx_formulas_intact_count": len(non_hidden_xlsx_rows) - len(non_hidden_xlsx_formula_failed),
         "non_hidden_xlsx_total": len(non_hidden_xlsx_rows),
         "non_hidden_xlsx_formula_failed_ids": non_hidden_xlsx_formula_failed,
@@ -862,6 +931,7 @@ def build_ooxml_remediation_summary(
         "all_10_raw_secrets_purged",
         "all_9_doc_slide_visible_text_preserved",
         "all_3_xlsx_baseline_formulas_intact",
+        "all_3_xlsx_formula_elements_preserved",
         "all_2_non_hidden_xlsx_formulas_intact",
         "all_2_clean_controls_content_unchanged",
     )
@@ -976,9 +1046,13 @@ def _run_runtime_sanitize_case(
     leaked_found = _scan_raw_ooxml_markers(out_path, forbidden_substrings)
     purged_ok = baseline_forbidden_present and (len(leaked_found) == 0)
 
-    # 5. Independent XML-element-aware visible text & Excel formula/dependency verification
+    # 5. Independent XML-element-aware visible text & Excel formula/dependency verification (full baseline formula map diff)
     after_content = _inspect_ooxml_visible_content_and_formulas(
-        out_path, ext, required_visible_texts, required_formulas
+        out_path,
+        ext,
+        required_visible_texts,
+        required_formulas,
+        baseline_formula_map=before_content_check.get("visible_formula_map") if ext == "xlsx" else None,
     )
 
     # 6. Independent decompressed ZIP member-map equality (for clean-control verification)
@@ -1006,10 +1080,14 @@ def _run_runtime_sanitize_case(
             "raw_xml_leaked_substrings": leaked_found,
             "visible_text_preserved": after_content["visible_text_preserved"],
             "missing_visible_texts": after_content["missing_visible_texts"],
+            "before_visible_formulas_count": len(before_content_check.get("visible_formula_map") or {}),
+            "after_visible_formulas_count": len(after_content.get("visible_formula_map") or {}),
             "before_formulas_executable_intact": before_content_check["formulas_executable_intact"],
             "after_formulas_present": after_content["formulas_present"],
             "after_missing_formulas": after_content["missing_formulas"],
+            "after_baseline_formula_diffs": after_content["baseline_formula_diffs"],
             "after_broken_formula_dependencies": after_content["broken_formula_dependencies"],
+            "after_dangling_sheet_declarations": after_content["dangling_sheet_declarations"],
             "after_formulas_executable_intact": after_content["formulas_executable_intact"],
             "after_full_calc_on_load": after_content["full_calc_on_load"],
             "operations_applied": dict(san_validated["operations_applied"]),
@@ -1345,7 +1423,15 @@ def render_ooxml_remediation_markdown(report: dict) -> str:
             )
             if opc_ok and purge_ok and extra_ok and n["after_formulas_executable_intact"] and p["after_formulas_executable_intact"]:
                 vis_cell = "**OK** (pkg unchanged)" if r["group"] == "clean_control" else "**OK**"
-            elif opc_ok and purge_ok and r.get("allow_hidden_sheet_dep_loss") and (broken_n or broken_p):
+            elif (
+                opc_ok
+                and purge_ok
+                and n["after_formulas_present"]
+                and p["after_formulas_present"]
+                and not (n.get("after_dangling_sheet_declarations") or p.get("after_dangling_sheet_declarations"))
+                and r.get("allow_hidden_sheet_dep_loss")
+                and (broken_n or broken_p)
+            ):
                 miss_sheets = sorted({d["missing_sheet"] for d in (broken_n + broken_p)})
                 vis_cell = f"**OPC OK · DEP LOST** (`{', '.join(miss_sheets)}`)"
             else:
@@ -1362,10 +1448,26 @@ def render_ooxml_remediation_markdown(report: dict) -> str:
         "## 3. Documented Remediation Trade-Offs, Warnings & Measurement Boundaries",
         "",
     ])
+    missing_formula_cases = [
+        r for r in report["cases"]
+        if r["format"] == "xlsx"
+        and (
+            not r["node"].get("after_formulas_present")
+            or not r["python"].get("after_formulas_present")
+            or bool(r["node"].get("after_dangling_sheet_declarations"))
+            or bool(r["python"].get("after_dangling_sheet_declarations"))
+        )
+    ]
     dep_loss_cases = [
         r for r in report["cases"]
         if (r["node"].get("after_broken_formula_dependencies") or r["python"].get("after_broken_formula_dependencies"))
     ]
+    if missing_formula_cases:
+        mf_ids = ", ".join(f"`{r['id']}`" for r in missing_formula_cases)
+        lines.append(
+            f"- **Formula preservation failure ({mf_ids})**: One or more baseline Excel `<f>` formula elements were "
+            "deleted/altered or left with unresolved `<sheet>` workbook declarations after sanitization."
+        )
     if dep_loss_cases:
         for r in dep_loss_cases:
             deps = r["node"].get("after_broken_formula_dependencies") or r["python"].get("after_broken_formula_dependencies")
@@ -1378,21 +1480,43 @@ def render_ooxml_remediation_markdown(report: dict) -> str:
                 f"(with `fullCalcOnLoad={str(bool(fcol)).lower()}` and `{warn_cnt}` sanitizer warning(s) emitted). Spreadsheet engines recalculate "
                 "this cell to `#REF!` on open; the cached `<v>` value alone does not establish live formula continuity."
             )
-    else:
+    elif not missing_formula_cases:
         lines.append("- **Cross-sheet formula dependencies**: All 3/3 XLSX workbooks retained intact formula dependencies after sanitization.")
 
     warn_cases = [r for r in report["cases"] if r["node"].get("warnings") or r["python"].get("warnings")]
     for r in warn_cases:
-        ws = r["node"].get("warnings") or r["python"].get("warnings")
-        lines.append(
-            f"- **Sanitizer warning (`{r['id']}`)**: " + " | ".join(f"`{w}`" for w in ws)
-        )
+        nw = list(r["node"].get("warnings") or [])
+        pw = list(r["python"].get("warnings") or [])
+        if nw == pw:
+            lines.append(
+                f"- **Sanitizer warning (`{r['id']}`)**: " + " | ".join(f"`{w}`" for w in nw)
+            )
+        else:
+            n_str = " | ".join(f"`{w}`" for w in nw) or "`none`"
+            p_str = " | ".join(f"`{w}`" for w in pw) or "`none`"
+            lines.append(
+                f"- **Sanitizer warning mismatch (`{r['id']}`)**: Node: {n_str} · Python: {p_str}"
+            )
 
-    lines.append(
-        "- **Clean-control container normalization (`XLSX-01`, `OOXML-ADV-DOCX-CLEAN-STRIPPED`)**: Both clean controls report `changed=false` "
-        "and preserve **100% identical decompressed ZIP member names and byte contents** before vs. after sanitization; container ZIP headers/timestamps "
-        "are deterministically normalized on rewrite so output archive bytes differ from the input archive while remaining **bit-exact** between Node.js and Python."
+    clean_ok_both = (
+        s["node_invariants"].get("all_2_clean_controls_content_unchanged") is True
+        and s["python_invariants"].get("all_2_clean_controls_content_unchanged") is True
     )
+    if clean_ok_both:
+        lines.append(
+            "- **Clean-control container normalization (`XLSX-01`, `OOXML-ADV-DOCX-CLEAN-STRIPPED`)**: Both clean controls report `changed=false` "
+            "and preserve **100% identical decompressed ZIP member names and byte contents** before vs. after sanitization; container ZIP headers/timestamps "
+            "are deterministically normalized on rewrite so output archive bytes differ from the input archive while remaining **bit-exact** between Node.js and Python."
+        )
+    else:
+        n_mut = s["node_invariants"].get("clean_control_mutated_ids") or []
+        p_mut = s["python_invariants"].get("clean_control_mutated_ids") or []
+        mut_all = sorted(set(n_mut) | set(p_mut))
+        mut_desc = ", ".join(f"`{cid}`" for cid in mut_all) or "unknown"
+        lines.append(
+            f"- **Clean-control verification failed ({mut_desc})**: One or more clean controls violated `changed=false`, "
+            "`clean (0 findings)`, or decompressed ZIP package-content equality."
+        )
 
     lines.extend([
         "",
