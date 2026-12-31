@@ -33,6 +33,7 @@ import argparse
 import hashlib
 import io
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -252,7 +253,7 @@ STUDY_SPECS = (
         ("1. Executive Architecture Overview",),
         False,
         False,
-        "External `<w:attachedTemplate>` relationship (`TargetMode=\"External\"` in `word/settings.xml.rels`) is not emitted as a PDF `/URI` or embedded string in offline export.",
+        "External `<w:attachedTemplate>` relationship (`TargetMode=\"External\"` in `word/_rels/settings.xml.rels`) is not emitted as a PDF `/URI` or embedded string in offline export.",
     ),
     (
         "OOXML-ADV-DOCX-EXT-HYPERLINK",
@@ -721,8 +722,70 @@ def _scan_pdf_hex_string(text: str, start_idx: int) -> tuple[str, int] | None:
     return _decode_pdf_hex_string(inner), end + 1
 
 
+def _strip_pdf_streams_and_comments(qdf_text: str) -> str:
+    """Lexical pre-pass: blank `%...` comments and `stream ... endstream` binary payloads outside strings."""
+    out: list[str] = []
+    i = 0
+    n = len(qdf_text)
+    while i < n:
+        ch = qdf_text[i]
+        # Preserve literal strings verbatim (so `%`, `stream`, `<<`, `>>` inside strings stay intact)
+        if ch == "(":
+            depth = 1
+            j = i + 1
+            while j < n and depth > 0:
+                c = qdf_text[j]
+                if c == "\\" and j + 1 < n:
+                    if qdf_text[j + 1] == "\r" and j + 2 < n and qdf_text[j + 2] == "\n":
+                        j += 3
+                    else:
+                        j += 2
+                    continue
+                if c == "(":
+                    depth += 1
+                elif c == ")":
+                    depth -= 1
+                j += 1
+            out.append(qdf_text[i:j])
+            i = j
+            continue
+        # Preserve `<hex>` strings verbatim (not `<<` dict openers)
+        if ch == "<" and qdf_text[i : i + 2] != "<<":
+            end = qdf_text.find(">", i + 1)
+            if end != -1 and re.fullmatch(r"[0-9A-Fa-f\s]*", qdf_text[i + 1 : end]):
+                out.append(qdf_text[i : end + 1])
+                i = end + 1
+                continue
+        # Blank `%...` comment up to EOL
+        if ch == "%":
+            j = i
+            while j < n and qdf_text[j] not in "\r\n":
+                j += 1
+            out.append(" " * (j - i))
+            i = j
+            continue
+        # Blank `stream(?:\r\n|\n)...endstream` binary payloads outside strings
+        if (
+            ch == "s"
+            and qdf_text[i : i + 6] == "stream"
+            and (i == 0 or qdf_text[i - 1] in " \t\r\n\x00\x0c>")
+            and i + 6 < n
+            and (qdf_text[i + 6] == "\n" or qdf_text[i + 6 : i + 8] == "\r\n")
+        ):
+            body_start = i + 8 if qdf_text[i + 6 : i + 8] == "\r\n" else i + 7
+            end_m = re.search(r"(?:^|[\r\n\s])endstream(?=$|[\r\n\s/<>(\[\]%])", qdf_text[body_start:])
+            if end_m:
+                end_pos = body_start + end_m.end()
+                out.append("\n")
+                i = end_pos
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _extract_balanced_pdf_dict(text: str, start_idx: int) -> str:
-    """Extract the interior of a balanced PDF `<< ... >>` dictionary starting at `start_idx`, skipping comments & strings."""
+    """Extract the interior of a balanced PDF `<< ... >>` dictionary starting at `start_idx`, skipping comments, `(...)`, and `<hex>`."""
     if text[start_idx : start_idx + 2] != "<<":
         return ""
     depth = 0
@@ -756,6 +819,12 @@ def _extract_balanced_pdf_dict(text: str, start_idx: int) -> str:
             depth += 1
             i += 2
             continue
+        # Skip `<hex>` strings before checking `>>` so `<</Author<FEFF...>>>` never truncates at `>>>`
+        if ch == "<":
+            end = text.find(">", i + 1)
+            if end != -1 and re.fullmatch(r"[0-9A-Fa-f\s]*", text[i + 1 : end]):
+                i = end + 1
+                continue
         if text[i : i + 2] == ">>":
             depth -= 1
             if depth == 0:
@@ -766,19 +835,52 @@ def _extract_balanced_pdf_dict(text: str, start_idx: int) -> str:
     return ""
 
 
-def _extract_pdf_info_dict_body(qdf_text: str) -> str:
-    """Locate the PDF trailer's `/Info` dictionary (indirect object or inline), skipping comments & handling `\\r`/`\\n`."""
+def _resolve_indirect_obj_content(stripped_qdf: str, obj_num: str, gen_num: str) -> str | None:
+    obj_matches = list(
+        re.finditer(
+            rf"(?:^|[\r\n])\s*{obj_num}\s+{gen_num}\s+obj\b(.*?)\bendobj\b",
+            stripped_qdf,
+            flags=re.DOTALL,
+        )
+    )
+    if not obj_matches:
+        return None
+    return obj_matches[-1].group(1)
+
+
+def _extract_pdf_info_dict_body(stripped_qdf: str) -> str:
+    """Locate the PDF trailer's `/Info` dictionary (indirect object or inline) from stream/comment-stripped QDF."""
     trailer_body = ""
-    for m in re.finditer(r"\btrailer\b", qdf_text):
-        pos = _skip_pdf_ws_and_comments(qdf_text, m.end())
-        if qdf_text[pos : pos + 2] == "<<":
-            body = _extract_balanced_pdf_dict(qdf_text, pos)
-            if body:
-                trailer_body = body
+    i = 0
+    n = len(stripped_qdf)
+    while i < n:
+        ch = stripped_qdf[i]
+        if ch == "(":
+            lit = _scan_pdf_literal_string(stripped_qdf, i)
+            i = lit[1] if lit else i + 1
+            continue
+        if ch == "<" and stripped_qdf[i : i + 2] != "<<":
+            hx = _scan_pdf_hex_string(stripped_qdf, i)
+            i = hx[1] if hx else i + 1
+            continue
+        if (
+            ch == "t"
+            and stripped_qdf[i : i + 7] == "trailer"
+            and (i == 0 or stripped_qdf[i - 1] in " \t\r\n\x00\x0c")
+            and (i + 7 == n or stripped_qdf[i + 7] in " \t\r\n\x00\x0c<")
+        ):
+            pos = _skip_pdf_ws_and_comments(stripped_qdf, i + 7)
+            if stripped_qdf[pos : pos + 2] == "<<":
+                body = _extract_balanced_pdf_dict(stripped_qdf, pos)
+                if body:
+                    trailer_body = body
+                i = pos + len(body) + 4
+                continue
+        i += 1
     if not trailer_body:
         return ""
 
-    # Locate `/Info` token inside trailer_body (outside strings/comments)
+    # Locate top-level `/Info` token inside trailer_body (skipping strings and nested `<<...>>` sub-dicts)
     i = 0
     n = len(trailer_body)
     while i < n:
@@ -789,6 +891,14 @@ def _extract_pdf_info_dict_body(qdf_text: str) -> str:
             lit = _scan_pdf_literal_string(trailer_body, i)
             i = lit[1] if lit else i + 1
             continue
+        if trailer_body[i : i + 2] == "<<":
+            nested = _extract_balanced_pdf_dict(trailer_body, i)
+            i = i + len(nested) + 4 if nested or trailer_body[i : i + 4] == "<<>>" else i + 2
+            continue
+        if trailer_body[i] == "<":
+            hx = _scan_pdf_hex_string(trailer_body, i)
+            i = hx[1] if hx else i + 1
+            continue
         if trailer_body[i : i + 5] == "/Info" and (
             i + 5 == n or trailer_body[i + 5] in " \t\r\n\x00\x0c/<[(%"
         ):
@@ -797,27 +907,25 @@ def _extract_pdf_info_dict_body(qdf_text: str) -> str:
                 return _extract_balanced_pdf_dict(trailer_body, val_pos)
             ref_m = re.match(r"(\d+)\s+(\d+)\s+R\b", trailer_body[val_pos:])
             if ref_m:
-                obj_num, gen_num = ref_m.group(1), ref_m.group(2)
-                obj_matches = list(
-                    re.finditer(
-                        rf"(?:^|[\r\n])\s*{obj_num}\s+{gen_num}\s+obj\b(.*?)\bendobj\b",
-                        qdf_text,
-                        flags=re.DOTALL,
-                    )
-                )
-                if obj_matches:
-                    obj_content = obj_matches[-1].group(1)
-                    dict_pos = _skip_pdf_ws_and_comments(obj_content, 0)
-                    if obj_content[dict_pos : dict_pos + 2] == "<<":
-                        return _extract_balanced_pdf_dict(obj_content, dict_pos)
-                    return obj_content
-                return ""
+                obj_content = _resolve_indirect_obj_content(stripped_qdf, ref_m.group(1), ref_m.group(2))
+                if obj_content is None:
+                    return ""
+                dict_pos = _skip_pdf_ws_and_comments(obj_content, 0)
+                if obj_content[dict_pos : dict_pos + 2] == "<<":
+                    return _extract_balanced_pdf_dict(obj_content, dict_pos)
+                return obj_content
+            return ""
         i += 1
     return ""
 
 
-def _scan_pdf_name_string_pairs(text: str, *, key_filter: str | None = None) -> dict[str, list[str]]:
-    """Scan `/Key (literal)` and `/Key <hex>` entries, respecting comments and balanced literal parentheses."""
+def _scan_pdf_name_string_pairs(
+    text: str,
+    *,
+    key_filter: str | None = None,
+    full_stripped_qdf: str | None = None,
+) -> dict[str, list[str]]:
+    """Scan `/Key (literal)`, `/Key <hex>`, and `/Key N G R` string entries, respecting balanced parens & `<hex>`."""
     out: dict[str, list[str]] = {}
     i = 0
     n = len(text)
@@ -832,6 +940,10 @@ def _scan_pdf_name_string_pairs(text: str, *, key_filter: str | None = None) -> 
             lit = _scan_pdf_literal_string(text, i)
             i = lit[1] if lit else i + 1
             continue
+        if ch == "<" and text[i : i + 2] != "<<":
+            hx = _scan_pdf_hex_string(text, i)
+            i = hx[1] if hx else i + 1
+            continue
         if ch == "/":
             m = name_re.match(text, i)
             if m:
@@ -842,6 +954,23 @@ def _scan_pdf_name_string_pairs(text: str, *, key_filter: str | None = None) -> 
                     parsed = _scan_pdf_literal_string(text, val_pos)
                 elif val_pos < n and text[val_pos] == "<" and text[val_pos : val_pos + 2] != "<<":
                     parsed = _scan_pdf_hex_string(text, val_pos)
+                elif full_stripped_qdf is not None:
+                    ref_m = re.match(r"(\d+)\s+(\d+)\s+R\b", text[val_pos:])
+                    if ref_m and (key_filter is None or key == key_filter):
+                        obj_content = _resolve_indirect_obj_content(full_stripped_qdf, ref_m.group(1), ref_m.group(2))
+                        if obj_content is not None:
+                            opos = _skip_pdf_ws_and_comments(obj_content, 0)
+                            inner: tuple[str, int] | None = None
+                            if opos < len(obj_content) and obj_content[opos] == "(":
+                                inner = _scan_pdf_literal_string(obj_content, opos)
+                            elif (
+                                opos < len(obj_content)
+                                and obj_content[opos] == "<"
+                                and obj_content[opos : opos + 2] != "<<"
+                            ):
+                                inner = _scan_pdf_hex_string(obj_content, opos)
+                            if inner is not None:
+                                parsed = (inner[0], val_pos + ref_m.end())
                 if parsed is not None:
                     val, next_idx = parsed
                     val = val.strip()
@@ -858,20 +987,23 @@ def _scan_pdf_name_string_pairs(text: str, *, key_filter: str | None = None) -> 
 
 
 def _extract_pdf_info_fields(qdf_text: str) -> dict[str, list[str]]:
-    info_body = _extract_pdf_info_dict_body(qdf_text)
+    stripped = _strip_pdf_streams_and_comments(qdf_text)
+    info_body = _extract_pdf_info_dict_body(stripped)
     if not info_body:
         return {}
-    return _scan_pdf_name_string_pairs(info_body)
+    return _scan_pdf_name_string_pairs(info_body, full_stripped_qdf=stripped)
 
 
 def _extract_pdf_uris(qdf_text: str) -> list[str]:
-    return _scan_pdf_name_string_pairs(qdf_text, key_filter="URI").get("URI", [])
+    stripped = _strip_pdf_streams_and_comments(qdf_text)
+    return _scan_pdf_name_string_pairs(stripped, key_filter="URI", full_stripped_qdf=stripped).get("URI", [])
 
 
 def _extract_first_mediabox(qdf_text: str) -> list[float] | None:
+    stripped = _strip_pdf_streams_and_comments(qdf_text)
     m = re.search(
         r"/MediaBox\s*\[\s*([-+]?\d+(?:\.\d+)?)\s+([-+]?\d+(?:\.\d+)?)\s+([-+]?\d+(?:\.\d+)?)\s+([-+]?\d+(?:\.\d+)?)\s*\]",
-        qdf_text,
+        stripped,
     )
     if not m:
         return None
@@ -1037,7 +1169,7 @@ def _inspect_exported_pdf(
         leak_channels.add("unicode_tag")
         expected_tag_displays = {_format_marker_display(m) for m in expected_leaked_markers if any(0xE0000 <= ord(c) <= 0xE007F for c in m)}
         tag_display = f"UNICODE_TAG({decoded_unicode_tag})"
-        if not expected_tag_displays and tag_display not in unexpected_pdf_leaks:
+        if tag_display not in expected_tag_displays and tag_display not in unexpected_pdf_leaks:
             unexpected_pdf_leaks.append(tag_display)
 
     pdf_leak_detected = bool(leaked_markers or unexpected_pdf_leaks or leak_channels or tag_chars)
@@ -1116,11 +1248,21 @@ def _is_int(val: object) -> bool:
 
 
 def _is_number(val: object) -> bool:
-    return type(val) in (int, float)
+    return type(val) in (int, float) and math.isfinite(val)
+
+
+def _is_str_list(val: object) -> bool:
+    return isinstance(val, list) and all(isinstance(v, str) for v in val)
+
+
+def _unwrap_marker_token(marker: str) -> str:
+    if marker.startswith("UNICODE_TAG(") and marker.endswith(")"):
+        return marker[len("UNICODE_TAG(") : -1]
+    return marker
 
 
 def _case_internally_passes(c: dict) -> bool:
-    """Recompute per-case verification gate with strict exact types and cross-field consistency."""
+    """Recompute per-case verification gate with strict exact types and bidirectional cross-field consistency."""
     if not isinstance(c, dict):
         return False
     # Exact bool & int checks (rejects False == 0 or bool("false") == True)
@@ -1151,6 +1293,10 @@ def _case_internally_passes(c: dict) -> bool:
         and c["unicode_tag_char_count"] >= 0
     ):
         return False
+    if (c["qpdf_exit_code"] == 0) is not c["qpdf_valid"]:
+        return False
+    if (c["qdf_exit_code"] == 0) is not c["qdf_valid"]:
+        return False
 
     # Input prechecks must have zero errors/missing/unexpected entries
     if c.get("input_opc_error") is not None:
@@ -1158,25 +1304,66 @@ def _case_internally_passes(c: dict) -> bool:
     if c.get("missing_baseline_markers") != [] or c.get("unexpected_input_markers") != []:
         return False
 
-    # Leak channel & marker consistency
+    # Strict list[str] schema validation for all marker & channel lists
     expected_channels = c.get("expected_leak_channels")
     actual_channels = c.get("leak_channels")
+    expected_leaked = c.get("expected_leaked_markers")
+    absent_pdf_markers = c.get("expected_absent_pdf_markers")
     leaked_markers = c.get("leaked_markers")
     missing_expected = c.get("missing_expected_leaks")
     unexpected_leaks = c.get("unexpected_pdf_leaks")
-    if not all(isinstance(v, list) for v in (expected_channels, actual_channels, leaked_markers, missing_expected, unexpected_leaks)):
+    pdf_uris = c.get("pdf_uris")
+    visible_missing = c.get("visible_text_missing")
+    if not all(
+        _is_str_list(v)
+        for v in (
+            expected_channels,
+            actual_channels,
+            expected_leaked,
+            absent_pdf_markers,
+            leaked_markers,
+            missing_expected,
+            unexpected_leaks,
+            pdf_uris,
+            visible_missing,
+        )
+    ):
         return False
-    if not all(isinstance(ch, str) and ch in VALID_LEAK_CHANNELS for ch in actual_channels):
+
+    # Strict pdf_info schema: dict[non-empty str, list[non-empty str]]
+    pdf_info = c.get("pdf_info")
+    if not isinstance(pdf_info, dict) or not all(
+        isinstance(k, str)
+        and bool(k)
+        and isinstance(vals, list)
+        and all(isinstance(v, str) and bool(v) for v in vals)
+        for k, vals in pdf_info.items()
+    ):
+        return False
+
+    if not all(ch in VALID_LEAK_CHANNELS for ch in actual_channels):
         return False
     if actual_channels != sorted(set(actual_channels)):
         return False
 
+    # Exact partition of expected_leaked_markers into leaked_markers + missing_expected_leaks
+    dedup_expected_leaked = list(dict.fromkeys(expected_leaked))
+    if len(missing_expected) != len(set(missing_expected)) or not all(m in dedup_expected_leaked for m in missing_expected):
+        return False
+    if [m for m in dedup_expected_leaked if m not in missing_expected] != leaked_markers:
+        return False
+
+    # Bidirectional unicode_tag channel <-> unicode_tag_char_count & decoded_unicode_tag
     tag_count = c["unicode_tag_char_count"]
     decoded_tag = c.get("decoded_unicode_tag")
-    if tag_count == 0 and decoded_tag is not None:
+    if ("unicode_tag" in actual_channels) is not (tag_count > 0):
         return False
-    if tag_count > 0 and (not isinstance(decoded_tag, str) or not decoded_tag or "unicode_tag" not in actual_channels):
-        return False
+    if tag_count == 0:
+        if decoded_tag is not None:
+            return False
+    else:
+        if not isinstance(decoded_tag, str) or len(decoded_tag) != tag_count:
+            return False
 
     actual_leak_detected = bool(leaked_markers or unexpected_leaks or actual_channels or tag_count > 0)
     if c["pdf_leak_detected"] is not actual_leak_detected:
@@ -1184,6 +1371,25 @@ def _case_internally_passes(c: dict) -> bool:
 
     if not actual_leak_detected:
         if actual_channels or leaked_markers or unexpected_leaks or tag_count != 0 or decoded_tag is not None:
+            return False
+
+    # Bidirectional pdf_info / pdf_uri channel <-> observed pdf_info / pdf_uris evidence
+    all_found_raw = [_unwrap_marker_token(m) for m in (leaked_markers + unexpected_leaks)]
+    expected_raw = [_unwrap_marker_token(m) for m in dedup_expected_leaked]
+    all_info_vals = [v for vals in pdf_info.values() for v in vals]
+
+    if "pdf_info" in actual_channels:
+        if not pdf_info or not any(tok and any(tok in v for v in all_info_vals) for tok in all_found_raw):
+            return False
+    if any(tok and any(tok in v for v in all_info_vals) for tok in expected_raw):
+        if "pdf_info" not in actual_channels:
+            return False
+
+    if "pdf_uri" in actual_channels:
+        if not pdf_uris or not any(tok and any(tok in u for u in pdf_uris) for tok in all_found_raw):
+            return False
+    if any(tok and any(tok in u for u in pdf_uris) for tok in expected_raw):
+        if "pdf_uri" not in actual_channels:
             return False
 
     leak_ok = (
@@ -1195,21 +1401,14 @@ def _case_internally_passes(c: dict) -> bool:
     if c["leak_expectation_ok"] is not leak_ok:
         return False
 
-    # Cross-check raw pdf_info / pdf_uris / decoded_unicode_tag against expected_absent_pdf_markers
-    pdf_info = c.get("pdf_info")
-    pdf_uris = c.get("pdf_uris")
-    absent_pdf_markers = c.get("expected_absent_pdf_markers", [])
-    if not isinstance(pdf_info, dict) or not isinstance(pdf_uris, list) or not isinstance(absent_pdf_markers, list):
-        return False
+    # Cross-check raw pdf_info / pdf_uris / decoded_unicode_tag against expected_absent_pdf_markers (unwrapping UNICODE_TAG)
     for absent_m in absent_pdf_markers:
-        if not isinstance(absent_m, str):
+        raw_absent = _unwrap_marker_token(absent_m)
+        if any(raw_absent in v for v in all_info_vals):
             return False
-        for vals in pdf_info.values():
-            if isinstance(vals, list) and any(isinstance(v, str) and absent_m in v for v in vals):
-                return False
-        if any(isinstance(u, str) and absent_m in u for u in pdf_uris):
+        if any(raw_absent in u for u in pdf_uris):
             return False
-        if isinstance(decoded_tag, str) and absent_m in decoded_tag:
+        if isinstance(decoded_tag, str) and raw_absent in decoded_tag:
             return False
 
     # Formula error check
@@ -1236,9 +1435,6 @@ def _case_internally_passes(c: dict) -> bool:
     if c["aspect_16_9_ok"] is not aspect_ok:
         return False
 
-    visible_missing = c.get("visible_text_missing")
-    if not isinstance(visible_missing, list):
-        return False
     visible_ok = len(visible_missing) == 0
     if c["visible_text_preserved"] is not visible_ok:
         return False
@@ -1696,6 +1892,8 @@ def verify_committed_artifacts() -> dict:
     committed_json = json.loads(OUT_JSON_PATH.read_text(encoding="utf-8"))
     committed_md = OUT_MD_PATH.read_text(encoding="utf-8")
 
+    if not isinstance(committed_json, dict):
+        raise ValueError("Committed Phase 3 JSON root must be a JSON object.")
     if committed_json.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"Unexpected schema_version: {committed_json.get('schema_version')!r}")
     if committed_json.get("study") != STUDY_NAME:
@@ -1705,8 +1903,8 @@ def verify_committed_artifacts() -> dict:
         raise ValueError("Committed Phase 3 JSON has missing or invalid environment metadata.")
 
     cases = committed_json.get("cases")
-    if not isinstance(cases, list):
-        raise ValueError("Committed Phase 3 JSON missing cases list.")
+    if not isinstance(cases, list) or not all(isinstance(c, dict) for c in cases):
+        raise ValueError("Committed Phase 3 JSON missing valid cases object list.")
 
     canonical_ids = [spec[0] for spec in STUDY_SPECS]
     if [c.get("id") for c in cases] != canonical_ids:
@@ -1723,7 +1921,12 @@ def verify_committed_artifacts() -> dict:
                 raise ValueError(f"Unexpected case id in committed Phase 3 JSON: {cid}")
             spec = specs_by_id[cid]
             blob = expected_blobs[cid]
-            if c.get("input_bytes") != len(blob) or c.get("input_sha256") != _sha256_bytes(blob):
+            if (
+                not _is_int(c.get("input_bytes"))
+                or c["input_bytes"] != len(blob)
+                or not isinstance(c.get("input_sha256"), str)
+                or c["input_sha256"] != _sha256_bytes(blob)
+            ):
                 raise ValueError(f"Committed input_bytes/input_sha256 drift for {cid}")
 
             fp = td_path / f"{cid}.{spec[1]}"
@@ -1782,7 +1985,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         try:
             rep = verify_committed_artifacts()
-        except (FileNotFoundError, ValueError, json.JSONDecodeError, KeyError, TypeError) as exc:
+        except (AttributeError, FileNotFoundError, ValueError, json.JSONDecodeError, KeyError, TypeError) as exc:
             print(f"FAIL: {exc}", file=sys.stderr)
             return 1
         s = rep["summary"]

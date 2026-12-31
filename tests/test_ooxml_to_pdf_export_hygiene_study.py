@@ -232,7 +232,48 @@ class OoxmlToPdfExportHygieneStudyTests(unittest.TestCase):
         _assert_rejected(lambda d: d.update({"schema_version": "0.0.0"}), "bad schema_version")
         _assert_rejected(lambda d: d["environment"].update({"soffice": ""}), "empty soffice env")
 
-        # 11. Drifted Markdown
+        # 11. R2 P1-1 regressions: positive evidence contradictions, str pdf_info smuggling, float input_bytes, non-dict JSON
+        _assert_rejected(
+            lambda d: d["cases"][0].update({"pdf_info": {}, "leaked_markers": []}),
+            "DOCX-01 empty pdf_info & leaked_markers",
+        )
+        _assert_rejected(
+            lambda d: d["cases"][9].update({"pdf_uris": [], "leaked_markers": []}),
+            "EXT-HYPERLINK empty pdf_uris & leaked_markers",
+        )
+        _assert_rejected(
+            lambda d: d["cases"][10].update({"unicode_tag_char_count": 0, "decoded_unicode_tag": None, "leaked_markers": []}),
+            "UNICODE-TAG zero tag_count with unicode_tag channel",
+        )
+        _assert_rejected(
+            lambda d: d["cases"][11]["pdf_info"].update({"Author": "Sophon Open Benchmark Harness"}),
+            "string value smuggling forbidden marker in pdf_info",
+        )
+        _assert_rejected(
+            lambda d: d["cases"][11].update({"pdf_uris": [123]}),
+            "non-string element in pdf_uris",
+        )
+        _assert_rejected(
+            lambda d: d["cases"][0].update({"input_bytes": float(d["cases"][0]["input_bytes"])}),
+            "float input_bytes",
+        )
+        _assert_rejected(
+            lambda d: d["cases"][17].update({"mediabox": [0.0, 0.0, float("nan"), 540.0]}),
+            "non-finite mediabox coordinate",
+        )
+
+        # Verify non-dict root JSON and null case element fail cleanly with main(["--check"]) == 1 (no uncaught AttributeError)
+        for bad_raw in ("[]", '{"cases": [null]}'):
+            with tempfile.TemporaryDirectory() as td:
+                td_path = Path(td)
+                tmp_json = td_path / "study.json"
+                tmp_md = td_path / "study.md"
+                tmp_json.write_text(bad_raw, encoding="utf-8")
+                tmp_md.write_text("# placeholder\n", encoding="utf-8")
+                with mock.patch.object(p3, "OUT_JSON_PATH", tmp_json), mock.patch.object(p3, "OUT_MD_PATH", tmp_md):
+                    self.assertEqual(p3.main(["--check"]), 1)
+
+        # 12. Drifted Markdown
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
             tmp_json = td_path / "study.json"
@@ -241,6 +282,11 @@ class OoxmlToPdfExportHygieneStudyTests(unittest.TestCase):
             tmp_md.write_text("# drifted\n", encoding="utf-8")
             with mock.patch.object(p3, "OUT_JSON_PATH", tmp_json), mock.patch.object(p3, "OUT_MD_PATH", tmp_md):
                 self.assertEqual(p3.main(["--check"]), 1)
+
+        # 13. R2 P2-1 & P2-2: accurate OPC path in EXT-BEACON description & UNICODE_TAG unwrapping
+        by_id = {c["id"]: c for c in committed["cases"]}
+        self.assertIn("word/_rels/settings.xml.rels", by_id["OOXML-ADV-DOCX-EXT-BEACON"]["description"])
+        self.assertEqual(p3._unwrap_marker_token("UNICODE_TAG(SYNTH-TAG-SMUGGLE-06)"), "SYNTH-TAG-SMUGGLE-06")
 
     def test_pdf_info_uri_comment_balanced_parens_and_bom_literal_parsing(self):
         # Outline /Title ignored, % comments between trailer & << and inside dicts skipped,
@@ -286,6 +332,41 @@ class OoxmlToPdfExportHygieneStudyTests(unittest.TestCase):
         # No /Info dictionary in trailer -> empty dict (ignores outline /Title)
         no_info_qdf = "5 0 obj << /Title (Outline Only) >> endobj\ntrailer << /Root 1 0 R >>"
         self.assertEqual(p3._extract_pdf_info_fields(no_info_qdf), {})
+
+        # R2 P1-2 regressions:
+        # (a) Binary stream ... endstream with unmatched '(' before /URI and ')' after must NOT swallow /URI
+        stream_uri_qdf = (
+            "4 0 obj\n<< /Length 5 /Filter /FlateDecode >>\nstream\nx\x9c(\x00\x01\nendstream\nendobj\n"
+            "10 0 obj\n<< /Type /Action /S /URI /URI (https://tracker.example.invalid/canary-link) >>\nendobj\n"
+            "11 0 obj\n<< /Length 5 /Filter /FlateDecode >>\nstream\nx\x9c)\x00\x01\nendstream\nendobj\n"
+        )
+        self.assertEqual(p3._extract_pdf_uris(stream_uri_qdf), ["https://tracker.example.invalid/canary-link"])
+
+        # (b) Compact <hex>>> dictionary without whitespace before >>
+        compact_hex_qdf = (
+            "12 0 obj\n<</Author<FEFF005300650063007200650074>>>\nendobj\n"
+            "trailer\n<</Info 12 0 R/Root 1 0 R>>\n"
+        )
+        self.assertEqual(p3._extract_pdf_info_fields(compact_hex_qdf), {"Author": ["Secret"]})
+
+        # (c) Comment containing `% trailer << /Root 1 0 R >>` after real trailer must NOT clobber /Info
+        comment_trailer_qdf = (
+            "12 0 obj\n<< /Author (Sophon Open Benchmark Harness) >>\nendobj\n"
+            "trailer\n<< /Info 12 0 R /Root 1 0 R >>\nstartxref\n100\n%%EOF\n"
+            "% trailer << /Root 1 0 R >>\n"
+        )
+        self.assertEqual(
+            p3._extract_pdf_info_fields(comment_trailer_qdf),
+            {"Author": ["Sophon Open Benchmark Harness"]},
+        )
+
+        # (d) Indirect string object reference inside /Info dictionary
+        indirect_str_qdf = (
+            "13 0 obj\n(Indirect Author)\nendobj\n"
+            "12 0 obj\n<< /Author 13 0 R >>\nendobj\n"
+            "trailer\n<< /Info 12 0 R /Root 1 0 R >>\n"
+        )
+        self.assertEqual(p3._extract_pdf_info_fields(indirect_str_qdf), {"Author": ["Indirect Author"]})
 
     def test_marker_in_pdftotext_backtracks_and_avoids_prose_false_positives(self):
         # Backtracking when parts[0] ("SYNTH") appears earlier in an unrelated word ("Synthetic")

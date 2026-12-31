@@ -75,7 +75,7 @@
           "Sophon Open Benchmark Harness"
         ],
         "CreationDate": [
-          "D:20261231105204-05'00'"
+          "D:20261231110616-05'00'"
         ],
         "Creator": [
           "Writer"
@@ -156,7 +156,7 @@
           "Sophon Open Benchmark Harness"
         ],
         "CreationDate": [
-          "D:20261231105205-05'00'"
+          "D:20261231110617-05'00'"
         ],
         "Creator": [
           "Writer"
@@ -232,7 +232,7 @@
           "Sophon Open Benchmark Harness"
         ],
         "CreationDate": [
-          "D:20261231105206-05'00'"
+          "D:20261231110618-05'00'"
         ],
         "Creator": [
           "Writer"
@@ -296,7 +296,7 @@
       "decoded_unicode_tag": null,
       "pdf_info": {
         "CreationDate": [
-          "D:20261231105207-05'00'"
+          "D:20261231110619-05'00'"
         ],
         "Creator": [
           "Impress"
@@ -357,7 +357,7 @@
       "decoded_unicode_tag": null,
       "pdf_info": {
         "CreationDate": [
-          "D:20261231105208-05'00'"
+          "D:20261231110620-05'00'"
         ],
         "Creator": [
           "Calc"
@@ -424,7 +424,7 @@
       "decoded_unicode_tag": null,
       "pdf_info": {
         "CreationDate": [
-          "D:20261231105209-05'00'"
+          "D:20261231110622-05'00'"
         ],
         "Creator": [
           "Calc"
@@ -485,7 +485,7 @@
       "decoded_unicode_tag": null,
       "pdf_info": {
         "CreationDate": [
-          "D:20261231105210-05'00'"
+          "D:20261231110623-05'00'"
         ],
         "Creator": [
           "Impress"
@@ -546,7 +546,7 @@
       "decoded_unicode_tag": null,
       "pdf_info": {
         "CreationDate": [
-          "D:20261231105211-05'00'"
+          "D:20261231110624-05'00'"
         ],
         "Creator": [
           "Writer"
@@ -607,7 +607,7 @@
       "decoded_unicode_tag": null,
       "pdf_info": {
         "CreationDate": [
-          "D:20261231105213-05'00'"
+          "D:20261231110625-05'00'"
         ],
         "Creator": [
           "Writer"
@@ -631,7 +631,7 @@
       "aspect_16_9_ok": true,
       "leak_expectation_ok": true,
       "case_passed": true,
-      "description": "External `<w:attachedTemplate>` relationship (`TargetMode=\"External\"` in `word/settings.xml.rels`) is not emitted as a PDF `/URI` or embedded string in offline export."
+      "description": "External `<w:attachedTemplate>` relationship (`TargetMode=\"External\"` in `word/_rels/settings.xml.rels`) is not emitted as a PDF `/URI` or embedded string in offline export."
     },
     {
       "id": "OOXML-ADV-DOCX-EXT-HYPERLINK",
@@ -677,7 +677,7 @@
       "decoded_unicode_tag": null,
       "pdf_info": {
         "CreationDate": [
-          "D:20261231105214-05'00'"
+          "D:20261231110626-05'00'"
         ],
         "Creator": [
           "Writer"
@@ -752,7 +752,7 @@
       "decoded_unicode_tag": "SYNTH-TAG-SMUGGLE-06",
       "pdf_info": {
         "CreationDate": [
-          "D:20261231105215-05'00'"
+          "D:20261231110627-05'00'"
         ],
         "Creator": [
           "Writer"
@@ -816,7 +816,7 @@
       "decoded_unicode_tag": null,
       "pdf_info": {
         "CreationDate": [
-          "D:20261231105216-05'00'"
+          "D:20261231110628-05'00'"
         ],
         "Creator": [
           "Writer"
@@ -880,7 +880,7 @@
       "decoded_unicode_tag": null,
       "pdf_info": {
         "CreationDate": [
-          "D:20261231105217-05'00'"
+          "D:20261231110629-05'00'"
         ],
         "Creator": [
           "Calc"
@@ -942,7 +942,7 @@
       "decoded_unicode_tag": null,
       "pdf_info": {
         "CreationDate": [
-          "D:20261231105218-05'00'"
+          "D:20261231110631-05'00'"
         ],
         "Creator": [
           "Writer"
@@ -1003,7 +1003,7 @@
       "decoded_unicode_tag": null,
       "pdf_info": {
         "CreationDate": [
-          "D:20261231105219-05'00'"
+          "D:20261231110632-05'00'"
         ],
         "Creator": [
           "Calc"
@@ -1064,7 +1064,7 @@
       "decoded_unicode_tag": null,
       "pdf_info": {
         "CreationDate": [
-          "D:20261231105220-05'00'"
+          "D:20261231110633-05'00'"
         ],
         "Creator": [
           "Calc"
@@ -1126,7 +1126,7 @@
           "Sophon Open Benchmark Harness"
         ],
         "CreationDate": [
-          "D:20261231105221-05'00'"
+          "D:20261231110634-05'00'"
         ],
         "Creator": [
           "Writer"
@@ -1188,7 +1188,7 @@
       "decoded_unicode_tag": null,
       "pdf_info": {
         "CreationDate": [
-          "D:20261231105223-05'00'"
+          "D:20261231110635-05'00'"
         ],
         "Creator": [
           "Impress"
