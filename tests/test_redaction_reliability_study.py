@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Unit & empirical invariant tests for Phase 1 PDF Redaction Reliability Study."""
+import copy
 import hashlib
 import json
 import os
@@ -19,7 +20,7 @@ class RedactionReliabilityStudyTest(unittest.TestCase):
         first = study.generate_synthetic_study_blobs()
         second = study.generate_synthetic_study_blobs()
         self.assertEqual(set(first.keys()), set(second.keys()))
-        self.assertEqual(len(first), 7)
+        self.assertEqual(len(first), 9)
         for key in first:
             self.assertEqual(
                 hashlib.sha256(first[key]).hexdigest(),
@@ -32,17 +33,19 @@ class RedactionReliabilityStudyTest(unittest.TestCase):
             self.skipTest("qpdf, pdftotext, or gs not installed")
 
         rep = study.run_study(sophon_audit_bin=None, write_reports=False)
-        self.assertEqual(rep["summary"]["total_cases"], 14)
+        self.assertEqual(rep["summary"]["total_cases"], 16)
         self.assertEqual(rep["summary"]["leak_cases"], 7)
-        self.assertEqual(rep["summary"]["benign_control_cases"], 6)
+        self.assertEqual(rep["summary"]["benign_control_cases"], 8)
         self.assertEqual(rep["summary"]["inconclusive_cases"], 1)
         self.assertEqual(rep["summary"]["combined_3layer_detection_rate"], "7/7")
-        self.assertEqual(rep["summary"]["inconclusive_correctly_flagged_no_text"], "1/1")
+        self.assertEqual(rep["summary"]["benign_canary_hits"], "0/8")
+        self.assertEqual(rep["summary"]["blind_non_ocr_classification_accuracy"], "16/16")
 
         by_id = {c["id"]: c for c in rep["detection_cases"]}
-        # Every synthetic PDF must be structurally valid per qpdf --check
+        # Every synthetic PDF must pass qpdf --check with zero warnings ("ok")
         for cid, c in by_id.items():
-            self.assertTrue(c["qpdf_valid"], f"{cid} failed qpdf --check")
+            self.assertEqual(c["qpdf_check_status"], "ok", f"{cid} qpdf status: {c['qpdf_check_status']}")
+            self.assertTrue(c["non_ocr_matches_expected"], f"{cid} blind non-OCR mismatch")
 
         # Key single-layer blind-spot proofs
         self.assertFalse(by_id["STUDY-CMAP-01"]["raw_ascii_detected"])
@@ -60,34 +63,55 @@ class RedactionReliabilityStudyTest(unittest.TestCase):
         # Remediation workflow invariants
         rem_by_id = {r["id"]: r for r in rep["remediation_workflows"]}
         self.assertFalse(rem_by_id["WF-01"]["canary_survived"])
-        self.assertTrue(rem_by_id["WF-01"]["searchable_text_retained"])
+        self.assertTrue(rem_by_id["WF-01"]["control_phrase_retained"])
 
         self.assertTrue(rem_by_id["WF-02"]["canary_survived"])
-        self.assertTrue(rem_by_id["WF-02"]["searchable_text_retained"])
+        self.assertTrue(rem_by_id["WF-02"]["control_phrase_retained"])
 
         for wid in ("WF-03", "WF-04", "WF-05"):
             self.assertFalse(rem_by_id[wid]["canary_survived"], f"{wid} leaked")
-            self.assertFalse(rem_by_id[wid]["searchable_text_retained"], f"{wid} unexpectedly kept text")
+            self.assertFalse(rem_by_id[wid]["control_phrase_retained"], f"{wid} unexpectedly kept text")
             self.assertGreater(rem_by_id[wid]["size_ratio"], 2.0)
         self.assertGreater(rem_by_id["WF-04"]["output_bytes"], rem_by_id["WF-03"]["output_bytes"])
 
-        # Rendered Markdown & SVG sanity
-        md = study.render_study_markdown(rep)
-        self.assertIn("Conflict-of-Interest Disclosure", md)
-        self.assertIn("INCONCLUSIVE_NO_TEXT", md)
-        svg = study.render_tradeoffs_svg(rep)
-        ET.fromstring(svg)
+        # Standalone Markdown (without sophon) must NOT claim sophon v1.14.5 results
+        md_no_sophon = study.render_study_markdown(rep)
+        self.assertIn("Conflict-of-Interest", md_no_sophon)
+        self.assertNotIn("Disclosed Blind Spots & False Positives of", md_no_sophon)
 
-    def test_committed_study_artifacts_are_valid(self):
+        # SVG must be genuinely data-driven (not hardcoded CLEAN/LEAKS or misses)
+        svg_clean = study.render_tradeoffs_svg(rep)
+        ET.fromstring(svg_clean)
+        self.assertIn("misses Meta/%%EOF/Annot", svg_clean)
+        self.assertNotIn("misses Meta/Form", svg_clean)
+
+        mutated = copy.deepcopy(rep)
+        mutated["remediation_workflows"][2]["canary_survived"] = True  # WF-03
+        mutated["remediation_workflows"][0]["control_phrase_retained"] = False  # WF-01
+        svg_mut = study.render_tradeoffs_svg(mutated)
+        ET.fromstring(svg_mut)
+        self.assertEqual(svg_mut.count(">LEAKS<"), 2)
+        self.assertEqual(svg_mut.count(">KEPT<"), 1)
+
+    def test_committed_study_artifacts_match_generators_byte_exact(self):
         json_path = os.path.join(ROOT, "results", "pdf-redaction-reliability-study.json")
         md_path = os.path.join(ROOT, "results", "PDF-REDACTION-RELIABILITY-STUDY.md")
         svg_path = os.path.join(ROOT, "docs", "pdf-redaction-reliability-tradeoffs.svg")
-        self.assertTrue(os.path.isfile(json_path))
-        self.assertTrue(os.path.isfile(md_path))
-        self.assertTrue(os.path.isfile(svg_path))
         with open(json_path, encoding="utf-8") as f:
             data = json.load(f)
-        self.assertEqual(data["summary"]["total_cases"], 14)
+        with open(md_path, encoding="utf-8") as f:
+            md_committed = f.read()
+        with open(svg_path, encoding="utf-8") as f:
+            svg_committed = f.read()
+
+        self.assertEqual(data["summary"]["total_cases"], 16)
+        self.assertEqual(data["summary"]["sophon_pdf_audit_benign_false_positives"], "2/8")
+        self.assertEqual(
+            set(data["summary"]["sophon_pdf_audit_fp_cases"]),
+            {"STUDY-FP-BLACK-HEADER", "STUDY-FP-BLACK-TABLE"},
+        )
+        self.assertEqual(study.render_study_markdown(data), md_committed)
+        self.assertEqual(study.render_tradeoffs_svg(data), svg_committed)
         ET.parse(svg_path)
 
 

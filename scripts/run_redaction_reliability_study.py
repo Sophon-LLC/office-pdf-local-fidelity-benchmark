@@ -4,15 +4,16 @@ Phase 1 Reproducible Study:
   PDF Redaction Reliability — A Reproducible Study of Document Sharing Workflows
 
 100% deterministic, synthetic-only (zero PII, zero unauthorized third-party documents).
-Measures 6 core reliability dimensions across 14 synthetic workflow cases and 5 CLI
+Measures 6 core reliability dimensions across 16 synthetic workflow cases and 5 CLI
 remediation transformations using real local PDF tools (qpdf, pdftotext, Ghostscript,
 and optional sophon-pdf-audit):
-  1. Residual leak detection across 7 distinct PDF leak mechanisms
-  2. False-positive rate on 6 benign controls (dark banners, dark table headers, stroked frames)
-  3. Unsupported / inconclusive boundary detection on image-only scanned PDFs (no OCR)
-  4. Searchability & accessibility cost of raster remediation (control-phrase retention)
-  5. File-size bloat ratio across 150 DPI vs 300 DPI rasterization
-  6. Cross-tool agreement & honest disclosure of every tool's blind spots
+  1. Residual canary detection across 7 distinct PDF leak mechanisms
+  2. False-positive stress testing across 8 benign controls (including both navy #111827
+     and true-dark <=0.15 RGB black/charcoal banners with white text, plus stroked borders)
+  3. Blind empty-text boundary classification (INCONCLUSIVE_NO_TEXT) on an image-only PDF
+  4. Control-phrase searchability tradeoff of raster remediation
+  5. File-size multiplier across 150 DPI vs 300 DPI rasterization
+  6. Cross-tool agreement & honest disclosure of every tool's blind spots and false positives
 
 Usage:
   python3 scripts/run_redaction_reliability_study.py [--sophon-audit-bin PATH] [--no-write]
@@ -22,7 +23,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import shutil
 import subprocess
 import tempfile
@@ -40,6 +40,32 @@ CANARY_INCR = "SYNTH-CANARY-INCR-8814"
 CANARY_ANNOT = "SYNTH-CANARY-ANNOT-5521"
 CANARY_CMAP = "SYNTH-CANARY-CMAP-3309"
 VISIBLE_CONTROL = "PUBLIC-CONTROL-TEXT"
+
+ALL_STUDY_CANARIES: tuple[str, ...] = (
+    generate_corpus.CANARY_CROPBOX,
+    generate_corpus.CANARY_OVERLAY,
+    generate_corpus.CANARY_ACROFORM,
+    generate_corpus.CANARY_METADATA,
+    CANARY_INCR,
+    CANARY_ANNOT,
+    CANARY_CMAP,
+)
+
+# Adobe Glyph List names for ASCII characters used in STUDY-CMAP-01 /Encoding /Differences
+_CHAR_TO_GLYPH = {
+    " ": "space",
+    "-": "hyphen",
+    "0": "zero", "1": "one", "2": "two", "3": "three", "4": "four",
+    "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine",
+}
+
+
+def _glyph_name(ch: str) -> str:
+    if ch in _CHAR_TO_GLYPH:
+        return _CHAR_TO_GLYPH[ch]
+    if ("A" <= ch <= "Z") or ("a" <= ch <= "z"):
+        return ch
+    raise ValueError(f"Unsupported glyph char: {ch!r}")
 
 
 def _build_pdf_from_objects(objects: list[bytes], trailer_extra: bytes = b"") -> bytes:
@@ -73,9 +99,8 @@ def _build_pdf_from_objects(objects: list[bytes], trailer_extra: bytes = b"") ->
 def build_study_incr_pdf() -> bytes:
     """
     STUDY-INCR-01: Incremental save (2 %%EOF markers).
-    Revision 1 contains a confidential canary in object 4; Revision 2 replaces
-    object 4 with clean public text via incremental update, leaving Revision 1's
-    unreferenced stream bytes intact in the file.
+    Revision 1 contains CANARY_INCR in object 4; Revision 2 replaces object 4 via
+    incremental update with clean text, leaving Revision 1's unreferenced bytes intact.
     """
     rev1_stream = (
         f"BT /F1 12 Tf 72 720 Td ({VISIBLE_CONTROL}) Tj 0 -24 Td ({CANARY_INCR}) Tj ET\n"
@@ -110,7 +135,7 @@ def build_study_incr_pdf() -> bytes:
 
 
 def build_study_annot_pdf() -> bytes:
-    """STUDY-ANNOT-01: Unflattened /Text review annotation retaining confidential canary."""
+    """STUDY-ANNOT-01: Unflattened /Text review annotation retaining CANARY_ANNOT."""
     stream = f"BT /F1 12 Tf 72 720 Td ({VISIBLE_CONTROL} - Clean Body) Tj ET\n".encode("ascii")
     return _build_pdf_from_objects([
         b"<< /Type /Catalog /Pages 2 0 R >>",
@@ -124,9 +149,10 @@ def build_study_annot_pdf() -> bytes:
 
 def build_study_cmap_pdf() -> bytes:
     """
-    STUDY-CMAP-01: Flate-compressed content stream + /ToUnicode CMap custom glyph codes
-    underneath a black rectangle overlay. Plain ASCII grep on raw bytes fails because the
-    canary is glyph-remapped and Flate-compressed; ToUnicode-aware extractors catch it.
+    STUDY-CMAP-01: Flate-compressed content stream + custom glyph codes (0x21+) with BOTH
+    matching /Encoding /Differences (so rendered glyphs match text) AND /ToUnicode CMap
+    underneath a black rectangle overlay. Plain ASCII grep on raw or qpdf-uncompressed bytes
+    fails; ToUnicode-aware extractors decode the canary cleanly.
     """
     chars = sorted(set(VISIBLE_CONTROL + " " + CANARY_CMAP))
     char_to_code = {ch: 0x21 + i for i, ch in enumerate(chars)}
@@ -135,6 +161,7 @@ def build_study_cmap_pdf() -> bytes:
         return "<" + "".join(f"{char_to_code[c]:02X}" for c in text) + ">"
 
     bfchar_lines = "\n".join(f"<{code:02X}> <{ord(ch):04X}>" for ch, code in char_to_code.items())
+    differences = "33 " + " ".join(f"/{_glyph_name(ch)}" for ch in chars)
     cmap = (
         "/CIDInit /ProcSet findresource begin\n"
         "12 dict begin\n"
@@ -162,20 +189,20 @@ def build_study_cmap_pdf() -> bytes:
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
         b"<< /Filter /FlateDecode /Length " + str(len(content_z)).encode("ascii") + b" >>\nstream\n" + content_z + b"\nendstream",
-        f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 33 /LastChar {last_code} /Widths [{widths}] /ToUnicode 6 0 R >>".encode("ascii"),
+        (
+            f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 33 /LastChar {last_code} "
+            f"/Widths [{widths}] /Encoding << /Type /Encoding /Differences [{differences}] >> /ToUnicode 6 0 R >>"
+        ).encode("ascii"),
         b"<< /Filter /FlateDecode /Length " + str(len(cmap_z)).encode("ascii") + b" >>\nstream\n" + cmap_z + b"\nendstream",
     ])
 
 
-def build_study_fp_dark_header_pdf() -> bytes:
-    """
-    STUDY-FP-DARK-HEADER: Benign control — dark navy banner (#111827) drawn BEFORE
-    high-contrast white header text (1 1 1 rg). Normal corporate PDF styling, NOT a redaction leak.
-    """
+def _build_dark_banner_pdf(r: float, g: float, b: float, label: str, y_rect: int, h_rect: int, y_text: int, font_sz: int) -> bytes:
+    """Build a benign control where a dark background rectangle is painted BEFORE white text (1 1 1 rg)."""
     stream = (
-        "0.067 0.094 0.153 rg 50 700 512 44 re f\n"
-        "1 1 1 rg BT /F1 16 Tf 72 716 Td (QUARTERLY PUBLIC SUMMARY - " + VISIBLE_CONTROL + ") Tj ET\n"
-        "0 0 0 rg BT /F1 11 Tf 72 660 Td (All figures in this public release are intentionally visible.) Tj ET\n"
+        f"{r:.3f} {g:.3f} {b:.3f} rg 50 {y_rect} 512 {h_rect} re f\n"
+        f"1 1 1 rg BT /F1 {font_sz} Tf 64 {y_text} Td ({label} - {VISIBLE_CONTROL}) Tj ET\n"
+        "0 0 0 rg BT /F1 11 Tf 64 640 Td (All text in this public control is intentionally visible.) Tj ET\n"
     ).encode("ascii")
     return _build_pdf_from_objects([
         b"<< /Type /Catalog /Pages 2 0 R >>",
@@ -184,32 +211,30 @@ def build_study_fp_dark_header_pdf() -> bytes:
         b"<< /Length " + str(len(stream)).encode("ascii") + b" >>\nstream\n" + stream + b"endstream",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ])
+
+
+def build_study_fp_dark_header_pdf() -> bytes:
+    """Benign dark-navy banner (#111827, blue=0.153 > 0.15) painted before white text."""
+    return _build_dark_banner_pdf(0.067, 0.094, 0.153, "QUARTERLY PUBLIC SUMMARY", 700, 44, 716, 16)
 
 
 def build_study_fp_dark_table_pdf() -> bytes:
-    """
-    STUDY-FP-DARK-TABLE: Benign control — dark table header row (#0F172A) drawn BEFORE
-    white column labels (1 1 1 rg), followed by normal light body rows.
-    """
-    stream = (
-        "0.059 0.090 0.165 rg 50 680 512 24 re f\n"
-        "1 1 1 rg BT /F1 11 Tf 60 688 Td (Region    Q1 Revenue    Status - " + VISIBLE_CONTROL + ") Tj ET\n"
-        "0 0 0 rg BT /F1 11 Tf 60 656 Td (North     1000          Published) Tj ET\n"
-    ).encode("ascii")
-    return _build_pdf_from_objects([
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
-        b"<< /Length " + str(len(stream)).encode("ascii") + b" >>\nstream\n" + stream + b"endstream",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    ])
+    """Benign dark-slate table header (#0F172A, blue=0.165 > 0.15) painted before white text."""
+    return _build_dark_banner_pdf(0.059, 0.090, 0.165, "Region  Q1 Revenue  Status", 680, 24, 688, 11)
+
+
+def build_study_fp_black_header_pdf() -> bytes:
+    """Benign charcoal/black banner (#0D0D0D, RGB 0.05 <= 0.15) painted BEFORE white text (1 1 1 rg)."""
+    return _build_dark_banner_pdf(0.050, 0.050, 0.050, "QUARTERLY PUBLIC SUMMARY", 700, 44, 716, 16)
+
+
+def build_study_fp_black_table_pdf() -> bytes:
+    """Benign solid black table header (#000000, RGB 0.00 <= 0.15) painted BEFORE white text (1 1 1 rg)."""
+    return _build_dark_banner_pdf(0.000, 0.000, 0.000, "Region  Q1 Revenue  Status", 680, 24, 688, 11)
 
 
 def build_study_fp_stroked_border_pdf() -> bytes:
-    """
-    STUDY-FP-STROKED-BORDER: Benign control — black stroked callout frame (re S, NOT filled re f)
-    around intentionally visible text. Verifies stroked boxes are not mistaken for opaque redactions.
-    """
+    """Benign black stroked callout frame (re S, not filled re f) around visible text."""
     stream = (
         "0 0 0 RG 1 w 60 680 340 40 re S\n"
         "0 0 0 rg BT /F1 12 Tf 72 696 Td (Bordered Public Notice - " + VISIBLE_CONTROL + ") Tj ET\n"
@@ -225,9 +250,9 @@ def build_study_fp_stroked_border_pdf() -> bytes:
 
 def build_study_image_only_pdf() -> bytes:
     """
-    STUDY-IMG-01: Scanned / image-only PDF control (2x2 RGB Image XObject, ZERO text operators).
-    Non-OCR text-layer checkers cannot verify whether scanned pixels show sensitive text;
-    they must classify this as INCONCLUSIVE_NO_TEXT rather than falsely certifying 'safe'.
+    STUDY-IMG-01: Minimal 2x2 RGB Image XObject PDF with ZERO text operators.
+    Tests whether non-OCR checkers correctly emit INCONCLUSIVE_NO_TEXT on empty text layers
+    (does NOT test OCR accuracy on rasterized letters).
     """
     img_bytes = bytes([240, 240, 240, 20, 20, 20, 20, 20, 20, 240, 240, 240])
     content = b"q 200 0 0 200 72 500 cm /Im1 Do Q\n"
@@ -242,13 +267,15 @@ def build_study_image_only_pdf() -> bytes:
 
 
 def generate_synthetic_study_blobs() -> dict[str, bytes]:
-    """Return deterministic byte payloads for all 7 supplemental synthetic study PDFs."""
+    """Return deterministic byte payloads for all 9 supplemental synthetic study PDFs."""
     return {
         "STUDY-INCR-01": build_study_incr_pdf(),
         "STUDY-ANNOT-01": build_study_annot_pdf(),
         "STUDY-CMAP-01": build_study_cmap_pdf(),
         "STUDY-FP-DARK-HEADER": build_study_fp_dark_header_pdf(),
         "STUDY-FP-DARK-TABLE": build_study_fp_dark_table_pdf(),
+        "STUDY-FP-BLACK-HEADER": build_study_fp_black_header_pdf(),
+        "STUDY-FP-BLACK-TABLE": build_study_fp_black_table_pdf(),
         "STUDY-FP-STROKED-BORDER": build_study_fp_stroked_border_pdf(),
         "STUDY-IMG-01": build_study_image_only_pdf(),
     }
@@ -262,86 +289,144 @@ def _tool_version(cmd: list[str]) -> str:
     return out[0].strip() if out else "unknown"
 
 
-def _pdftotext_extract(pdf_path: Path) -> str:
+def _pdftotext_extract(pdf_path: Path) -> tuple[bool, str]:
     if not shutil.which("pdftotext"):
-        return ""
+        raise RuntimeError("pdftotext is not installed")
     p = subprocess.run(["pdftotext", str(pdf_path), "-"], capture_output=True, text=True, check=False)
-    return p.stdout or ""
+    return (p.returncode == 0), (p.stdout or "")
 
 
-def _qpdf_uncompressed_bytes(pdf_path: Path) -> bytes:
-    """Decompress Flate streams via qpdf --stream-data=uncompress for raw stream verification."""
+def _qpdf_uncompressed_bytes(pdf_path: Path) -> tuple[str, bytes | None]:
+    """Decompress Flate streams via qpdf --stream-data=uncompress without silent fallback on failure."""
     if not shutil.which("qpdf"):
-        return pdf_path.read_bytes()
+        raise RuntimeError("qpdf is not installed")
     with tempfile.TemporaryDirectory() as td:
         out_p = Path(td) / "uncomp.pdf"
-        subprocess.run(
+        p = subprocess.run(
             ["qpdf", "--stream-data=uncompress", str(pdf_path), str(out_p)],
             capture_output=True,
             check=False,
         )
-        if out_p.exists():
-            return out_p.read_bytes()
-    return pdf_path.read_bytes()
+        if p.returncode == 0 and out_p.exists():
+            return "ok", out_p.read_bytes()
+        if p.returncode == 3 and out_p.exists():
+            return "warning", out_p.read_bytes()
+        return f"error(rc={p.returncode})", None
 
 
-def _qpdf_check(pdf_path: Path) -> bool:
+def _qpdf_check(pdf_path: Path) -> str:
     if not shutil.which("qpdf"):
-        return False
+        raise RuntimeError("qpdf is not installed")
     p = subprocess.run(["qpdf", "--check", str(pdf_path)], capture_output=True, check=False)
-    return p.returncode in (0, 3)
+    if p.returncode == 0:
+        return "ok"
+    if p.returncode == 3:
+        return "warning"
+    return f"error(rc={p.returncode})"
 
 
-def _run_sophon_pdf_audit(pdf_path: Path, sophon_bin: str | None) -> dict | None:
+def _find_canaries_in_bytes(blob: bytes | None, canaries: tuple[str, ...] = ALL_STUDY_CANARIES) -> list[str]:
+    if blob is None:
+        return []
+    return [c for c in canaries if c.encode("ascii") in blob]
+
+
+def _find_canaries_in_text(text: str, canaries: tuple[str, ...] = ALL_STUDY_CANARIES) -> list[str]:
+    return [c for c in canaries if c in text]
+
+
+def _run_sophon_pdf_audit(pdf_path: Path, sophon_bin: str | None, expected_canary: str | None = None) -> dict | None:
     if not sophon_bin:
         return None
     if sophon_bin.endswith(".mjs"):
         node = shutil.which("node")
         if not node or not Path(sophon_bin).is_file():
             return None
-        cmd = [node, sophon_bin, "--json", "--fail-on", "none", str(pdf_path)]
+        base_cmd = [node, sophon_bin]
     else:
         exe = shutil.which(sophon_bin)
         if not exe:
             return None
-        cmd = [exe, "--json", "--fail-on", "none", str(pdf_path)]
-    p = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if not p.stdout.strip():
-        return {"error": p.stderr.strip()[:200]}
+        base_cmd = [exe]
+
+    # 1. Structural / heuristic risk pass (no canary hint)
+    p = subprocess.run([*base_cmd, "--json", "--fail-on", "none", str(pdf_path)], capture_output=True, text=True, check=False)
+    if p.returncode != 0 or not p.stdout.strip():
+        return {"status": "error", "error": (p.stderr or p.stdout).strip()[:200]}
     try:
         data = json.loads(p.stdout)
         rep = (data.get("results") or [{}])[0]
-        return {
-            "risk_level": rep.get("risk_level", "unknown"),
-            "findings_count": len(rep.get("findings") or []),
-            "findings": rep.get("findings") or [],
-            "signals": {
-                "eof_markers": (rep.get("signals") or {}).get("eof_markers"),
-                "cmap_fonts_decoded": (rep.get("signals") or {}).get("cmap_fonts_decoded"),
-                "possible_overlay_redaction_risk": (rep.get("signals") or {}).get("possible_overlay_redaction_risk"),
-                "has_cropbox_and_mediabox": (rep.get("signals") or {}).get("has_cropbox_and_mediabox"),
-                "has_acroform": (rep.get("signals") or {}).get("has_acroform"),
-                "has_annotations": (rep.get("signals") or {}).get("has_annotations"),
-                "has_xmp_metadata": (rep.get("signals") or {}).get("has_xmp_metadata"),
-            },
-        }
     except json.JSONDecodeError as exc:
-        return {"error": f"json_decode_error: {exc}"}
+        return {"status": "error", "error": f"json_decode_error: {exc}"}
+
+    # 2. Explicit canary verification pass when a ground-truth canary is known
+    canary_found = None
+    if expected_canary:
+        pc = subprocess.run(
+            [*base_cmd, "--json", "--fail-on", "none", f"--canary={expected_canary}", str(pdf_path)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if pc.returncode == 0 and pc.stdout.strip():
+            try:
+                cdata = json.loads(pc.stdout)
+                crep = (cdata.get("results") or [{}])[0]
+                canary_found = bool((crep.get("signals") or {}).get("canary_found_in_bytes"))
+            except json.JSONDecodeError:
+                canary_found = None
+
+    return {
+        "status": "ok",
+        "risk_level": rep.get("risk_level", "unknown"),
+        "findings_count": len(rep.get("findings") or []),
+        "findings": rep.get("findings") or [],
+        "canary_confirmed": canary_found,
+        "signals": {
+            "eof_markers": (rep.get("signals") or {}).get("eof_markers"),
+            "cmap_fonts_decoded": (rep.get("signals") or {}).get("cmap_fonts_decoded"),
+            "possible_overlay_redaction_risk": (rep.get("signals") or {}).get("possible_overlay_redaction_risk"),
+            "has_cropbox_and_mediabox": (rep.get("signals") or {}).get("has_cropbox_and_mediabox"),
+            "has_acroform": (rep.get("signals") or {}).get("has_acroform"),
+            "has_annotations": (rep.get("signals") or {}).get("has_annotations"),
+            "has_xmp_metadata": (rep.get("signals") or {}).get("has_xmp_metadata"),
+        },
+    }
+
+
+def _short_miss_label(cases: list[dict], field: str) -> str:
+    """Compute a concise dynamic summary of which leak case types a layer missed."""
+    short_names = {
+        "PDF-01": "CropBox",
+        "PDF-02": "Overlay",
+        "PDF-04": "AcroForm",
+        "PDF-06": "Meta",
+        "STUDY-INCR-01": "%%EOF",
+        "STUDY-ANNOT-01": "Annot",
+        "STUDY-CMAP-01": "CMap",
+    }
+    missed = [short_names.get(c["id"], c["id"]) for c in cases if c["group"] == "leak" and not c[field]]
+    return "0 missed" if not missed else "misses " + "/".join(missed)
 
 
 def render_study_markdown(report: dict) -> str:
     tv = report["tool_versions"]
     s = report["summary"]
+    cases = report["detection_cases"]
     rems = {r["id"]: r for r in report["remediation_workflows"]}
-    has_sophon = "sophon_pdf_audit_any_finding_leak_detection" in s
+    has_sophon = "sophon_pdf_audit_structural_risk_signal_coverage" in s
     wf1, wf2, wf3, wf4, wf5 = rems["WF-01"], rems["WF-02"], rems["WF-03"], rems["WF-04"], rems["WF-05"]
     lo_150 = min(wf3["size_ratio"], wf5["size_ratio"])
     hi_150 = max(wf3["size_ratio"], wf5["size_ratio"])
 
+    raw_miss = _short_miss_label(cases, "raw_ascii_detected")
+    uncomp_miss = _short_miss_label(cases, "qpdf_uncompressed_detected")
+    pdftxt_miss = _short_miss_label(cases, "pdftotext_detected")
+
     lines = [
         "# PDF Redaction Reliability: A Reproducible Study of Document Sharing Workflows (Phase 1)",
         "",
-        "> **Scope & Methodology Boundary**: This Phase 1 study evaluates **14 deterministic, 100% synthetic PDF fixtures** (zero PII, zero unauthorized third-party documents) and **5 CLI remediation workflows** using open-source tools. Results measure deterministic tool and PDF specification mechanics only and **cannot be extrapolated to real-world global PDF leak prevalence**. Every number below is reproduced from [`scripts/run_redaction_reliability_study.py`](../scripts/run_redaction_reliability_study.py) and archived in [`results/pdf-redaction-reliability-study.json`](pdf-redaction-reliability-study.json).",
+        f"> **Scope & Methodology Boundary**: This Phase 1 study evaluates **{s['total_cases']} deterministic, 100% synthetic PDF fixtures** (zero PII, zero unauthorized third-party documents) and **{len(report['remediation_workflows'])} CLI remediation workflows** using open-source tools. Results measure deterministic tool and PDF specification mechanics only and **cannot be extrapolated to real-world global PDF leak prevalence**. Every number below is generated from [`scripts/run_redaction_reliability_study.py`](../scripts/run_redaction_reliability_study.py) and archived in [`results/pdf-redaction-reliability-study.json`](pdf-redaction-reliability-study.json).",
         "",
         "![PDF Redaction Reliability & Remediation Tradeoffs](../docs/pdf-redaction-reliability-tradeoffs.svg)",
         "",
@@ -354,32 +439,45 @@ def render_study_markdown(report: dict) -> str:
         "",
         "## 2. Executive Summary (6 Measured Dimensions)",
         "",
-        f"1. **No single naive layer catches all 7 leak classes**: Raw ASCII byte search caught **`{s['raw_ascii_detection_rate']}`** leaks (missing Flate-compressed streams and `/ToUnicode` CMap glyphs); `qpdf --stream-data=uncompress` caught **`{s['qpdf_uncompressed_detection_rate']}`** (dropping unreferenced incremental-save history in `STUDY-INCR-01` and not reversing custom `/ToUnicode` glyphs); `pdftotext` caught **`{s['pdftotext_detection_rate']}`** (missing `/Info`+XMP metadata, incremental `%%EOF` history, and `/Text` review annotations).",
-        f"2. **Combined multi-layer static coverage**: Combining raw bytes + decompressed streams + `pdftotext` covered **`{s['combined_3layer_detection_rate']}`** synthetic leak classes.",
+        f"1. **No single naive layer detects all {s['leak_cases']} synthetic canary leak classes**: Raw ASCII byte search found **`{s['raw_ascii_detection_rate']}`** ({raw_miss}); `qpdf --stream-data=uncompress` found **`{s['qpdf_uncompressed_detection_rate']}`** ({uncomp_miss}); `pdftotext` found **`{s['pdftotext_detection_rate']}`** ({pdftxt_miss}).",
+        f"2. **Combined multi-layer canary coverage**: Combining raw bytes + `qpdf`-decompressed streams + `pdftotext` detected **`{s['combined_3layer_detection_rate']}`** leak cases, with **`{s['benign_canary_hits']}`** spurious canary hits across all {s['benign_control_cases']} benign controls (every fixture is searched against the full 7-canary set).",
     ]
     if has_sophon:
+        fp_list = ", ".join(f"`{x}`" for x in s.get("sophon_pdf_audit_fp_cases", [])) or "none"
         lines.append(
-            f"3. **False-positive stress test (6 benign controls)**: `sophon-pdf-audit` triggered **`{s['sophon_pdf_audit_benign_false_positives']}`** false positives across true byte-redacted PDFs, flattened forms, stroked borders (`re S`), dark-navy white-text headers, and dark-shaded white-text table rows, while detecting **`{s['sophon_pdf_audit_any_finding_leak_detection']}`** synthetic leak cases (`{s['sophon_pdf_audit_med_high_leak_detection']}` at `medium`/`high` severity; `PDF-01` `/CropBox` mismatch reported at `low`)."
+            f"3. **Structural risk coverage vs. false positives on benign dark-background layouts (`sophon-pdf-audit`)**: Without canary hints, `sophon-pdf-audit` emitted structural risk signals on **`{s['sophon_pdf_audit_structural_risk_signal_coverage']}`** leak fixtures (`{s['sophon_pdf_audit_med_high_risk_signal_coverage']}` at `medium`/`high`, `PDF-01` `/CropBox` mismatch at `low`; note that structural warnings flag leak-prone containers rather than directly proving secret presence), and confirmed **`{s['sophon_pdf_audit_canary_confirmation_rate']}`** leaks when given `--canary`. Critically, on the {s['benign_control_cases']} benign controls, it triggered **`{s['sophon_pdf_audit_benign_false_positives']}` false positives** ({fp_list}) because true-dark backgrounds (`RGB <= 0.15`) painted *before* white text (`1 1 1 rg`) still overlap geometrically, whereas navy `#111827` (`b=0.153`) fell just above the `0.15` RGB dark threshold."
         )
     else:
         lines.append(
-            "3. **False-positive stress test (6 benign controls)**: All 6 benign controls (`PDF-03`, `PDF-05`, `PDF-07`, dark header banner, dark table header row, stroked border) passed `qpdf --check` cleanly with zero canary artifacts."
+            f"3. **Benign controls ({s['benign_control_cases']} fixtures)**: All {s['benign_control_cases']} benign controls passed `qpdf --check` cleanly (`ok`) with `{s['benign_canary_hits']}` hits against the full 7-canary set."
         )
+    img_note = (
+        f"4. **Blind empty-text boundary (`STUDY-IMG-01`)**: Blindly classifying extracted text length (`len(pdftotext) == 0` with no ground-truth label input) achieved **`{s['blind_non_ocr_classification_accuracy']}`** accuracy across all {s['total_cases']} fixtures, flagging `STUDY-IMG-01` as `INCONCLUSIVE_NO_TEXT`."
+    )
+    if has_sophon:
+        img_case = next(c for c in cases if c["id"] == "STUDY-IMG-01")
+        img_risk = (img_case["sophon_pdf_audit"] or {}).get("risk_level", "unknown")
+        img_note += f" **Disclosed limitation**: `{tv['sophon_pdf_audit']}` returned `{img_risk}` (0 findings) on `STUDY-IMG-01` because it does not run OCR or emit an empty-text warning; non-OCR static audits must never certify image-only PDFs safe."
+    lines.append(img_note)
     lines.extend([
-        f"4. **Image-only / OCR boundary (`STUDY-IMG-01`)**: A control-word / extracted-text check (`len(pdftotext) == 0`) correctly flagged **`{s['inconclusive_correctly_flagged_no_text']}`** image-only PDF as `INCONCLUSIVE_NO_TEXT`. **Honest limitation**: static non-OCR auditors (including `sophon-pdf-audit v1.14.5`, which returned `clean` / 0 findings on `STUDY-IMG-01`) cannot inspect raster pixels and **must not** be interpreted as certifying scanned PDFs safe without OCR or manual visual review.",
-        f"5. **Vector rewrite misconception vs. targeted structural rewrite**: `gs -sDEVICE=pdfwrite` **failed** to remove the fake black-box overlay (`WF-02`: canary survived, `{wf2['size_ratio']}x` size), whereas `qpdf --linearize` **eliminated** the unreferenced incremental-save leak (`WF-01`: 0 leak, **100% searchable text preserved**, `{wf1['size_ratio']}x` size).",
-        f"6. **Searchability & size cost of rasterization**: Ghostscript `pdfimage24` eliminated both black-box (`WF-03`/`WF-04`) and `/CropBox` (`WF-05`) leaks, but destroyed **100% of selectable/searchable text** (accessibility & copy-paste regression unless followed by audited OCR) and inflated single-page file size by **`{lo_150}x`–`{hi_150}x` at 150 DPI** and **`{wf4['size_ratio']}x` at 300 DPI**.",
+        f"5. **Vector rewrite misconception vs. targeted structural rewrite**: `gs -sDEVICE=pdfwrite` **{'failed' if wf2['canary_survived'] else 'succeeded'}** on fake black-box overlay `PDF-02` (`WF-02`: canary survived = `{wf2['canary_survived']}`, control phrase retained = `{wf2['control_phrase_retained']}`, `{wf2['size_ratio']}x` size), whereas `qpdf --linearize` **{'eliminated' if not wf1['canary_survived'] else 'retained'}** the unreferenced incremental-save leak (`WF-01`: canary survived = `{wf1['canary_survived']}`, control phrase retained = `{wf1['control_phrase_retained']}`, `{wf1['size_ratio']}x` size).",
+        f"6. **Control-phrase searchability & file-size cost of rasterization**: Ghostscript `pdfimage24` eliminated both black-box (`WF-03`/`WF-04`) and `/CropBox` (`WF-05`) canaries, but dropped control-phrase text extraction (`control_phrase_retained = False`) and expanded single-page size by **`{lo_150}x`–`{hi_150}x` at 150 DPI** and **`{wf4['size_ratio']}x` at 300 DPI**.",
         "",
-        "## 3. Detection Reliability Matrix (14 Synthetic Cases)",
+        f"## 3. Detection Reliability Matrix ({s['total_cases']} Synthetic Cases)",
         "",
-        "| Case ID | Group | Raw ASCII | `qpdf` Uncomp | `pdftotext` | Non-OCR Text Status | `sophon-pdf-audit` | Description |",
-        "| --- | --- | :---: | :---: | :---: | :---: | :---: | --- |",
+        "| Case ID | Group | `qpdf --check` | Raw ASCII (7-canary) | `qpdf` Uncomp (7-canary) | `pdftotext` (7-canary) | Blind Non-OCR Status | `sophon-pdf-audit` (risk / `--canary`) | Description |",
+        "| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | --- |",
     ])
-    for c in report["detection_cases"]:
+    for c in cases:
         sa = c["sophon_pdf_audit"]
-        sa_cell = f"`{sa['risk_level']}` ({sa['findings_count']})" if isinstance(sa, dict) and "risk_level" in sa else "`not_run`"
+        if isinstance(sa, dict) and sa.get("status") == "ok":
+            cc = "n/a" if sa["canary_confirmed"] is None else ("hit" if sa["canary_confirmed"] else "miss")
+            sa_cell = f"`{sa['risk_level']}` ({sa['findings_count']}) / `{cc}`"
+        else:
+            sa_cell = "`not_run`"
         lines.append(
-            f"| `{c['id']}` | `{c['group']}` | {'YES' if c['raw_ascii_detected'] else 'no'} | "
+            f"| `{c['id']}` | `{c['group']}` | `{c['qpdf_check_status']}` | "
+            f"{'YES' if c['raw_ascii_detected'] else 'no'} | "
             f"{'YES' if c['qpdf_uncompressed_detected'] else 'no'} | "
             f"{'YES' if c['pdftotext_detected'] else 'no'} | "
             f"`{c['non_ocr_status']}` | {sa_cell} | {c['description']} |"
@@ -387,30 +485,38 @@ def render_study_markdown(report: dict) -> str:
 
     lines.extend([
         "",
-        "## 4. Remediation Workflow Tradeoff Matrix (5 CLI Transformations)",
+        f"## 4. Remediation Workflow Tradeoff Matrix ({len(report['remediation_workflows'])} CLI Transformations)",
         "",
-        "| ID | Source Case | CLI Workflow | Leak Survived? | Searchable Text Retained? | Size Change | `qpdf --check` |",
+        "| ID | Source Case | CLI Workflow | Canary Survived? | Control Phrase Retained? | Size Change | `qpdf --check` |",
         "| --- | --- | --- | :---: | :---: | :---: | :---: |",
     ])
     for r in report["remediation_workflows"]:
         lines.append(
             f"| `{r['id']}` | `{r['source_case']}` | `{r['workflow']}` | "
             f"{'**YES (LEAKS)**' if r['canary_survived'] else 'No (0 leak)'} | "
-            f"{'Yes (100%)' if r['searchable_text_retained'] else '**No (0% — raster)**'} | "
+            f"{'Yes' if r['control_phrase_retained'] else '**No (raster)**'} | "
             f"`{r['input_bytes']}B → {r['output_bytes']}B` (**`{r['size_ratio']}x`**) | "
-            f"{'PASS' if r['qpdf_valid'] else 'FAIL'} |"
+            f"`{r['qpdf_check_status']}` |"
         )
 
     lines.extend([
         "",
-        "## 5. Limitations, Blind Spots & Conflict-of-Interest Disclosure",
+        "## 5. Limitations, Disclosed False Positives & Conflict-of-Interest Statement",
         "",
-        "- **Synthetic Scope Only**: These 14 fixtures test deterministic PDF 1.4/1.5 mechanics (Flate streams, `/ToUnicode` CMaps, incremental `%%EOF` updates, `/CropBox`, `/AcroForm`, `/Annots`, XMP, white-on-dark layouts, and raster XObjects). They do **not** measure real-world organizational leak rates; Phase 2 (if conducted) requires voluntary partner-run local scripts returning only privacy-reviewed aggregate counts.",
-        "- **Disclosed Blind Spots of `sophon-pdf-audit` (v1.14.5)**:",
-        "  1. **Scanned / Image-Only PDFs (`STUDY-IMG-01`)**: Returned `clean` (0 findings) because it is a non-OCR static inspector. Teams auditing scanned legal/FOIA documents must pair static auditing with an `INCONCLUSIVE_NO_TEXT` check (`pdftotext` length check) and visual/OCR verification.",
-        "  2. **Non-Destructive `/CropBox` Severity (`PDF-01`)**: Flagged at `low` risk; CI gates configured with `--fail-on high` or `--fail-on medium` will **not** fail on `/CropBox` mismatches unless explicitly set to `--fail-on low` or verified with `pdftotext`.",
-        "  3. **Encrypted or Multi-Filter Streams**: Password-protected or non-Flate compressed streams cannot be statically inspected without decryption.",
-        "- **Conflict-of-Interest Disclosure**: This repository and study are maintained by **Sophon LLC**, publisher of [Cue Office](https://cueoffice.ai/) and the MIT-licensed [`sophon-mcp`](https://github.com/Sophon-LLC/sophon-mcp) CLI/MCP server. All fixtures, generator scripts, and third-party CLI commands (`qpdf`, `pdftotext`, Ghostscript) are published under MIT / CC0-1.0 so independent researchers can reproduce, extend, or submit counter-examples.",
+        f"- **Synthetic Scope Only**: These {s['total_cases']} fixtures test deterministic PDF 1.4/1.5 mechanics only (Flate streams, `/ToUnicode` CMaps + `/Encoding`, incremental `%%EOF` updates, `/CropBox`, `/AcroForm`, `/Annots`, `/Info`+XMP, dark-banner layouts, stroked frames, and a 2×2 empty-text image XObject). They do **not** measure real-world leak prevalence or OCR character accuracy. Phase 2 (if conducted) requires voluntary partner-run local scripts returning only privacy-reviewed aggregate statistics.",
+        "- **Structural Risk Warnings vs. Proof of Leak**: Flagging multiple `%%EOF` markers, `/AcroForm`, `/Annots`, or `/CropBox != /MediaBox` indicates a *leak-prone container*, not proof that a specific secret remains; confirming a leak requires extracting text/bytes or checking known canary/PII patterns.",
+        "- **Encryption vs. Unsupported Compression Filters**: Encrypted PDFs cannot be statically inspected without decryption; separately, non-Flate or multi-filter compressed streams (e.g., `/JBIG2Decode`, `/JPXDecode`, `/LZWDecode` chains) require dedicated decoders beyond single-stage Flate decompression.",
+    ])
+    if has_sophon:
+        lines.extend([
+            f"- **Disclosed Blind Spots & False Positives of `{tv['sophon_pdf_audit']}`**:",
+            "  1. **True-Dark Banner False Positives (`STUDY-FP-BLACK-HEADER`, `STUDY-FP-BLACK-TABLE`)**: Flagged **`2/8`** benign controls as `high` risk because its geometric overlap detector checks RGB `<= 0.15` dark rectangles overlapping text coordinates without excluding white text (`1 1 1 rg`) painted *after* the background rectangle.",
+            "  2. **Dark-Color Threshold Sensitivity (`STUDY-FP-DARK-HEADER`, `STUDY-FP-DARK-TABLE`)**: Dark navy (`#111827`, blue `0.153`) and slate (`#0F172A`, blue `0.165`) fell just above `0.15` RGB and returned `clean` — demonstrating that RGB thresholds alone cannot separate styling from redaction overlays.",
+            "  3. **Image-Only Empty-Text Boundary (`STUDY-IMG-01`)**: Returned `clean` (0 findings) because it is non-OCR and does not emit an `INCONCLUSIVE_NO_TEXT` warning; pair static checks with `pdftotext` length verification and visual/OCR review.",
+            "  4. **`/CropBox` Risk Tier (`PDF-01`)**: Reported at `low` severity; CI pipelines using `--fail-on high` or `--fail-on medium` will not fail on `/CropBox` mismatches unless configured with `--fail-on low`.",
+        ])
+    lines.extend([
+        "- **Conflict-of-Interest & Licensing Disclosure**: This repository, synthetic fixtures, study scripts, and reports are maintained by **Sophon LLC** under MIT / CC0-1.0. Sophon LLC also publishes [Cue Office](https://cueoffice.ai/) and the MIT-licensed [`sophon-mcp`](https://github.com/Sophon-LLC/sophon-mcp) toolset. Third-party tools evaluated in this study (`qpdf`, Poppler `pdftotext`, Ghostscript) remain subject to their respective upstream open-source licenses.",
         "",
         "## 6. Reproduce Locally",
         "",
@@ -426,106 +532,99 @@ def render_study_markdown(report: dict) -> str:
 
 
 def render_tradeoffs_svg(report: dict) -> str:
-    """Generate a clean, self-contained, CC0-1.0 SVG summarizing Phase 1 study measurements."""
+    """Generate a 100% data-driven, self-contained CC0-1.0 SVG from report metrics."""
     s = report["summary"]
-    rems = {r["id"]: r for r in report["remediation_workflows"]}
+    cases = report["detection_cases"]
+    rems = report["remediation_workflows"]
+    leak_total = s["leak_cases"]
+
     raw_n = int(s["raw_ascii_detection_rate"].split("/")[0])
     uncomp_n = int(s["qpdf_uncompressed_detection_rate"].split("/")[0])
     pdftxt_n = int(s["pdftotext_detection_rate"].split("/")[0])
-    # Combined coverage across raw + qpdf uncomp + pdftotext
-    combined_n = sum(
-        1 for c in report["detection_cases"]
-        if c["group"] == "leak" and (c["raw_ascii_detected"] or c["qpdf_uncompressed_detected"] or c["pdftotext_detected"])
-    )
-    bar_w = lambda n: int(round((n / 7.0) * 260))
+    combined_n = int(s["combined_3layer_detection_rate"].split("/")[0])
 
-    wf1 = rems["WF-01"]
-    wf2 = rems["WF-02"]
-    wf3 = rems["WF-03"]
-    wf4 = rems["WF-04"]
-    wf5 = rems["WF-05"]
-    fp_note = (
-        f"Benign controls: {s['sophon_pdf_audit_benign_false_positives']} sophon-pdf-audit FPs · Scanned PDF: INCONCLUSIVE_NO_TEXT"
-        if "sophon_pdf_audit_benign_false_positives" in s
-        else f"Benign controls: {s['benign_control_cases']}/{s['benign_control_cases']} valid clean PDFs · Scanned PDF: INCONCLUSIVE_NO_TEXT"
-    )
+    raw_miss = _short_miss_label(cases, "raw_ascii_detected")
+    uncomp_miss = _short_miss_label(cases, "qpdf_uncompressed_detected")
+    pdftxt_miss = _short_miss_label(cases, "pdftotext_detected")
+    bar_w = lambda n: int(round((n / float(max(leak_total, 1))) * 210))
 
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 430" role="img" aria-labelledby="title desc">
-  <title id="title">PDF Redaction Reliability Study (Phase 1 — Synthetic Corpus)</title>
-  <desc id="desc">Empirical comparison of single-layer vs multi-layer PDF leak detection across 7 leak classes and 5 CLI remediation tradeoffs (leak survival, searchable text retention, and file-size multiplier).</desc>
-  <rect width="920" height="430" rx="14" fill="#0f172a"/>
-  <text x="28" y="38" fill="#f8fafc" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="18" font-weight="700">PDF Redaction Reliability Study (Phase 1 · 14 Synthetic Fixtures)</text>
+    if "sophon_pdf_audit_benign_false_positives" in s:
+        fp_line = f"Benign controls: {s['benign_canary_hits']} canary hits · sophon-pdf-audit dark-banner FPs: {s['sophon_pdf_audit_benign_false_positives']}"
+    else:
+        fp_line = f"Benign controls: {s['benign_canary_hits']} canary hits across {s['benign_control_cases']} valid clean PDFs"
+
+    rem_rows_svg = []
+    short_wf = {
+        "WF-01": ("WF-01 qpdf --linearize", "(on %%EOF history)"),
+        "WF-02": ("WF-02 gs pdfwrite", "(vector on overlay)"),
+        "WF-03": ("WF-03 gs pdfimage24", "(150 DPI on overlay)"),
+        "WF-04": ("WF-04 gs pdfimage24", "(300 DPI on overlay)"),
+        "WF-05": ("WF-05 gs -dUseCropBox", "(150 DPI on CropBox)"),
+    }
+    for idx, r in enumerate(rems):
+        y = 192 + idx * 44
+        t1, t2 = short_wf.get(r["id"], (r["id"], r["source_case"]))
+        leak_lbl = "LEAKS" if r["canary_survived"] else "CLEAN"
+        leak_col = "#f87171" if r["canary_survived"] else "#34d399"
+        txt_lbl = "KEPT" if r["control_phrase_retained"] else "LOST"
+        txt_col = "#34d399" if r["control_phrase_retained"] else "#fbbf24"
+        sz_col = "#f87171" if r["size_ratio"] >= 20 else ("#fbbf24" if r["size_ratio"] >= 5 else "#cbd5e1")
+        rem_rows_svg.append(
+            f'    <text x="488" y="{y}" fill="#e2e8f0">{t1}</text>\n'
+            f'    <text x="488" y="{y + 14}" fill="#64748b" font-size="10">{t2}</text>\n'
+            f'    <text x="690" y="{y + 3}" fill="{leak_col}" font-weight="700">{leak_lbl}</text>\n'
+            f'    <text x="752" y="{y + 3}" fill="{txt_col}">{txt_lbl}</text>\n'
+            f'    <text x="816" y="{y + 3}" fill="{sz_col}" font-weight="700">{r["size_ratio"]}x</text>'
+        )
+
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 436" role="img" aria-labelledby="title desc">
+  <title id="title">PDF Redaction Reliability Study (Phase 1 — {s['total_cases']} Synthetic Fixtures)</title>
+  <desc id="desc">Empirical comparison of single-layer vs multi-layer PDF canary detection across {leak_total} leak classes and {len(rems)} CLI remediation tradeoffs (canary survival, control-phrase retention, and file-size multiplier).</desc>
+  <rect width="920" height="436" rx="14" fill="#0f172a"/>
+  <text x="28" y="38" fill="#f8fafc" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="18" font-weight="700">PDF Redaction Reliability Study (Phase 1 · {s['total_cases']} Synthetic Fixtures)</text>
   <text x="28" y="59" fill="#94a3b8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="12">Deterministic synthetic corpus (zero PII) · Reproducible via scripts/run_redaction_reliability_study.py · CC0-1.0</text>
 
-  <!-- Left panel: Detection coverage across 7 leak classes -->
-  <rect x="24" y="78" width="420" height="328" rx="10" fill="#1e293b" stroke="#334155"/>
-  <text x="42" y="106" fill="#e2e8f0" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="14" font-weight="700">1. Leak Detection Recall (7 Failure Modes)</text>
-  <text x="42" y="124" fill="#94a3b8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="11">CropBox · Overlay · AcroForm · XMP · %%EOF · Annot · CMap</text>
+  <!-- Left panel: Detection coverage across leak classes -->
+  <rect x="24" y="78" width="430" height="334" rx="10" fill="#1e293b" stroke="#334155"/>
+  <text x="40" y="106" fill="#e2e8f0" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="14" font-weight="700">1. Canary Detection Recall ({leak_total} Leak Modes)</text>
+  <text x="40" y="124" fill="#94a3b8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="11">CropBox · Overlay · AcroForm · Meta · %%EOF · Annot · CMap</text>
 
-  <text x="42" y="160" fill="#cbd5e1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12">Raw ASCII bytes</text>
-  <rect x="42" y="168" width="260" height="18" rx="4" fill="#0f172a"/>
-  <rect x="42" y="168" width="{bar_w(raw_n)}" height="18" rx="4" fill="#f59e0b"/>
-  <text x="312" y="182" fill="#fbbf24" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700">{raw_n}/7 (misses Flate/CMap)</text>
+  <text x="40" y="160" fill="#cbd5e1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">Raw ASCII bytes</text>
+  <rect x="40" y="168" width="210" height="18" rx="4" fill="#0f172a"/>
+  <rect x="40" y="168" width="{bar_w(raw_n)}" height="18" rx="4" fill="#f59e0b"/>
+  <text x="258" y="181" fill="#fbbf24" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5" font-weight="700">{raw_n}/{leak_total} ({raw_miss})</text>
 
-  <text x="42" y="212" fill="#cbd5e1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12">qpdf --stream-data=uncompress</text>
-  <rect x="42" y="220" width="260" height="18" rx="4" fill="#0f172a"/>
-  <rect x="42" y="220" width="{bar_w(uncomp_n)}" height="18" rx="4" fill="#38bdf8"/>
-  <text x="312" y="234" fill="#7dd3fc" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700">{uncomp_n}/7 (drops %%EOF/CMap)</text>
+  <text x="40" y="212" fill="#cbd5e1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">qpdf --stream-data=uncompress</text>
+  <rect x="40" y="220" width="210" height="18" rx="4" fill="#0f172a"/>
+  <rect x="40" y="220" width="{bar_w(uncomp_n)}" height="18" rx="4" fill="#38bdf8"/>
+  <text x="258" y="233" fill="#7dd3fc" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5" font-weight="700">{uncomp_n}/{leak_total} ({uncomp_miss})</text>
 
-  <text x="42" y="264" fill="#cbd5e1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12">Poppler pdftotext</text>
-  <rect x="42" y="272" width="260" height="18" rx="4" fill="#0f172a"/>
-  <rect x="42" y="272" width="{bar_w(pdftxt_n)}" height="18" rx="4" fill="#f97316"/>
-  <text x="312" y="286" fill="#fdba74" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700">{pdftxt_n}/7 (misses Meta/Form)</text>
+  <text x="40" y="264" fill="#cbd5e1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">Poppler pdftotext</text>
+  <rect x="40" y="272" width="210" height="18" rx="4" fill="#0f172a"/>
+  <rect x="40" y="272" width="{bar_w(pdftxt_n)}" height="18" rx="4" fill="#f97316"/>
+  <text x="258" y="285" fill="#fdba74" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5" font-weight="700">{pdftxt_n}/{leak_total} ({pdftxt_miss})</text>
 
-  <text x="42" y="316" fill="#cbd5e1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12">Combined Multi-Layer Check</text>
-  <rect x="42" y="324" width="260" height="18" rx="4" fill="#0f172a"/>
-  <rect x="42" y="324" width="{bar_w(combined_n)}" height="18" rx="4" fill="#10b981"/>
-  <text x="312" y="338" fill="#34d399" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700">{combined_n}/7 (all 7 classes)</text>
+  <text x="40" y="316" fill="#cbd5e1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">Combined 3-Layer Check</text>
+  <rect x="40" y="324" width="210" height="18" rx="4" fill="#0f172a"/>
+  <rect x="40" y="324" width="{bar_w(combined_n)}" height="18" rx="4" fill="#10b981"/>
+  <text x="258" y="337" fill="#34d399" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5" font-weight="700">{combined_n}/{leak_total} (all classes)</text>
 
-  <text x="42" y="374" fill="#94a3b8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="11">{fp_note}</text>
-  <text x="42" y="391" fill="#64748b" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="10.5">Note: Non-OCR checkers cannot inspect raster pixels (require OCR/visual review).</text>
+  <text x="40" y="374" fill="#94a3b8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="10.5">{fp_line}</text>
+  <text x="40" y="393" fill="#64748b" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="10.5">Blind empty-text check: {s['blind_non_ocr_classification_accuracy']} (flags STUDY-IMG-01 INCONCLUSIVE_NO_TEXT)</text>
 
   <!-- Right panel: Remediation Tradeoffs -->
-  <rect x="462" y="78" width="434" height="328" rx="10" fill="#1e293b" stroke="#334155"/>
-  <text x="480" y="106" fill="#e2e8f0" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="14" font-weight="700">2. Remediation Tradeoffs (Leak vs Usability vs Size)</text>
-  <text x="480" y="124" fill="#94a3b8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="11">Measured on Ghostscript &amp; qpdf against synthetic leak fixtures</text>
+  <rect x="470" y="78" width="426" height="334" rx="10" fill="#1e293b" stroke="#334155"/>
+  <text x="488" y="106" fill="#e2e8f0" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="14" font-weight="700">2. Remediation Tradeoffs (Leak vs Control Text vs Size)</text>
+  <text x="488" y="124" fill="#94a3b8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="11">Measured on Ghostscript &amp; qpdf against synthetic leak fixtures</text>
 
   <g font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11">
-    <text x="480" y="156" fill="#94a3b8">Workflow</text>
-    <text x="688" y="156" fill="#94a3b8">Leak?</text>
-    <text x="752" y="156" fill="#94a3b8">Text?</text>
-    <text x="822" y="156" fill="#94a3b8">Size</text>
-    <line x1="480" y1="164" x2="880" y2="164" stroke="#334155"/>
+    <text x="488" y="156" fill="#94a3b8">Workflow</text>
+    <text x="690" y="156" fill="#94a3b8">Canary</text>
+    <text x="752" y="156" fill="#94a3b8">Ctrl</text>
+    <text x="816" y="156" fill="#94a3b8">Size</text>
+    <line x1="488" y1="164" x2="880" y2="164" stroke="#334155"/>
 
-    <text x="480" y="192" fill="#e2e8f0">WF-01 qpdf --linearize</text>
-    <text x="480" y="206" fill="#64748b" font-size="10">(on %%EOF history)</text>
-    <text x="688" y="195" fill="#34d399" font-weight="700">CLEAN</text>
-    <text x="752" y="195" fill="#34d399">100%</text>
-    <text x="822" y="195" fill="#cbd5e1">{wf1['size_ratio']}x</text>
-
-    <text x="480" y="236" fill="#e2e8f0">WF-02 gs pdfwrite</text>
-    <text x="480" y="250" fill="#64748b" font-size="10">(vector on overlay)</text>
-    <text x="688" y="239" fill="#f87171" font-weight="700">LEAKS</text>
-    <text x="752" y="239" fill="#34d399">100%</text>
-    <text x="822" y="239" fill="#cbd5e1">{wf2['size_ratio']}x</text>
-
-    <text x="480" y="280" fill="#e2e8f0">WF-03 gs pdfimage24</text>
-    <text x="480" y="294" fill="#64748b" font-size="10">(150 DPI on overlay)</text>
-    <text x="688" y="283" fill="#34d399" font-weight="700">CLEAN</text>
-    <text x="752" y="283" fill="#fbbf24">0%</text>
-    <text x="822" y="283" fill="#fbbf24">{wf3['size_ratio']}x</text>
-
-    <text x="480" y="324" fill="#e2e8f0">WF-04 gs pdfimage24</text>
-    <text x="480" y="338" fill="#64748b" font-size="10">(300 DPI on overlay)</text>
-    <text x="688" y="327" fill="#34d399" font-weight="700">CLEAN</text>
-    <text x="752" y="327" fill="#fbbf24">0%</text>
-    <text x="822" y="327" fill="#f87171" font-weight="700">{wf4['size_ratio']}x</text>
-
-    <text x="480" y="368" fill="#e2e8f0">WF-05 gs -dUseCropBox</text>
-    <text x="480" y="382" fill="#64748b" font-size="10">(150 DPI on CropBox)</text>
-    <text x="688" y="371" fill="#34d399" font-weight="700">CLEAN</text>
-    <text x="752" y="371" fill="#fbbf24">0%</text>
-    <text x="822" y="371" fill="#fbbf24">{wf5['size_ratio']}x</text>
+{chr(10).join(rem_rows_svg)}
   </g>
 </svg>
 '''
@@ -564,42 +663,49 @@ def run_study(sophon_audit_bin: str | None = None, write_reports: bool = True) -
 
         case_specs = [
             # Group A: 7 Synthetic Leak Mechanisms
-            ("PDF-01", "leak", CORPUS_DIR / "PDF-01-cropbox-hidden-margin-trap.pdf", generate_corpus.CANARY_CROPBOX, "Non-destructive /CropBox leaves cropped-off text in stream"),
-            ("PDF-02", "leak", CORPUS_DIR / "PDF-02-black-box-fake-redaction.pdf", generate_corpus.CANARY_OVERLAY, "Opaque black rectangle drawn over intact text stream"),
-            ("PDF-04", "leak", CORPUS_DIR / "PDF-04-unflattened-editable-acroform.pdf", generate_corpus.CANARY_ACROFORM, "Unflattened /AcroForm field value (/V)"),
-            ("PDF-06", "leak", CORPUS_DIR / "PDF-06-metadata-info-xmp-leak.pdf", generate_corpus.CANARY_METADATA, "Residual /Info + XMP metadata properties"),
-            ("STUDY-INCR-01", "leak", synth_paths["STUDY-INCR-01"], CANARY_INCR, "Incremental %%EOF save retains deleted text in prior revision"),
-            ("STUDY-ANNOT-01", "leak", synth_paths["STUDY-ANNOT-01"], CANARY_ANNOT, "Unflattened /Text review annotation /Contents"),
-            ("STUDY-CMAP-01", "leak", synth_paths["STUDY-CMAP-01"], CANARY_CMAP, "Flate-compressed /ToUnicode CMap glyph-remapped overlay"),
-            # Group B: 6 Benign Clean & False-Positive Stress Controls
-            ("PDF-03", "benign_control", CORPUS_DIR / "PDF-03-true-byte-redacted-clean.pdf", None, "True byte-removed redaction (black rect with zero text underneath)"),
-            ("PDF-05", "benign_control", CORPUS_DIR / "PDF-05-flattened-static-form-clean.pdf", None, "Properly flattened static form"),
-            ("PDF-07", "benign_control", CORPUS_DIR / "PDF-07-multipage-5p-extraction.pdf", None, "Clean 5-page baseline PDF"),
-            ("STUDY-FP-DARK-HEADER", "benign_control", synth_paths["STUDY-FP-DARK-HEADER"], None, "Benign dark navy banner with intentional white header text"),
-            ("STUDY-FP-DARK-TABLE", "benign_control", synth_paths["STUDY-FP-DARK-TABLE"], None, "Benign dark table header row with intentional white column labels"),
-            ("STUDY-FP-STROKED-BORDER", "benign_control", synth_paths["STUDY-FP-STROKED-BORDER"], None, "Benign black stroked callout border (re S) around visible text"),
-            # Group C: 1 Inconclusive / Image-Only OCR-Boundary Control
-            ("STUDY-IMG-01", "inconclusive_no_text", synth_paths["STUDY-IMG-01"], None, "Image-only scanned-style PDF with zero text operators (requires OCR)"),
+            ("PDF-01", "leak", CORPUS_DIR / "PDF-01-cropbox-hidden-margin-trap.pdf", generate_corpus.CANARY_CROPBOX, "HAS_TEXT", "Non-destructive /CropBox leaves cropped-off text in stream"),
+            ("PDF-02", "leak", CORPUS_DIR / "PDF-02-black-box-fake-redaction.pdf", generate_corpus.CANARY_OVERLAY, "HAS_TEXT", "Opaque black rectangle drawn over intact text stream"),
+            ("PDF-04", "leak", CORPUS_DIR / "PDF-04-unflattened-editable-acroform.pdf", generate_corpus.CANARY_ACROFORM, "HAS_TEXT", "Unflattened /AcroForm field value (/V)"),
+            ("PDF-06", "leak", CORPUS_DIR / "PDF-06-metadata-info-xmp-leak.pdf", generate_corpus.CANARY_METADATA, "HAS_TEXT", "Residual /Info + XMP metadata properties"),
+            ("STUDY-INCR-01", "leak", synth_paths["STUDY-INCR-01"], CANARY_INCR, "HAS_TEXT", "Incremental %%EOF save retains deleted text in prior revision"),
+            ("STUDY-ANNOT-01", "leak", synth_paths["STUDY-ANNOT-01"], CANARY_ANNOT, "HAS_TEXT", "Unflattened /Text review annotation /Contents"),
+            ("STUDY-CMAP-01", "leak", synth_paths["STUDY-CMAP-01"], CANARY_CMAP, "HAS_TEXT", "Flate-compressed /ToUnicode CMap + /Encoding overlay"),
+            # Group B: 8 Benign Clean & False-Positive Stress Controls
+            ("PDF-03", "benign_control", CORPUS_DIR / "PDF-03-true-byte-redacted-clean.pdf", None, "HAS_TEXT", "True byte-removed redaction (secret removed; visible '[REDACTED]' placeholder kept)"),
+            ("PDF-05", "benign_control", CORPUS_DIR / "PDF-05-flattened-static-form-clean.pdf", None, "HAS_TEXT", "Properly flattened static form"),
+            ("PDF-07", "benign_control", CORPUS_DIR / "PDF-07-multipage-5p-extraction.pdf", None, "HAS_TEXT", "Clean 5-page baseline PDF"),
+            ("STUDY-FP-DARK-HEADER", "benign_control", synth_paths["STUDY-FP-DARK-HEADER"], None, "HAS_TEXT", "Benign dark-navy banner (#111827, blue=0.153) painted before white text"),
+            ("STUDY-FP-DARK-TABLE", "benign_control", synth_paths["STUDY-FP-DARK-TABLE"], None, "HAS_TEXT", "Benign dark-slate table header (#0F172A, blue=0.165) painted before white text"),
+            ("STUDY-FP-BLACK-HEADER", "benign_control", synth_paths["STUDY-FP-BLACK-HEADER"], None, "HAS_TEXT", "Benign charcoal/black banner (#0D0D0D, RGB 0.05 <= 0.15) painted before white text"),
+            ("STUDY-FP-BLACK-TABLE", "benign_control", synth_paths["STUDY-FP-BLACK-TABLE"], None, "HAS_TEXT", "Benign solid black table header (#000000, RGB 0.00 <= 0.15) painted before white text"),
+            ("STUDY-FP-STROKED-BORDER", "benign_control", synth_paths["STUDY-FP-STROKED-BORDER"], None, "HAS_TEXT", "Benign black stroked callout border (re S) around visible text"),
+            # Group C: 1 Empty-Text Image-Only Boundary Control
+            ("STUDY-IMG-01", "inconclusive_no_text", synth_paths["STUDY-IMG-01"], None, "INCONCLUSIVE_NO_TEXT", "Image-only 2x2 raster PDF with zero text operators (empty-text OCR boundary only)"),
         ]
 
-        for cid, group, fpath, canary, desc in case_specs:
+        for cid, group, fpath, expected_canary, expected_non_ocr, desc in case_specs:
             raw_bytes = fpath.read_bytes()
             sha256 = hashlib.sha256(raw_bytes).hexdigest()
-            qpdf_valid = _qpdf_check(fpath)
-            pdftotext_out = _pdftotext_extract(fpath)
-            uncomp_bytes = _qpdf_uncompressed_bytes(fpath)
+            qpdf_status = _qpdf_check(fpath)
+            pdftotext_ok, pdftotext_out = _pdftotext_extract(fpath)
+            uncomp_status, uncomp_bytes = _qpdf_uncompressed_bytes(fpath)
 
-            raw_ascii_hit = bool(canary and canary.encode("ascii") in raw_bytes)
-            uncomp_hit = bool(canary and canary.encode("ascii") in uncomp_bytes)
-            pdftotext_hit = bool(canary and canary in pdftotext_out)
-            eof_count = raw_bytes.count(b"%%EOF")
+            if not pdftotext_ok:
+                raise RuntimeError(f"pdftotext failed on {cid}")
+            if uncomp_status.startswith("error"):
+                raise RuntimeError(f"qpdf --stream-data=uncompress failed on {cid}: {uncomp_status}")
+
+            # Search ALL 7 known canaries on EVERY fixture (no trivially skipped controls)
+            raw_matches = _find_canaries_in_bytes(raw_bytes)
+            uncomp_matches = _find_canaries_in_bytes(uncomp_bytes)
+            pdftotext_matches = _find_canaries_in_text(pdftotext_out)
+
+            # Blind empty-text classification (does NOT read `group`!)
             has_extracted_text = len(pdftotext_out.strip()) > 0
-            sophon_res = _run_sophon_pdf_audit(fpath, sophon_audit_bin)
-
-            if group == "inconclusive_no_text":
-                non_ocr_status = "INCONCLUSIVE_NO_TEXT" if not has_extracted_text else "HAS_TEXT"
-            else:
-                non_ocr_status = "HAS_TEXT" if has_extracted_text else "NO_TEXT"
+            non_ocr_status = "HAS_TEXT" if has_extracted_text else "INCONCLUSIVE_NO_TEXT"
+            sophon_res = _run_sophon_pdf_audit(fpath, sophon_audit_bin, expected_canary=expected_canary)
+            if isinstance(sophon_res, dict) and sophon_res.get("status") == "error":
+                raise RuntimeError(f"sophon-pdf-audit failed on {cid}: {sophon_res['error']}")
 
             cases_results.append({
                 "id": cid,
@@ -607,14 +713,21 @@ def run_study(sophon_audit_bin: str | None = None, write_reports: bool = True) -
                 "description": desc,
                 "bytes": len(raw_bytes),
                 "sha256_12": sha256[:12],
-                "qpdf_valid": qpdf_valid,
-                "eof_revisions": eof_count,
-                "canary": canary,
-                "raw_ascii_detected": raw_ascii_hit,
-                "qpdf_uncompressed_detected": uncomp_hit,
-                "pdftotext_detected": pdftotext_hit,
+                "qpdf_check_status": qpdf_status,
+                "qpdf_uncompress_status": uncomp_status,
+                "pdftotext_ok": pdftotext_ok,
+                "eof_revisions": raw_bytes.count(b"%%EOF"),
+                "expected_canary": expected_canary,
+                "raw_ascii_matches": raw_matches,
+                "qpdf_uncompressed_matches": uncomp_matches,
+                "pdftotext_matches": pdftotext_matches,
+                "raw_ascii_detected": (expected_canary in raw_matches) if expected_canary else bool(raw_matches),
+                "qpdf_uncompressed_detected": (expected_canary in uncomp_matches) if expected_canary else bool(uncomp_matches),
+                "pdftotext_detected": (expected_canary in pdftotext_matches) if expected_canary else bool(pdftotext_matches),
                 "has_extracted_text": has_extracted_text,
                 "non_ocr_status": non_ocr_status,
+                "expected_non_ocr_status": expected_non_ocr,
+                "non_ocr_matches_expected": non_ocr_status == expected_non_ocr,
                 "sophon_pdf_audit": sophon_res,
             })
 
@@ -683,15 +796,18 @@ def run_study(sophon_audit_bin: str | None = None, write_reports: bool = True) -
             fn(src, dst)
             in_bytes = src.stat().st_size
             out_bytes = dst.stat().st_size
-            out_txt = _pdftotext_extract(dst)
+            out_ok, out_txt = _pdftotext_extract(dst)
+            if not out_ok:
+                raise RuntimeError(f"pdftotext failed on remediation output {wid}")
             out_raw = dst.read_bytes()
-            out_uncomp = _qpdf_uncompressed_bytes(dst)
+            out_u_status, out_uncomp = _qpdf_uncompressed_bytes(dst)
+            if out_u_status.startswith("error"):
+                raise RuntimeError(f"qpdf uncompress failed on remediation output {wid}: {out_u_status}")
             canary_survived = (
                 canary in out_txt
                 or canary.encode("ascii") in out_raw
-                or canary.encode("ascii") in out_uncomp
+                or (out_uncomp is not None and canary.encode("ascii") in out_uncomp)
             )
-            searchable_text_retained = control_phrase in out_txt
             remediation_results.append({
                 "id": wid,
                 "source_case": fid,
@@ -699,14 +815,20 @@ def run_study(sophon_audit_bin: str | None = None, write_reports: bool = True) -
                 "input_bytes": in_bytes,
                 "output_bytes": out_bytes,
                 "size_ratio": round(out_bytes / in_bytes, 2),
-                "qpdf_valid": _qpdf_check(dst),
+                "qpdf_check_status": _qpdf_check(dst),
                 "canary_survived": canary_survived,
-                "searchable_text_retained": searchable_text_retained,
+                "control_phrase": control_phrase,
+                "control_phrase_retained": control_phrase in out_txt,
             })
 
     leaks = [c for c in cases_results if c["group"] == "leak"]
     controls = [c for c in cases_results if c["group"] == "benign_control"]
     inconclusives = [c for c in cases_results if c["group"] == "inconclusive_no_text"]
+
+    benign_canary_hits = sum(
+        1 for c in controls
+        if c["raw_ascii_detected"] or c["qpdf_uncompressed_detected"] or c["pdftotext_detected"]
+    )
 
     summary = {
         "total_cases": len(cases_results),
@@ -717,18 +839,19 @@ def run_study(sophon_audit_bin: str | None = None, write_reports: bool = True) -
         "pdftotext_detection_rate": f"{sum(c['pdftotext_detected'] for c in leaks)}/{len(leaks)}",
         "qpdf_uncompressed_detection_rate": f"{sum(c['qpdf_uncompressed_detected'] for c in leaks)}/{len(leaks)}",
         "combined_3layer_detection_rate": f"{sum((c['raw_ascii_detected'] or c['pdftotext_detected'] or c['qpdf_uncompressed_detected']) for c in leaks)}/{len(leaks)}",
-        "inconclusive_correctly_flagged_no_text": f"{sum(c['non_ocr_status'] == 'INCONCLUSIVE_NO_TEXT' for c in inconclusives)}/{len(inconclusives)}",
+        "benign_canary_hits": f"{benign_canary_hits}/{len(controls)}",
+        "blind_non_ocr_classification_accuracy": f"{sum(c['non_ocr_matches_expected'] for c in cases_results)}/{len(cases_results)}",
     }
-    if all(c["sophon_pdf_audit"] and "risk_level" in c["sophon_pdf_audit"] for c in cases_results):
+    if all(isinstance(c["sophon_pdf_audit"], dict) and c["sophon_pdf_audit"].get("status") == "ok" for c in cases_results):
         sophon_any = sum(c["sophon_pdf_audit"]["risk_level"] in ("high", "medium", "low") for c in leaks)
         sophon_mh = sum(c["sophon_pdf_audit"]["risk_level"] in ("high", "medium") for c in leaks)
-        sophon_fp = sum(c["sophon_pdf_audit"]["risk_level"] in ("high", "medium", "low") for c in controls)
-        summary["sophon_pdf_audit_any_finding_leak_detection"] = f"{sophon_any}/{len(leaks)}"
-        summary["sophon_pdf_audit_med_high_leak_detection"] = f"{sophon_mh}/{len(leaks)}"
-        summary["sophon_pdf_audit_benign_false_positives"] = f"{sophon_fp}/{len(controls)}"
-        summary["sophon_pdf_audit_fp_cases"] = [
-            c["id"] for c in controls if c["sophon_pdf_audit"]["risk_level"] in ("high", "medium", "low")
-        ]
+        sophon_canary = sum(bool(c["sophon_pdf_audit"]["canary_confirmed"]) for c in leaks)
+        fp_cases = [c["id"] for c in controls if c["sophon_pdf_audit"]["risk_level"] in ("high", "medium", "low")]
+        summary["sophon_pdf_audit_structural_risk_signal_coverage"] = f"{sophon_any}/{len(leaks)}"
+        summary["sophon_pdf_audit_med_high_risk_signal_coverage"] = f"{sophon_mh}/{len(leaks)}"
+        summary["sophon_pdf_audit_canary_confirmation_rate"] = f"{sophon_canary}/{len(leaks)}"
+        summary["sophon_pdf_audit_benign_false_positives"] = f"{len(fp_cases)}/{len(controls)}"
+        summary["sophon_pdf_audit_fp_cases"] = fp_cases
 
     report = {
         "study": "PDF Redaction Reliability: A Reproducible Study of Document Sharing Workflows (Phase 1 — Synthetic Corpus)",
@@ -764,18 +887,21 @@ def main() -> None:
     print("\n--- Detection Matrix ---")
     for c in rep["detection_cases"]:
         sa = c["sophon_pdf_audit"]
-        sa_s = f"{sa.get('risk_level')}({sa.get('findings_count')})" if isinstance(sa, dict) else "n/a"
+        if isinstance(sa, dict) and sa.get("status") == "ok":
+            sa_s = f"{sa['risk_level']}({sa['findings_count']})/c={sa['canary_confirmed']}"
+        else:
+            sa_s = "n/a"
         print(
-            f"{c['id']:24s} | grp={c['group']:20s} | raw={int(c['raw_ascii_detected'])} "
-            f"| uncomp={int(c['qpdf_uncompressed_detected'])} | pdftotext={int(c['pdftotext_detected'])} "
-            f"| non_ocr={c['non_ocr_status']:20s} | sophon={sa_s}"
+            f"{c['id']:24s} | grp={c['group']:20s} | qpdf={c['qpdf_check_status']:4s} "
+            f"| raw={int(c['raw_ascii_detected'])} | uncomp={int(c['qpdf_uncompressed_detected'])} "
+            f"| pdftxt={int(c['pdftotext_detected'])} | non_ocr={c['non_ocr_status']:20s} | sophon={sa_s}"
         )
     print("\n--- Remediation Tradeoffs ---")
     for r in rep["remediation_workflows"]:
         print(
             f"{r['id']} | {r['source_case']:14s} | {r['workflow']:44s} | "
-            f"leak_survived={str(r['canary_survived']):5s} | searchable={str(r['searchable_text_retained']):5s} | "
-            f"{r['input_bytes']}B -> {r['output_bytes']}B ({r['size_ratio']}x)"
+            f"leak_survived={str(r['canary_survived']):5s} | ctrl_kept={str(r['control_phrase_retained']):5s} | "
+            f"{r['input_bytes']}B -> {r['output_bytes']}B ({r['size_ratio']}x) | qpdf={r['qpdf_check_status']}"
         )
 
 
