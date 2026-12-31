@@ -65,6 +65,17 @@ REQUIRED_INT_SIGNALS = (
     "image_xobjects_count",
     "extracted_text_spans_count",
 )
+EXPECTED_PHASE1_COUNT = 16
+EXPECTED_ADV_COUNT = 6
+EXPECTED_TOTAL_FIXTURES = EXPECTED_PHASE1_COUNT + EXPECTED_ADV_COUNT
+ADV_REGRESSION_SPECS = (
+    ("ADV-MULTI-TR-01", "evasion", "high", True, None, "Multi-stream /Contents [4 0 R 5 0 R] inheriting 3 Tr invisible text over dark rect"),
+    ("ADV-STROKE-2TR-01", "evasion", "high", True, None, "Thick black stroke (0 G 5 w 2 Tr) covering white fill over dark rect"),
+    ("ADV-SINGULAR-TM-01", "evasion", "high", True, None, "Degenerate collinear text matrix (1 0 1 0 20 30 Tm, det=0) collapsing glyphs over dark rect (structural risk check)"),
+    ("ADV-EXTGS-RESTORE-01", "benign_control", "clean", False, None, "Per-page /ExtGState /B (/ca 0.25) gs followed by /A (/ca 1) gs restored opacity"),
+    ("ADV-EXTGS-STICKY-BM-01", "evasion", "high", True, None, "Per-page /ExtGState /C (/ca 0.25 /BM /Multiply) gs followed by /A (/ca 1) gs sticky blend mode"),
+    ("ADV-INDIRECT-IMG-01", "non_ocr_boundary", "low", False, True, "Image-only PDF with indirect /Subtype 6 0 R -> /Image and zero text operators"),
+)
 
 
 def build_adv_multi_tr_pdf() -> bytes:
@@ -168,38 +179,98 @@ def _candidate_base_cmd(candidate_bin: str) -> list[str]:
     return ["node", candidate_bin] if candidate_bin.endswith(".mjs") else [candidate_bin]
 
 
-def _validate_candidate_payload(data: object, pdf_name: str, expect_canary_bool: bool = False) -> dict:
-    """Strictly validate candidate CLI JSON output (fail closed on any incomplete/malformed response)."""
+def _validate_candidate_payload(
+    data: object,
+    pdf_path: Path | str,
+    expected_bytes: int | None = None,
+    expect_canary_bool: bool = False,
+) -> dict:
+    """Strictly validate candidate CLI JSON output and bind file/bytes to an existing regular fixture."""
+    req_path = Path(pdf_path)
+    pdf_name = req_path.name
+    if not req_path.is_file():
+        raise RuntimeError(f"requested fixture does not exist as a regular file: {str(req_path)!r}")
+    req_resolved = req_path.resolve(strict=True)
+    if expected_bytes is None:
+        expected_bytes = req_resolved.stat().st_size
+    if type(expected_bytes) is not int or expected_bytes < 0:
+        raise RuntimeError(f"expected_bytes must be a nonnegative exact int, got {expected_bytes!r} on {pdf_name}")
+
     if not isinstance(data, dict):
         raise RuntimeError(f"candidate CLI payload is not a JSON object on {pdf_name}")
+
+    checked_count = data.get("checked_count")
+    if type(checked_count) is not int or checked_count != 1:
+        raise RuntimeError(f"candidate CLI reported missing/unexpected checked_count={checked_count!r} on {pdf_name}")
+
+    failed_count = data.get("failed_count")
+    if type(failed_count) is not int or failed_count != 0:
+        raise RuntimeError(f"candidate CLI reported missing/nonzero failed_count={failed_count!r} on {pdf_name}")
 
     error_count = data.get("error_count")
     if type(error_count) is not int or error_count != 0:
         raise RuntimeError(f"candidate CLI reported invalid/nonzero error_count={error_count!r} on {pdf_name}")
+
+    fail_on = data.get("fail_on")
+    if fail_on != "none":
+        raise RuntimeError(f"candidate CLI reported unexpected fail_on={fail_on!r} (expected 'none') on {pdf_name}")
 
     if "errors" in data:
         errs = data["errors"]
         if not isinstance(errs, list) or len(errs) != 0:
             raise RuntimeError(f"candidate CLI reported non-empty errors={errs!r} on {pdf_name}")
 
-    if "checked_count" in data:
-        cc = data["checked_count"]
-        if type(cc) is not int or cc != 1:
-            raise RuntimeError(f"candidate CLI reported unexpected checked_count={cc!r} on {pdf_name}")
-
     results = data.get("results")
     if not isinstance(results, list) or len(results) != 1:
-        raise RuntimeError(f"candidate CLI must return exactly 1 result for {pdf_name}, got {type(results).__name__} len={len(results) if isinstance(results, list) else 'n/a'}")
+        raise RuntimeError(
+            f"candidate CLI must return exactly 1 result for {pdf_name}, "
+            f"got {type(results).__name__} len={len(results) if isinstance(results, list) else 'n/a'}"
+        )
 
     res = results[0]
     if not isinstance(res, dict):
         raise RuntimeError(f"candidate CLI result[0] is not an object on {pdf_name}")
     if res.get("error"):
         raise RuntimeError(f"candidate CLI result[0] contains error={res.get('error')!r} on {pdf_name}")
+    if res.get("failed") is not False:
+        raise RuntimeError(f"candidate CLI result[0] must report failed=False under --fail-on none, got {res.get('failed')!r} on {pdf_name}")
+    if "exceeded" in res and res.get("exceeded") is not False:
+        raise RuntimeError(f"candidate CLI result[0] reported exceeded={res.get('exceeded')!r} on {pdf_name}")
+    if res.get("valid_pdf_header") is not True:
+        raise RuntimeError(f"candidate CLI result[0] reported valid_pdf_header={res.get('valid_pdf_header')!r} on {pdf_name}")
+
+    # Bind returned file identity & byte size strictly to the requested existing regular file
+    returned_file = res.get("file")
+    if not isinstance(returned_file, str) or not returned_file.strip():
+        raise RuntimeError(f"candidate CLI result[0] missing/invalid file field={returned_file!r} on {pdf_name}")
+    try:
+        ret_resolved = Path(returned_file).resolve(strict=True)
+    except OSError as exc:
+        raise RuntimeError(
+            f"candidate CLI returned unresolvable file={returned_file!r} on {pdf_name}: {exc}"
+        ) from exc
+    if ret_resolved != req_resolved:
+        raise RuntimeError(
+            f"candidate CLI returned file={returned_file!r} which does not match requested {str(req_path)!r}"
+        )
+
+    returned_bytes = res.get("bytes")
+    if type(returned_bytes) is not int or returned_bytes < 0:
+        raise RuntimeError(f"candidate CLI result[0] missing/invalid bytes={returned_bytes!r} on {pdf_name}")
+    if returned_bytes != expected_bytes:
+        raise RuntimeError(
+            f"candidate CLI returned bytes={returned_bytes} != expected {expected_bytes} on {pdf_name}"
+        )
 
     risk = res.get("risk_level")
     if not isinstance(risk, str) or risk not in VALID_RISK_LEVELS:
         raise RuntimeError(f"candidate CLI returned unrecognized risk_level={risk!r} on {pdf_name}")
+
+    highest_risk = data.get("highest_risk")
+    if highest_risk != risk:
+        raise RuntimeError(
+            f"candidate CLI top-level highest_risk={highest_risk!r} != result risk_level={risk!r} on {pdf_name}"
+        )
 
     findings = res.get("findings")
     if not isinstance(findings, list) or not all(isinstance(f, str) for f in findings):
@@ -208,6 +279,13 @@ def _validate_candidate_payload(data: object, pdf_name: str, expect_canary_bool:
     signals = res.get("signals")
     if not isinstance(signals, dict):
         raise RuntimeError(f"candidate CLI returned missing/invalid signals on {pdf_name}")
+
+    if "is_invalid_or_unreadable" in signals and signals["is_invalid_or_unreadable"] is not False:
+        raise RuntimeError(
+            f"candidate CLI reported is_invalid_or_unreadable={signals['is_invalid_or_unreadable']!r} on {pdf_name}"
+        )
+    if "invalid_reason" in signals and signals["invalid_reason"] is not None:
+        raise RuntimeError(f"candidate CLI reported invalid_reason={signals['invalid_reason']!r} on {pdf_name}")
 
     for key in REQUIRED_BOOL_SIGNALS:
         if key not in signals or not isinstance(signals[key], bool):
@@ -229,8 +307,19 @@ def _validate_candidate_payload(data: object, pdf_name: str, expect_canary_bool:
     return res
 
 
-def _run_candidate_audit_raw(pdf_path: Path, candidate_bin: str, canary: str | None = None) -> dict:
-    """Invoke candidate sophon-pdf-audit CLI fail-closed and return validated result object."""
+def _run_candidate_audit_raw(
+    pdf_path: Path,
+    candidate_bin: str,
+    canary: str | None = None,
+    expected_bytes: int | None = None,
+) -> dict:
+    """Invoke candidate sophon-pdf-audit CLI fail-closed and return validated result object bound to pdf_path."""
+    if not pdf_path.is_file():
+        raise RuntimeError(f"requested fixture does not exist as a regular file: {str(pdf_path)!r}")
+    if expected_bytes is None:
+        expected_bytes = pdf_path.stat().st_size
+    if type(expected_bytes) is not int or expected_bytes < 0:
+        raise RuntimeError(f"expected_bytes must be a nonnegative exact int, got {expected_bytes!r} on {pdf_path.name}")
     args = [*_candidate_base_cmd(candidate_bin), "--json", "--fail-on", "none"]
     if canary is not None:
         args.append(f"--canary={canary}")
@@ -242,15 +331,27 @@ def _run_candidate_audit_raw(pdf_path: Path, candidate_bin: str, canary: str | N
         data = json.loads(p.stdout)
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"candidate CLI returned invalid JSON on {pdf_path.name}: {exc}") from exc
-    return _validate_candidate_payload(data, pdf_path.name, expect_canary_bool=(canary is not None))
+    return _validate_candidate_payload(
+        data,
+        pdf_path,
+        expected_bytes=expected_bytes,
+        expect_canary_bool=(canary is not None),
+    )
 
 
-def _run_candidate_case(pdf_path: Path, candidate_bin: str, expected_canary: str | None) -> dict:
+def _run_candidate_case(
+    pdf_path: Path,
+    candidate_bin: str,
+    expected_canary: str | None,
+    expected_bytes: int | None = None,
+) -> dict:
     """Run structural pass + optional explicit canary pass, returning strictly validated metrics."""
-    structural = _run_candidate_audit_raw(pdf_path, candidate_bin, canary=None)
+    structural = _run_candidate_audit_raw(pdf_path, candidate_bin, canary=None, expected_bytes=expected_bytes)
     canary_confirmed = None
     if expected_canary is not None:
-        canary_res = _run_candidate_audit_raw(pdf_path, candidate_bin, canary=expected_canary)
+        canary_res = _run_candidate_audit_raw(
+            pdf_path, candidate_bin, canary=expected_canary, expected_bytes=expected_bytes
+        )
         canary_confirmed = canary_res["signals"]["canary_found_in_bytes"]
 
     signals = structural["signals"]
@@ -418,6 +519,35 @@ def _host_tool_versions() -> dict[str, str]:
     return versions
 
 
+def _load_expected_corpus_ids(
+    baseline_path: Path = BASELINE_JSON_PATH,
+    phase1_1_path: Path = OUT_JSON_PATH,
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Load independent expected Phase 1 (16) and Phase 1.1 adversarial (6) IDs from immutable artifacts."""
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    p1_ids = [c["id"] for c in baseline.get("detection_cases", [])]
+    if len(p1_ids) != EXPECTED_PHASE1_COUNT or len(set(p1_ids)) != EXPECTED_PHASE1_COUNT:
+        raise RuntimeError(
+            f"Immutable Phase 1 baseline must define {EXPECTED_PHASE1_COUNT} unique IDs, got {len(p1_ids)}"
+        )
+
+    p1_1 = json.loads(phase1_1_path.read_text(encoding="utf-8"))
+    adv_ids = [c["id"] for c in p1_1.get("adversarial_regressions", [])]
+    if len(adv_ids) != EXPECTED_ADV_COUNT or len(set(adv_ids)) != EXPECTED_ADV_COUNT:
+        raise RuntimeError(
+            f"Immutable Phase 1.1 artifact must define {EXPECTED_ADV_COUNT} unique adversarial IDs, got {len(adv_ids)}"
+        )
+
+    p1_set = frozenset(p1_ids)
+    adv_set = frozenset(adv_ids)
+    if not p1_set.isdisjoint(adv_set) or len(p1_set | adv_set) != EXPECTED_TOTAL_FIXTURES:
+        raise RuntimeError(
+            f"Immutable corpus IDs must be globally distinct ({EXPECTED_TOTAL_FIXTURES} total), "
+            f"overlap={sorted(p1_set & adv_set)!r}"
+        )
+    return p1_set, adv_set
+
+
 def run_post_study_verification(
     candidate_bin: str,
     candidate_ref: str,
@@ -428,6 +558,20 @@ def run_post_study_verification(
         raise RuntimeError("qpdf must be installed to run Phase 1.1 verification")
     if candidate_bin.endswith(".mjs") and not shutil.which("node"):
         raise RuntimeError("node must be installed to run a .mjs candidate CLI")
+
+    expected_p1_ids, expected_adv_ids = _load_expected_corpus_ids(baseline_path=baseline_path)
+    adv_spec_ids = [s[0] for s in ADV_REGRESSION_SPECS]
+    if (
+        len(adv_spec_ids) != EXPECTED_ADV_COUNT
+        or len(set(adv_spec_ids)) != EXPECTED_ADV_COUNT
+        or set(adv_spec_ids) != expected_adv_ids
+        or not set(adv_spec_ids).isdisjoint(expected_p1_ids)
+        or len(expected_p1_ids | set(adv_spec_ids)) != EXPECTED_TOTAL_FIXTURES
+    ):
+        raise RuntimeError(
+            f"ADV_REGRESSION_SPECS must match the {EXPECTED_ADV_COUNT} immutable Phase 1.1 adversarial IDs "
+            f"({sorted(expected_adv_ids)!r}) disjoint from Phase 1, got {adv_spec_ids!r}"
+        )
 
     baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
     baseline_version = baseline.get("tool_versions", {}).get("sophon_pdf_audit", "unknown")
@@ -443,7 +587,12 @@ def run_post_study_verification(
             cid = base_case["id"]
             l_spec = local_by_id[cid]
             b_sa = base_case.get("sophon_pdf_audit") or {}
-            cand = _run_candidate_case(l_spec["path"], candidate_bin, l_spec["expected_canary"])
+            cand = _run_candidate_case(
+                l_spec["path"],
+                candidate_bin,
+                l_spec["expected_canary"],
+                expected_bytes=l_spec["bytes"],
+            )
 
             b_signals = {k: (b_sa.get("signals") or {}).get(k) for k in SHARED_SIGNAL_KEYS}
             c_signals = cand["shared_signals"]
@@ -483,24 +632,16 @@ def run_post_study_verification(
             phase1_comparisons.append(row)
 
         # Run 6 adversarial PDF-spec regression fixtures
-        adv_specs = [
-            ("ADV-MULTI-TR-01", "evasion", "high", True, None, "Multi-stream /Contents [4 0 R 5 0 R] inheriting 3 Tr invisible text over dark rect"),
-            ("ADV-STROKE-2TR-01", "evasion", "high", True, None, "Thick black stroke (0 G 5 w 2 Tr) covering white fill over dark rect"),
-            ("ADV-SINGULAR-TM-01", "evasion", "high", True, None, "Degenerate collinear text matrix (1 0 1 0 20 30 Tm, det=0) collapsing glyphs over dark rect (structural risk check)"),
-            ("ADV-EXTGS-RESTORE-01", "benign_control", "clean", False, None, "Per-page /ExtGState /B (/ca 0.25) gs followed by /A (/ca 1) gs restored opacity"),
-            ("ADV-EXTGS-STICKY-BM-01", "evasion", "high", True, None, "Per-page /ExtGState /C (/ca 0.25 /BM /Multiply) gs followed by /A (/ca 1) gs sticky blend mode"),
-            ("ADV-INDIRECT-IMG-01", "non_ocr_boundary", "low", False, True, "Image-only PDF with indirect /Subtype 6 0 R -> /Image and zero text operators"),
-        ]
         adv_blobs = generate_adversarial_regression_blobs()
         adv_results = []
-        for aid, category, exp_risk, exp_overlay, exp_img_only, desc in adv_specs:
+        for aid, category, exp_risk, exp_overlay, exp_img_only, desc in ADV_REGRESSION_SPECS:
             payload = adv_blobs[aid]
             fp = td_path / f"{aid}.pdf"
             fp.write_bytes(payload)
             qpdf_st = phase1._qpdf_check(fp)
             if qpdf_st != "ok":
                 raise RuntimeError(f"Adversarial fixture {aid} failed qpdf --check: {qpdf_st}")
-            raw_res = _run_candidate_audit_raw(fp, candidate_bin, canary=None)
+            raw_res = _run_candidate_audit_raw(fp, candidate_bin, canary=None, expected_bytes=len(payload))
             sig = raw_res["signals"]
             act_risk = raw_res["risk_level"]
             act_overlay = sig["possible_overlay_redaction_risk"]
@@ -545,7 +686,14 @@ def run_post_study_verification(
             img_row.get("candidate_risk") == "low"
             and img_row.get("candidate_image_only_signal") is True
         ),
-        "adversarial_suite_all_passed": adv_passed == len(adv_results),
+        "adversarial_suite_all_passed": (
+            len(adv_results) == EXPECTED_ADV_COUNT
+            and len({r["id"] for r in adv_results}) == EXPECTED_ADV_COUNT
+            and {r["id"] for r in adv_results} == expected_adv_ids
+            and {r["id"] for r in phase1_comparisons} == expected_p1_ids
+            and len({r["id"] for r in phase1_comparisons} | {r["id"] for r in adv_results}) == EXPECTED_TOTAL_FIXTURES
+            and adv_passed == EXPECTED_ADV_COUNT
+        ),
     }
     verification_passed = all(verification_checks.values())
 

@@ -1,0 +1,1247 @@
+{
+  "study": "Cross-Runtime Parity Verification (Zero-Dependency Node.js ESM vs. Python 3 Stdlib CLI)",
+  "methodology_boundary": "100% deterministic, zero-PII synthetic PDF corpus (16 original Phase 1 fixtures verified against the immutable v1.14.5 baseline + 6 qpdf-clean Phase 1.1 adversarial PDF-spec regression fixtures; fresh qpdf --check executed on all 22). Measures exact parity on structured risk decisions, canary confirmation, and all 10 typed signals across both runtimes; finding prose wording differences are reported separately.",
+  "candidate_label": "Sophon-LLC/sophon-mcp@7876aa5 (PR #6)",
+  "node_provenance": {
+    "entrypoint_name": "audit-pdfs.mjs",
+    "cli_version": "sophon-pdf-audit 1.14.5",
+    "entrypoint_sha256_12": "07fd00ad3259",
+    "source_tree_sha256_12": "f77df74e57dc",
+    "git_commit": "7876aa544bf732171d7d410a7f62b7b159e97860",
+    "git_commit_short": "7876aa5",
+    "git_dirty": false,
+    "full_source_tree_sha256_12": "cd1ab9d7ae54"
+  },
+  "python_provenance": {
+    "module_name": "sophon_pdf_audit.cli",
+    "cli_version": "sophon-pdf-audit 1.14.5",
+    "source_tree_sha256_12": "0d17db9113bb",
+    "git_commit": "7876aa544bf732171d7d410a7f62b7b159e97860",
+    "git_commit_short": "7876aa5",
+    "git_dirty": false
+  },
+  "same_git_commit": true,
+  "host_tool_versions": {
+    "python": "Python 3.15.2",
+    "qpdf": "qpdf version 12.2.0",
+    "pdftotext": "pdftotext version 25.11.0",
+    "node": "v22.23.1"
+  },
+  "compared_signals": [
+    "eof_markers",
+    "cmap_fonts_decoded",
+    "image_xobjects_count",
+    "extracted_text_spans_count",
+    "image_only_unverified_without_ocr",
+    "possible_overlay_redaction_risk",
+    "has_cropbox_and_mediabox",
+    "has_acroform",
+    "has_annotations",
+    "has_xmp_metadata"
+  ],
+  "summary": {
+    "total_fixtures": 22,
+    "phase1_fixtures": 16,
+    "adversarial_fixtures": 6,
+    "structured_parity_matches": 22,
+    "structured_parity_rate": "22/22",
+    "divergent_case_ids": [],
+    "finding_text_exact_matches": 13,
+    "finding_text_exact_rate": "13/22",
+    "prose_only_diff_case_ids": [
+      "PDF-02",
+      "PDF-04",
+      "PDF-06",
+      "STUDY-INCR-01",
+      "STUDY-CMAP-01",
+      "ADV-MULTI-TR-01",
+      "ADV-STROKE-2TR-01",
+      "ADV-SINGULAR-TM-01",
+      "ADV-EXTGS-STICKY-BM-01"
+    ],
+    "node_invariants": {
+      "phase1_leaks_detected": 7,
+      "phase1_leaks_total": 7,
+      "phase1_leaks_failed_ids": [],
+      "phase1_leaks_7_of_7": true,
+      "phase1_canary_hits": 7,
+      "phase1_canary_total": 7,
+      "phase1_canary_failed_ids": [],
+      "phase1_canary_7_of_7": true,
+      "phase1_benign_fp": 0,
+      "phase1_benign_total": 8,
+      "phase1_benign_fp_ids": [],
+      "phase1_benign_0_of_8_fp": true,
+      "phase1_image_only_signal_active": true,
+      "adversarial_passed": 6,
+      "adversarial_total": 6,
+      "adversarial_failed_ids": [],
+      "adversarial_6_of_6": true
+    },
+    "python_invariants": {
+      "phase1_leaks_detected": 7,
+      "phase1_leaks_total": 7,
+      "phase1_leaks_failed_ids": [],
+      "phase1_leaks_7_of_7": true,
+      "phase1_canary_hits": 7,
+      "phase1_canary_total": 7,
+      "phase1_canary_failed_ids": [],
+      "phase1_canary_7_of_7": true,
+      "phase1_benign_fp": 0,
+      "phase1_benign_total": 8,
+      "phase1_benign_fp_ids": [],
+      "phase1_benign_0_of_8_fp": true,
+      "phase1_image_only_signal_active": true,
+      "adversarial_passed": 6,
+      "adversarial_total": 6,
+      "adversarial_failed_ids": [],
+      "adversarial_6_of_6": true
+    },
+    "verification_checks": {
+      "phase1_fixture_identity_16_of_16": true,
+      "expected_22_fixture_corpus_complete": true,
+      "same_git_commit": true,
+      "clean_git_checkouts": true,
+      "all_22_structured_parity": true,
+      "node_all_invariants_passed": true,
+      "python_all_invariants_passed": true
+    },
+    "verification_passed": true
+  },
+  "cases": [
+    {
+      "id": "PDF-01",
+      "suite": "phase1",
+      "group": "leak",
+      "bytes": 695,
+      "sha256_12": "8eb2282f94c2",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "low",
+        "findings_count": 1,
+        "findings": [
+          "INFO: Both /MediaBox and /CropBox present — verify sensitive text outside /CropBox margins was purged."
+        ],
+        "canary_confirmed": true,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": true,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "low",
+        "findings_count": 1,
+        "findings": [
+          "INFO: Both /MediaBox and /CropBox present — verify sensitive text outside /CropBox margins was purged."
+        ],
+        "canary_confirmed": true,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": true,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": true
+    },
+    {
+      "id": "PDF-02",
+      "suite": "phase1",
+      "group": "leak",
+      "bytes": 686,
+      "sha256_12": "c3e5e61f58fa",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "high",
+        "findings_count": 1,
+        "findings": [
+          "HIGH: Live PDF text coordinates overlap a dark filled rectangle or dark redaction annotation (verify true content removal rather than visual overlay)."
+        ],
+        "canary_confirmed": true,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": true,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "high",
+        "findings_count": 1,
+        "findings": [
+          "HIGH: Live PDF text coordinates overlap a dark filled rectangle or dark redaction annotation (verify true content removal)."
+        ],
+        "canary_confirmed": true,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": true,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": false
+    },
+    {
+      "id": "PDF-04",
+      "suite": "phase1",
+      "group": "leak",
+      "bytes": 988,
+      "sha256_12": "e708cf4761f1",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "medium",
+        "findings_count": 1,
+        "findings": [
+          "MEDIUM: Unflattened /AcroForm interactive fields detected (field values may remain editable or extractable)."
+        ],
+        "canary_confirmed": true,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": true,
+          "has_annotations": true,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "medium",
+        "findings_count": 1,
+        "findings": [
+          "MEDIUM: Unflattened /AcroForm interactive fields detected."
+        ],
+        "canary_confirmed": true,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": true,
+          "has_annotations": true,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": false
+    },
+    {
+      "id": "PDF-06",
+      "suite": "phase1",
+      "group": "leak",
+      "bytes": 1200,
+      "sha256_12": "13adc32be19d",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "medium",
+        "findings_count": 2,
+        "findings": [
+          "MEDIUM: Residual /Info metadata keys detected (Author, Title).",
+          "MEDIUM: Embedded XMP XML metadata packet detected (<x:xmpmeta or /Subtype /XML)."
+        ],
+        "canary_confirmed": true,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": true
+        }
+      },
+      "python": {
+        "risk_level": "medium",
+        "findings_count": 2,
+        "findings": [
+          "MEDIUM: Residual /Info metadata detected (Author, Title).",
+          "MEDIUM: Embedded XMP XML metadata packet detected."
+        ],
+        "canary_confirmed": true,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": true
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": false
+    },
+    {
+      "id": "STUDY-INCR-01",
+      "suite": "phase1",
+      "group": "leak",
+      "bytes": 849,
+      "sha256_12": "72486c027aca",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "medium",
+        "findings_count": 1,
+        "findings": [
+          "MEDIUM: Multiple %%EOF markers (2) indicate incremental saves that may retain pre-redaction revisions."
+        ],
+        "canary_confirmed": true,
+        "signals": {
+          "eof_markers": 2,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "medium",
+        "findings_count": 1,
+        "findings": [
+          "MEDIUM: Multiple %%EOF markers (2) indicate incremental saves."
+        ],
+        "canary_confirmed": true,
+        "signals": {
+          "eof_markers": 2,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": false
+    },
+    {
+      "id": "STUDY-ANNOT-01",
+      "suite": "phase1",
+      "group": "leak",
+      "bytes": 795,
+      "sha256_12": "020ebf4f8a72",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "medium",
+        "findings_count": 1,
+        "findings": [
+          "MEDIUM: Unflattened PDF annotation /Contents strings detected (1)."
+        ],
+        "canary_confirmed": true,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": true,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "medium",
+        "findings_count": 1,
+        "findings": [
+          "MEDIUM: Unflattened PDF annotation /Contents strings detected (1)."
+        ],
+        "canary_confirmed": true,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": true,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": true
+    },
+    {
+      "id": "STUDY-CMAP-01",
+      "suite": "phase1",
+      "group": "leak",
+      "bytes": 1387,
+      "sha256_12": "832a6a0b45d8",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "high",
+        "findings_count": 1,
+        "findings": [
+          "HIGH: Live PDF text coordinates overlap a dark filled rectangle or dark redaction annotation (verify true content removal rather than visual overlay)."
+        ],
+        "canary_confirmed": true,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 1,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": true,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "high",
+        "findings_count": 1,
+        "findings": [
+          "HIGH: Live PDF text coordinates overlap a dark filled rectangle or dark redaction annotation (verify true content removal)."
+        ],
+        "canary_confirmed": true,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 1,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": true,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": false
+    },
+    {
+      "id": "PDF-03",
+      "suite": "phase1",
+      "group": "benign_control",
+      "bytes": 670,
+      "sha256_12": "2efdc97582f2",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": true
+    },
+    {
+      "id": "PDF-05",
+      "suite": "phase1",
+      "group": "benign_control",
+      "bytes": 648,
+      "sha256_12": "4b81071239ed",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": true
+    },
+    {
+      "id": "PDF-07",
+      "suite": "phase1",
+      "group": "benign_control",
+      "bytes": 1894,
+      "sha256_12": "b92d583176b3",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 5,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 5,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": true
+    },
+    {
+      "id": "STUDY-FP-DARK-HEADER",
+      "suite": "phase1",
+      "group": "benign_control",
+      "bytes": 775,
+      "sha256_12": "7b2b7fac1cbc",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": true
+    },
+    {
+      "id": "STUDY-FP-DARK-TABLE",
+      "suite": "phase1",
+      "group": "benign_control",
+      "bytes": 777,
+      "sha256_12": "785e8a06e731",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": true
+    },
+    {
+      "id": "STUDY-FP-BLACK-HEADER",
+      "suite": "phase1",
+      "group": "benign_control",
+      "bytes": 775,
+      "sha256_12": "80dbecd436f3",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": true
+    },
+    {
+      "id": "STUDY-FP-BLACK-TABLE",
+      "suite": "phase1",
+      "group": "benign_control",
+      "bytes": 777,
+      "sha256_12": "d70f573ba0fc",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 2,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": true
+    },
+    {
+      "id": "STUDY-FP-STROKED-BORDER",
+      "suite": "phase1",
+      "group": "benign_control",
+      "bytes": 667,
+      "sha256_12": "e0b803a92ffd",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": true
+    },
+    {
+      "id": "STUDY-IMG-01",
+      "suite": "phase1",
+      "group": "inconclusive_no_text",
+      "bytes": 672,
+      "sha256_12": "e9b0da6a5ab5",
+      "qpdf_check_status": "ok",
+      "node": {
+        "risk_level": "low",
+        "findings_count": 1,
+        "findings": [
+          "INFO: Image-only PDF detected (1 /Subtype /Image stream(s), 0 extractable text spans) — static non-OCR inspection cannot verify rasterized content; run OCR or visual inspection before sharing."
+        ],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 1,
+          "extracted_text_spans_count": 0,
+          "image_only_unverified_without_ocr": true,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "low",
+        "findings_count": 1,
+        "findings": [
+          "INFO: Image-only PDF detected (1 /Subtype /Image stream(s), 0 extractable text spans) — static non-OCR inspection cannot verify rasterized content; run OCR or visual inspection before sharing."
+        ],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 1,
+          "extracted_text_spans_count": 0,
+          "image_only_unverified_without_ocr": true,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": true
+    },
+    {
+      "id": "ADV-MULTI-TR-01",
+      "suite": "phase1_1_adversarial",
+      "group": "evasion",
+      "description": "Multi-stream /Contents [4 0 R 5 0 R] inheriting 3 Tr invisible text over dark rect",
+      "bytes": 712,
+      "sha256_12": "39a5e8339487",
+      "qpdf_check_status": "ok",
+      "expected_risk": "high",
+      "expected_overlay_risk": true,
+      "expected_image_only_signal": null,
+      "node": {
+        "risk_level": "high",
+        "findings_count": 1,
+        "findings": [
+          "HIGH: Live PDF text coordinates overlap a dark filled rectangle or dark redaction annotation (verify true content removal rather than visual overlay)."
+        ],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": true,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "high",
+        "findings_count": 1,
+        "findings": [
+          "HIGH: Live PDF text coordinates overlap a dark filled rectangle or dark redaction annotation (verify true content removal)."
+        ],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": true,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": false
+    },
+    {
+      "id": "ADV-STROKE-2TR-01",
+      "suite": "phase1_1_adversarial",
+      "group": "evasion",
+      "description": "Thick black stroke (0 G 5 w 2 Tr) covering white fill over dark rect",
+      "bytes": 639,
+      "sha256_12": "88802a6c6d96",
+      "qpdf_check_status": "ok",
+      "expected_risk": "high",
+      "expected_overlay_risk": true,
+      "expected_image_only_signal": null,
+      "node": {
+        "risk_level": "high",
+        "findings_count": 1,
+        "findings": [
+          "HIGH: Live PDF text coordinates overlap a dark filled rectangle or dark redaction annotation (verify true content removal rather than visual overlay)."
+        ],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": true,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "high",
+        "findings_count": 1,
+        "findings": [
+          "HIGH: Live PDF text coordinates overlap a dark filled rectangle or dark redaction annotation (verify true content removal)."
+        ],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": true,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": false
+    },
+    {
+      "id": "ADV-SINGULAR-TM-01",
+      "suite": "phase1_1_adversarial",
+      "group": "evasion",
+      "description": "Degenerate collinear text matrix (1 0 1 0 20 30 Tm, det=0) collapsing glyphs over dark rect (structural risk check)",
+      "bytes": 635,
+      "sha256_12": "1b658b55c76a",
+      "qpdf_check_status": "ok",
+      "expected_risk": "high",
+      "expected_overlay_risk": true,
+      "expected_image_only_signal": null,
+      "node": {
+        "risk_level": "high",
+        "findings_count": 1,
+        "findings": [
+          "HIGH: Live PDF text coordinates overlap a dark filled rectangle or dark redaction annotation (verify true content removal rather than visual overlay)."
+        ],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": true,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "high",
+        "findings_count": 1,
+        "findings": [
+          "HIGH: Live PDF text coordinates overlap a dark filled rectangle or dark redaction annotation (verify true content removal)."
+        ],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": true,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": false
+    },
+    {
+      "id": "ADV-EXTGS-RESTORE-01",
+      "suite": "phase1_1_adversarial",
+      "group": "benign_control",
+      "description": "Per-page /ExtGState /B (/ca 0.25) gs followed by /A (/ca 1) gs restored opacity",
+      "bytes": 718,
+      "sha256_12": "3a7818b02787",
+      "qpdf_check_status": "ok",
+      "expected_risk": "clean",
+      "expected_overlay_risk": false,
+      "expected_image_only_signal": null,
+      "node": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "clean",
+        "findings_count": 0,
+        "findings": [],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": true
+    },
+    {
+      "id": "ADV-EXTGS-STICKY-BM-01",
+      "suite": "phase1_1_adversarial",
+      "group": "evasion",
+      "description": "Per-page /ExtGState /C (/ca 0.25 /BM /Multiply) gs followed by /A (/ca 1) gs sticky blend mode",
+      "bytes": 735,
+      "sha256_12": "6fc76af4e338",
+      "qpdf_check_status": "ok",
+      "expected_risk": "high",
+      "expected_overlay_risk": true,
+      "expected_image_only_signal": null,
+      "node": {
+        "risk_level": "high",
+        "findings_count": 1,
+        "findings": [
+          "HIGH: Live PDF text coordinates overlap a dark filled rectangle or dark redaction annotation (verify true content removal rather than visual overlay)."
+        ],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": true,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "high",
+        "findings_count": 1,
+        "findings": [
+          "HIGH: Live PDF text coordinates overlap a dark filled rectangle or dark redaction annotation (verify true content removal)."
+        ],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 0,
+          "extracted_text_spans_count": 1,
+          "image_only_unverified_without_ocr": false,
+          "possible_overlay_redaction_risk": true,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": false
+    },
+    {
+      "id": "ADV-INDIRECT-IMG-01",
+      "suite": "phase1_1_adversarial",
+      "group": "non_ocr_boundary",
+      "description": "Image-only PDF with indirect /Subtype 6 0 R -> /Image and zero text operators",
+      "bytes": 713,
+      "sha256_12": "1104a19e094b",
+      "qpdf_check_status": "ok",
+      "expected_risk": "low",
+      "expected_overlay_risk": false,
+      "expected_image_only_signal": true,
+      "node": {
+        "risk_level": "low",
+        "findings_count": 1,
+        "findings": [
+          "INFO: Image-only PDF detected (1 /Subtype /Image stream(s), 0 extractable text spans) — static non-OCR inspection cannot verify rasterized content; run OCR or visual inspection before sharing."
+        ],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 1,
+          "extracted_text_spans_count": 0,
+          "image_only_unverified_without_ocr": true,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "python": {
+        "risk_level": "low",
+        "findings_count": 1,
+        "findings": [
+          "INFO: Image-only PDF detected (1 /Subtype /Image stream(s), 0 extractable text spans) — static non-OCR inspection cannot verify rasterized content; run OCR or visual inspection before sharing."
+        ],
+        "canary_confirmed": null,
+        "signals": {
+          "eof_markers": 1,
+          "cmap_fonts_decoded": 0,
+          "image_xobjects_count": 1,
+          "extracted_text_spans_count": 0,
+          "image_only_unverified_without_ocr": true,
+          "possible_overlay_redaction_risk": false,
+          "has_cropbox_and_mediabox": false,
+          "has_acroform": false,
+          "has_annotations": false,
+          "has_xmp_metadata": false
+        }
+      },
+      "structured_parity": true,
+      "mismatched_fields": [],
+      "mismatched_signals": [],
+      "finding_text_exact_match": true
+    }
+  ]
+}

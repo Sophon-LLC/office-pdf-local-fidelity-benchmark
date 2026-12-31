@@ -19,7 +19,14 @@ import run_post_study_remediation_check as addendum  # noqa: E402
 import run_redaction_reliability_study as phase1  # noqa: E402
 
 
+EXISTING_CORPUS_PDF = Path(ROOT) / "corpus" / "PDF-01-cropbox-hidden-margin-trap.pdf"
+EXISTING_CORPUS_BYTES = EXISTING_CORPUS_PDF.stat().st_size
+OTHER_CORPUS_PDF = Path(ROOT) / "corpus" / "PDF-02-black-box-fake-redaction.pdf"
+
+
 def _valid_cli_payload(
+    file: str | None = None,
+    byte_size: int | None = None,
     risk: str = "clean",
     findings: list[str] | None = None,
     overlay: bool = False,
@@ -27,13 +34,24 @@ def _valid_cli_payload(
     img_count: int = 0,
     spans_count: int = 2,
     canary_found: bool | None = None,
+    failed_count: int = 0,
+    fail_on: str = "none",
+    highest_risk: str | None = None,
+    failed: bool = False,
+    valid_pdf_header: bool = True,
 ) -> dict:
     return {
         "checked_count": 1,
-        "failed_count": 0,
+        "failed_count": failed_count,
         "error_count": 0,
+        "fail_on": fail_on,
+        "highest_risk": risk if highest_risk is None else highest_risk,
         "results": [
             {
+                "file": str(EXISTING_CORPUS_PDF) if file is None else file,
+                "bytes": EXISTING_CORPUS_BYTES if byte_size is None else byte_size,
+                "failed": failed,
+                "valid_pdf_header": valid_pdf_header,
                 "risk_level": risk,
                 "findings": list(findings or []),
                 "signals": {
@@ -107,10 +125,62 @@ class PostStudyRemediationCheckTest(unittest.TestCase):
         bad_findings["results"][0]["findings"] = "HIGH: nope"
         bad_cases.append((0, json.dumps(bad_findings), None))
 
+        # P2-R2-01 & P2-01: replayed file mismatch, unresolvable '..' path, missing file, or wrong/bool byte size MUST be rejected
+        bad_file = _valid_cli_payload(file=str(OTHER_CORPUS_PDF))
+        bad_cases.append((0, json.dumps(bad_file), None))
+        unresolvable_dotdot = _valid_cli_payload(file=f"{EXISTING_CORPUS_PDF.parent}/nonexistent/../{EXISTING_CORPUS_PDF.name}")
+        bad_cases.append((0, json.dumps(unresolvable_dotdot), None))
+        missing_file = _valid_cli_payload()
+        del missing_file["results"][0]["file"]
+        bad_cases.append((0, json.dumps(missing_file), None))
+        bad_bytes = _valid_cli_payload(byte_size=EXISTING_CORPUS_BYTES + 1)
+        bad_cases.append((0, json.dumps(bad_bytes), None))
+        bool_bytes = _valid_cli_payload(byte_size=True)  # type: ignore[arg-type]
+        bad_cases.append((0, json.dumps(bool_bytes), None))
+
+        # P1-02: contradictory failure metadata MUST be rejected individually
+        bad_cases.append((0, json.dumps(_valid_cli_payload(failed_count=1)), None))
+        bad_cases.append((0, json.dumps(_valid_cli_payload(fail_on="high")), None))
+        bad_cases.append((0, json.dumps(_valid_cli_payload(risk="clean", highest_risk="high")), None))
+        bad_cases.append((0, json.dumps(_valid_cli_payload(failed=True)), None))
+        bad_cases.append((0, json.dumps(_valid_cli_payload(valid_pdf_header=False)), None))
+        bad_exceeded = _valid_cli_payload()
+        bad_exceeded["results"][0]["exceeded"] = True
+        bad_cases.append((0, json.dumps(bad_exceeded), None))
+        bad_unreadable = _valid_cli_payload()
+        bad_unreadable["results"][0]["signals"]["is_invalid_or_unreadable"] = True
+        bad_cases.append((0, json.dumps(bad_unreadable), None))
+        bad_reason = _valid_cli_payload()
+        bad_reason["results"][0]["signals"]["invalid_reason"] = "corrupt stream"
+        bad_cases.append((0, json.dumps(bad_reason), None))
+        missing_checked = _valid_cli_payload()
+        del missing_checked["checked_count"]
+        bad_cases.append((0, json.dumps(missing_checked), None))
+
         for rc, out, canary in bad_cases:
             with patch.object(addendum.subprocess, "run", return_value=CompletedProcess([], rc, out, "err")):
                 with self.assertRaises(RuntimeError):
-                    addendum._run_candidate_audit_raw(Path("dummy.pdf"), "/usr/bin/true", canary=canary)
+                    addendum._run_candidate_audit_raw(
+                        EXISTING_CORPUS_PDF,
+                        "/usr/bin/true",
+                        canary=canary,
+                        expected_bytes=EXISTING_CORPUS_BYTES,
+                    )
+
+        # P2-01: missing fixture file and boolean expected_bytes MUST be rejected even with a mocked CLI
+        with patch.object(
+            addendum.subprocess,
+            "run",
+            return_value=CompletedProcess([], 0, json.dumps(_valid_cli_payload()), ""),
+        ):
+            with self.assertRaises(RuntimeError):
+                addendum._run_candidate_audit_raw(Path(ROOT) / "corpus" / "DOES-NOT-EXIST.pdf", "/usr/bin/true")
+            with self.assertRaises(RuntimeError):
+                addendum._run_candidate_audit_raw(
+                    EXISTING_CORPUS_PDF,
+                    "/usr/bin/true",
+                    expected_bytes=True,  # type: ignore[arg-type]
+                )
 
     def test_phase1_fixture_identity_verification_rejects_drift_and_mismatches(self):
         baseline = json.loads(addendum.BASELINE_JSON_PATH.read_text(encoding="utf-8"))
@@ -207,6 +277,32 @@ class PostStudyRemediationCheckTest(unittest.TestCase):
                     addendum.main()
                 self.assertEqual(cm.exception.code, 1)
 
+    def test_adv_regression_specs_rejects_omission_duplication_or_substitution(self):
+        # P2-02: omitting, duplicating, or coordinated renaming (unknown ID or Phase 1 collision) MUST fail closed
+        orig_blobs = addendum.generate_adversarial_regression_blobs()
+        last_spec = addendum.ADV_REGRESSION_SPECS[-1]
+
+        bad_spec_variants = [
+            (addendum.ADV_REGRESSION_SPECS[:-1], orig_blobs),
+            ((*addendum.ADV_REGRESSION_SPECS[:-1], addendum.ADV_REGRESSION_SPECS[-2]), orig_blobs),
+        ]
+        for renamed_id in ("ADV-UNKNOWN-99", "PDF-01"):
+            renamed_specs = (*addendum.ADV_REGRESSION_SPECS[:-1], (renamed_id, *last_spec[1:]))
+            renamed_blobs = {
+                (renamed_id if k == last_spec[0] else k): v for k, v in orig_blobs.items()
+            }
+            bad_spec_variants.append((renamed_specs, renamed_blobs))
+
+        for bad_specs, bad_blobs in bad_spec_variants:
+            with patch.object(addendum, "ADV_REGRESSION_SPECS", bad_specs):
+                with patch.object(addendum, "generate_adversarial_regression_blobs", return_value=bad_blobs):
+                    with self.assertRaises(RuntimeError):
+                        addendum.run_post_study_verification(
+                            candidate_bin="/usr/bin/true",
+                            candidate_ref="test",
+                            write_reports=False,
+                        )
+
     def test_optional_live_candidate_regeneration_when_env_provided(self):
         cand_bin = os.environ.get("SOPHON_CANDIDATE_BIN")
         if not cand_bin or not Path(cand_bin).is_file():
@@ -220,6 +316,8 @@ class PostStudyRemediationCheckTest(unittest.TestCase):
         self.assertEqual(live["summary"], committed["summary"])
         self.assertEqual(live["phase1_comparisons"], committed["phase1_comparisons"])
         self.assertEqual(live["adversarial_regressions"], committed["adversarial_regressions"])
+        # P2-R2-02: verify stable candidate provenance matches committed JSON
+        self.assertEqual(live["candidate_provenance"], committed["candidate_provenance"])
 
 
 if __name__ == "__main__":
