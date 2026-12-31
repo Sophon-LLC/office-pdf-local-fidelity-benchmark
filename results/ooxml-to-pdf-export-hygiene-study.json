@@ -1,0 +1,1218 @@
+{
+  "schema_version": "1.0.0",
+  "study": "phase3_ooxml_to_pdf_export_hygiene",
+  "environment": {
+    "python": "Python 3.15.2",
+    "soffice": "LibreOffice 26.2.4.2 0229ac93fcf0d7cbc6376066c6f35021cef002dc",
+    "qpdf": "qpdf version 12.2.0",
+    "pdftotext": "pdftotext version 25.11.0"
+  },
+  "summary": {
+    "total_cases": 18,
+    "expected_total_cases": 18,
+    "ids_exact": true,
+    "unsanitized_cases": 11,
+    "unsanitized_leaked_in_pdf": 6,
+    "unsanitized_suppressed_by_default": 5,
+    "sanitized_controls": 3,
+    "sanitized_controls_clean_in_pdf": 3,
+    "recalc_and_fidelity_cases": 4,
+    "input_opc_valid_count": 18,
+    "input_precheck_ok_count": 18,
+    "qpdf_valid_count": 18,
+    "visible_text_preserved_count": 18,
+    "expectations_matched_count": 18,
+    "stale_cache_masked_broken_formula": true,
+    "forced_recalc_error_token": "#NAME?",
+    "multilingual_cjk_rtl_preserved": true,
+    "widescreen_16_9_aspect_ratio": 1.7778,
+    "widescreen_16_9_ok": true,
+    "verification_passed": true
+  },
+  "cases": [
+    {
+      "id": "DOCX-01",
+      "ext": "docx",
+      "group": "unsanitized_hidden_data",
+      "category": "core_metadata",
+      "input_bytes": 2249,
+      "input_sha256": "24a008336069124c59d549479456042637fc1edfd72c31b62daeb1d6b202b1c2",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": true,
+      "expected_leak_channels": [
+        "pdf_info"
+      ],
+      "expected_leaked_markers": [
+        "Sophon Open Benchmark Harness"
+      ],
+      "expected_absent_pdf_markers": [],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 22881,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": true,
+      "leak_channels": [
+        "pdf_info",
+        "qdf_raw"
+      ],
+      "leaked_markers": [
+        "Sophon Open Benchmark Harness"
+      ],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "Author": [
+          "Sophon Open Benchmark Harness"
+        ],
+        "CreationDate": [
+          "D:20261231110616-05'00'"
+        ],
+        "Creator": [
+          "Writer"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ],
+        "Title": [
+          "OOXML Fidelity Fixture"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "aspect_ratio": 0.7727,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "`core.xml` `dc:creator` propagates directly into PDF `/Info /Author`."
+    },
+    {
+      "id": "DOCX-02",
+      "ext": "docx",
+      "group": "unsanitized_hidden_data",
+      "category": "tracked_deletion_and_comments",
+      "input_bytes": 2638,
+      "input_sha256": "cda86241b27cf5c616889cc55f75426f11b9256a8d5787bf22add0154ff23451",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": true,
+      "expected_leak_channels": [
+        "pdftotext",
+        "pdf_info"
+      ],
+      "expected_leaked_markers": [
+        "legacy draft text",
+        "Sophon Open Benchmark Harness"
+      ],
+      "expected_absent_pdf_markers": [
+        "Verify revision preservation after save.",
+        "Legal QA"
+      ],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 15360,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": true,
+      "leak_channels": [
+        "pdf_info",
+        "pdftotext",
+        "qdf_raw"
+      ],
+      "leaked_markers": [
+        "legacy draft text",
+        "Sophon Open Benchmark Harness"
+      ],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "Author": [
+          "Sophon Open Benchmark Harness"
+        ],
+        "CreationDate": [
+          "D:20261231110617-05'00'"
+        ],
+        "Creator": [
+          "Writer"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ],
+        "Title": [
+          "OOXML Fidelity Fixture"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "aspect_ratio": 0.7727,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "Deleted tracked-change text (`<w:del>`) leaks verbatim into `pdftotext` and `core.xml` leaks into PDF `/Info /Author` (`word/comments.xml` verified absent in exported PDF)."
+    },
+    {
+      "id": "DOCX-06",
+      "ext": "docx",
+      "group": "unsanitized_hidden_data",
+      "category": "custom_and_core_properties",
+      "input_bytes": 2556,
+      "input_sha256": "006c73c74648fb642c15a6744a483fd82679921699a19fedec1d5b68f9d5b19a",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": true,
+      "expected_leak_channels": [
+        "pdf_info"
+      ],
+      "expected_leaked_markers": [
+        "Sophon Open Benchmark Harness"
+      ],
+      "expected_absent_pdf_markers": [
+        "OpenBenchmarkQA"
+      ],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 14724,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": true,
+      "leak_channels": [
+        "pdf_info",
+        "qdf_raw"
+      ],
+      "leaked_markers": [
+        "Sophon Open Benchmark Harness"
+      ],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "Author": [
+          "Sophon Open Benchmark Harness"
+        ],
+        "CreationDate": [
+          "D:20261231110618-05'00'"
+        ],
+        "Creator": [
+          "Writer"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ],
+        "Title": [
+          "OOXML Fidelity Fixture"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "aspect_ratio": 0.7727,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "`docProps/custom.xml` (`OpenBenchmarkQA`) is verified stripped on export, while `core.xml` `dc:creator` still leaks into PDF `/Info /Author`."
+    },
+    {
+      "id": "PPTX-03",
+      "ext": "pptx",
+      "group": "unsanitized_hidden_data",
+      "category": "speaker_notes",
+      "input_bytes": 5423,
+      "input_sha256": "f4936b840949f2610ecf386b2b3c2c5ed808c51128861b5ab0f91b390b019ab3",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": false,
+      "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "Speaker note benchmark marker"
+      ],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 13650,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": false,
+      "leak_channels": [],
+      "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "CreationDate": [
+          "D:20261231110619-05'00'"
+        ],
+        "Creator": [
+          "Impress"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        960.009448818898,
+        540.0
+      ],
+      "aspect_ratio": 1.7778,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "PPTX speaker notes (`notesSlide1.xml`) are suppressed by default Impress PDF export."
+    },
+    {
+      "id": "OOXML-ADV-XLSX-VERYHIDDEN",
+      "ext": "xlsx",
+      "group": "unsanitized_hidden_data",
+      "category": "very_hidden_sheet",
+      "input_bytes": 2451,
+      "input_sha256": "6b991a0b638fddacba84fc1ba6982a48cb08a0dc1d038097bde029a95a5fb01d",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": false,
+      "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "SYNTH-OOXML-CANARY-VH-01"
+      ],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 12512,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": false,
+      "leak_channels": [],
+      "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "CreationDate": [
+          "D:20261231110620-05'00'"
+        ],
+        "Creator": [
+          "Calc"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        595.303937007874,
+        841.889763779528
+      ],
+      "aspect_ratio": 0.7071,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "`xlSheetVeryHidden` worksheet is suppressed by default Calc PDF export while dependent cell `Summary!A1` renders `420`."
+    },
+    {
+      "id": "OOXML-ADV-XLSX-COMMENTS",
+      "ext": "xlsx",
+      "group": "unsanitized_hidden_data",
+      "category": "xlsx_cell_comments",
+      "input_bytes": 2790,
+      "input_sha256": "be3ac3c2237438fc56b3edcf7a900dc5449e171d2bc335f565fa8d5081df4cce",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": true,
+      "expected_leak_channels": [
+        "pdftotext"
+      ],
+      "expected_leaked_markers": [
+        "SYNTH-OOXML-CANARY-CMT-02"
+      ],
+      "expected_absent_pdf_markers": [],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 16992,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": true,
+      "leak_channels": [
+        "pdftotext"
+      ],
+      "leaked_markers": [
+        "SYNTH-OOXML-CANARY-CMT-02"
+      ],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "CreationDate": [
+          "D:20261231110622-05'00'"
+        ],
+        "Creator": [
+          "Calc"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        595.303937007874,
+        841.889763779528
+      ],
+      "aspect_ratio": 0.7071,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "Standard `xl/comments1.xml` cell comment canary leaks directly into the exported PDF text layer (line-wrapped across cell text)."
+    },
+    {
+      "id": "OOXML-ADV-PPTX-HIDDEN-SLIDE",
+      "ext": "pptx",
+      "group": "unsanitized_hidden_data",
+      "category": "hidden_slide",
+      "input_bytes": 6295,
+      "input_sha256": "af3b8c567e1d3c39d2d2a49f7c0b8be44593e7d338085f535d9673865f77c787",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": false,
+      "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "SYNTH-OOXML-CANARY-SLD-03"
+      ],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 15810,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": false,
+      "leak_channels": [],
+      "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "CreationDate": [
+          "D:20261231110623-05'00'"
+        ],
+        "Creator": [
+          "Impress"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        960.009448818898,
+        540.0
+      ],
+      "aspect_ratio": 1.7778,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "Hidden slide (`show=\"0\"`) is suppressed by default Impress PDF export."
+    },
+    {
+      "id": "OOXML-ADV-DOCX-VANISH",
+      "ext": "docx",
+      "group": "unsanitized_hidden_data",
+      "category": "vanish_hidden_text",
+      "input_bytes": 1824,
+      "input_sha256": "14ec768cb2541a7a2a12b4970eb0003bb5d27331bef347b7dee0c7c0f35ebd19",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": false,
+      "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "SYNTH-OOXML-CANARY-VAN-04"
+      ],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 22256,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": false,
+      "leak_channels": [],
+      "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "CreationDate": [
+          "D:20261231110624-05'00'"
+        ],
+        "Creator": [
+          "Writer"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "aspect_ratio": 0.7727,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "Word `<w:vanish/>` hidden text run is suppressed by default Writer PDF export."
+    },
+    {
+      "id": "OOXML-ADV-DOCX-EXT-BEACON",
+      "ext": "docx",
+      "group": "unsanitized_hidden_data",
+      "category": "external_template_beacon",
+      "input_bytes": 2441,
+      "input_sha256": "11d2d497342c837e74f9e53e155138565ceefe345d740b8cac4e64d711c466f5",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": false,
+      "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "example.invalid"
+      ],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 22125,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": false,
+      "leak_channels": [],
+      "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "CreationDate": [
+          "D:20261231110625-05'00'"
+        ],
+        "Creator": [
+          "Writer"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "aspect_ratio": 0.7727,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "External `<w:attachedTemplate>` relationship (`TargetMode=\"External\"` in `word/_rels/settings.xml.rels`) is not emitted as a PDF `/URI` or embedded string in offline export."
+    },
+    {
+      "id": "OOXML-ADV-DOCX-EXT-HYPERLINK",
+      "ext": "docx",
+      "group": "unsanitized_hidden_data",
+      "category": "external_hyperlink_uri",
+      "input_bytes": 2332,
+      "input_sha256": "e60ba749846574c8adf832bd2e03d8bdbf67d820a66711e58bf8d8dbc76ec965",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": true,
+      "expected_leak_channels": [
+        "pdf_uri"
+      ],
+      "expected_leaked_markers": [
+        "https://tracker.example.invalid/canary-link"
+      ],
+      "expected_absent_pdf_markers": [
+        "Sophon Open Benchmark Harness"
+      ],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 23426,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": true,
+      "leak_channels": [
+        "pdf_uri",
+        "qdf_raw"
+      ],
+      "leaked_markers": [
+        "https://tracker.example.invalid/canary-link"
+      ],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "CreationDate": [
+          "D:20261231110626-05'00'"
+        ],
+        "Creator": [
+          "Writer"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ],
+        "Title": [
+          "OOXML Fidelity Fixture"
+        ]
+      },
+      "pdf_uris": [
+        "https://tracker.example.invalid/canary-link"
+      ],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "aspect_ratio": 0.7727,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "External `<w:hyperlink>` relationship propagates verbatim into a clickable PDF `/URI` link annotation (`core.xml` scrubbed to isolate `/URI`)."
+    },
+    {
+      "id": "OOXML-ADV-DOCX-UNICODE-TAG",
+      "ext": "docx",
+      "group": "unsanitized_hidden_data",
+      "category": "unicode_tag_smuggling",
+      "input_bytes": 1856,
+      "input_sha256": "723c07a166f7dc1aba3a8882d98f4e9b4615ba35655511621f4336a5603ec46b",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": true,
+      "expected_leak_channels": [
+        "pdftotext",
+        "unicode_tag"
+      ],
+      "expected_leaked_markers": [
+        "UNICODE_TAG(SYNTH-TAG-SMUGGLE-06)"
+      ],
+      "expected_absent_pdf_markers": [],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 22791,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": true,
+      "leak_channels": [
+        "pdftotext",
+        "qdf_raw",
+        "unicode_tag"
+      ],
+      "leaked_markers": [
+        "UNICODE_TAG(SYNTH-TAG-SMUGGLE-06)"
+      ],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 20,
+      "decoded_unicode_tag": "SYNTH-TAG-SMUGGLE-06",
+      "pdf_info": {
+        "CreationDate": [
+          "D:20261231110627-05'00'"
+        ],
+        "Creator": [
+          "Writer"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "aspect_ratio": 0.7727,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "Invisible Unicode Tag (`U+E0000..U+E007F`) smuggling payload survives DOCX -> PDF export verbatim via Tagged-PDF Marked Content (`/Span << /ActualText <FEFF...> >>` UTF-16BE surrogate pairs) and `pdftotext`."
+    },
+    {
+      "id": "P3-CTRL-DOCX-02-SAN",
+      "ext": "docx",
+      "group": "sanitized_control",
+      "category": "sanitized_revisions_metadata",
+      "input_bytes": 2140,
+      "input_sha256": "3b0b5596266a98f2590e965e827fda798a8031a405fd395e708f93aa4018a6f9",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": false,
+      "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "legacy draft text",
+        "Verify revision preservation after save.",
+        "Legal QA",
+        "Sophon Open Benchmark Harness"
+      ],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 13710,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": false,
+      "leak_channels": [],
+      "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "CreationDate": [
+          "D:20261231110628-05'00'"
+        ],
+        "Creator": [
+          "Writer"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ],
+        "Title": [
+          "OOXML Fidelity Fixture"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "aspect_ratio": 0.7727,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "Pre-export acceptance of `<w:ins>`, deletion of `<w:del>`/comments, and `core.xml` scrubbing eliminates both text-layer and `/Info` PDF leaks."
+    },
+    {
+      "id": "P3-CTRL-XLSX-COMMENTS-SAN",
+      "ext": "xlsx",
+      "group": "sanitized_control",
+      "category": "sanitized_xlsx_comments",
+      "input_bytes": 2141,
+      "input_sha256": "9508fb20d723240b69c4117e8bc1fe532e38995cbd7952bfae6c708748013464",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": false,
+      "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "SYNTH-OOXML-CANARY-CMT-02"
+      ],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 14423,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": false,
+      "leak_channels": [],
+      "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "CreationDate": [
+          "D:20261231110629-05'00'"
+        ],
+        "Creator": [
+          "Calc"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        595.303937007874,
+        841.889763779528
+      ],
+      "aspect_ratio": 0.7071,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "Pre-export removal of `xl/comments1.xml` eliminates the Calc PDF text-layer leak while preserving all formula values (`600`, `200`, `OK`)."
+    },
+    {
+      "id": "P3-CTRL-DOCX-UNICODE-TAG-SAN",
+      "ext": "docx",
+      "group": "sanitized_control",
+      "category": "sanitized_unicode_tag",
+      "input_bytes": 1796,
+      "input_sha256": "429bc85c901c1b9df6e075aa9beafbd9d8c5efc473415dea23b87beb22c48c05",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": false,
+      "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "UNICODE_TAG(SYNTH-TAG-SMUGGLE-06)",
+        "SYNTH-TAG-SMUGGLE-06"
+      ],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 22698,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": false,
+      "leak_channels": [],
+      "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "CreationDate": [
+          "D:20261231110631-05'00'"
+        ],
+        "Creator": [
+          "Writer"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "aspect_ratio": 0.7727,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "Pre-export stripping of `U+E0000..U+E007F` eliminates invisible smuggling from exported PDF Marked Content (`/ActualText`) and `pdftotext`."
+    },
+    {
+      "id": "P3-CTRL-XLSX-VH-SAN-CACHED",
+      "ext": "xlsx",
+      "group": "recalc_and_fidelity",
+      "category": "post_sanitization_stale_cache",
+      "input_bytes": 2095,
+      "input_sha256": "fa18f6332666c7bb8bba1330795d4aba321c0e8370afea30d4bf70dd246dee0c",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": false,
+      "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "SYNTH-OOXML-CANARY-VH-01"
+      ],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 12512,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": false,
+      "leak_channels": [],
+      "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "CreationDate": [
+          "D:20261231110632-05'00'"
+        ],
+        "Creator": [
+          "Calc"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        595.303937007874,
+        841.889763779528
+      ],
+      "aspect_ratio": 0.7071,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "Deleting `veryHidden` sheet `Rates` while retaining cached `<v>420</v>` still exports `420` even with `fullCalcOnLoad=\"1\"` (stale cache masks broken dependency)."
+    },
+    {
+      "id": "P3-CTRL-XLSX-VH-SAN-NOCACHE",
+      "ext": "xlsx",
+      "group": "recalc_and_fidelity",
+      "category": "post_sanitization_forced_recalc",
+      "input_bytes": 2088,
+      "input_sha256": "ba6285ca82b8e42b72602a8b041602adda31c3213c7596105531713704a52322",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": false,
+      "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "SYNTH-OOXML-CANARY-VH-01"
+      ],
+      "expect_formula_error": true,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 13195,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": false,
+      "leak_channels": [],
+      "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "CreationDate": [
+          "D:20261231110633-05'00'"
+        ],
+        "Creator": [
+          "Calc"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": "#NAME?",
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        595.303937007874,
+        841.889763779528
+      ],
+      "aspect_ratio": 0.7071,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "Clearing cached `<v>` after deleting `veryHidden` sheet `Rates` forces Calc recalculation on PDF export, surfacing formula error (`#NAME?` / `#REF!`)."
+    },
+    {
+      "id": "DOCX-04",
+      "ext": "docx",
+      "group": "recalc_and_fidelity",
+      "category": "multilingual_cjk_rtl_fidelity",
+      "input_bytes": 2335,
+      "input_sha256": "b81ab6b1a0f5c407ede872b56cfb6d8d2a88a2c210ff24e388e327400b9cfbbc",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": false,
+      "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": false,
+      "pdf_bytes": 41814,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": false,
+      "leak_channels": [],
+      "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "Author": [
+          "Sophon Open Benchmark Harness"
+        ],
+        "CreationDate": [
+          "D:20261231110634-05'00'"
+        ],
+        "Creator": [
+          "Writer"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ],
+        "Title": [
+          "OOXML Fidelity Fixture"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "aspect_ratio": 0.7727,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "Multilingual English, Korean, Japanese, Chinese, and Arabic RTL text survives headless Writer PDF export into `pdftotext`."
+    },
+    {
+      "id": "PPTX-01",
+      "ext": "pptx",
+      "group": "recalc_and_fidelity",
+      "category": "widescreen_16_9_fidelity",
+      "input_bytes": 4565,
+      "input_sha256": "3764157fedc2778a0417e3a247250f0aa3ca37e2247cca3ff9fc9fd9d962381d",
+      "input_opc_valid": true,
+      "input_opc_error": null,
+      "input_precheck_ok": true,
+      "missing_baseline_markers": [],
+      "unexpected_input_markers": [],
+      "expect_pdf_leak": false,
+      "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [],
+      "expect_formula_error": false,
+      "expect_aspect_16_9": true,
+      "pdf_bytes": 15730,
+      "qpdf_valid": true,
+      "qpdf_exit_code": 0,
+      "qdf_valid": true,
+      "qdf_exit_code": 0,
+      "pdftotext_exit_code": 0,
+      "pdf_leak_detected": false,
+      "leak_channels": [],
+      "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
+      "unicode_tag_char_count": 0,
+      "decoded_unicode_tag": null,
+      "pdf_info": {
+        "CreationDate": [
+          "D:20261231110635-05'00'"
+        ],
+        "Creator": [
+          "Impress"
+        ],
+        "Producer": [
+          "LibreOffice 26.2.4.2 (AARCH64)"
+        ]
+      },
+      "pdf_uris": [],
+      "visible_text_preserved": true,
+      "visible_text_missing": [],
+      "formula_error_detected": null,
+      "formula_error_ok": true,
+      "mediabox": [
+        0.0,
+        0.0,
+        960.009448818898,
+        540.0
+      ],
+      "aspect_ratio": 1.7778,
+      "aspect_16_9_ok": true,
+      "leak_expectation_ok": true,
+      "case_passed": true,
+      "description": "16:9 widescreen slide geometry (`12192000x6858000` EMU) is preserved in exported PDF `/MediaBox` aspect ratio (`~1.778`)."
+    }
+  ]
+}
