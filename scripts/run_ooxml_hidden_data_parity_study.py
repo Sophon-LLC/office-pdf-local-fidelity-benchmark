@@ -15,7 +15,7 @@ fixtures, and executes BOTH zero-dependency runtimes fail-closed with strict run
      `sophon_pdf_audit.ooxml` loads exclusively from the hashed `sophon_pdf_audit/` package
 
 Compares all 24 fixtures on structured risk decisions (`risk_level`, `format`, `findings_count`,
-`canary_confirmed`) and all 33 typed OOXML signals, verifies same clean Git revision across both
+`canary_confirmed`) and all 32 typed OOXML structural signals, verifies same clean Git revision across both
 runtimes, evaluates per-runtime correctness invariants dynamically, and reports verbatim finding
 prose matches transparently.
 
@@ -1085,7 +1085,7 @@ def run_ooxml_hidden_data_parity_study(
             "100% deterministic, zero-PII synthetic OOXML corpus (17 archived DOCX/XLSX/PPTX corpus fixtures verified "
             "against data/fixtures.jsonl + 7 bit-deterministic adversarial/control OOXML fixtures; fresh ZIP/OPC and XML "
             "well-formedness checks executed on all 24). Compares structured risk decisions, format/engine versions, "
-            "explicit --canary confirmation, and all 33 typed OOXML signals across both zero-dependency runtimes."
+            f"explicit --canary confirmation, and all {len(PARITY_SIGNAL_KEYS)} typed OOXML structural signals across both zero-dependency runtimes."
         ),
         "candidate_label": candidate_ref,
         "node_provenance": node_prov,

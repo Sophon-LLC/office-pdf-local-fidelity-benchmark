@@ -1,6 +1,6 @@
 {
   "study": "Phase 2 OOXML Hidden-Data & Cross-Runtime Parity Study (Node.js ESM vs. Python 3 Stdlib)",
-  "methodology_boundary": "100% deterministic, zero-PII synthetic OOXML corpus (17 archived DOCX/XLSX/PPTX corpus fixtures verified against data/fixtures.jsonl + 7 bit-deterministic adversarial/control OOXML fixtures; fresh ZIP/OPC and XML well-formedness checks executed on all 24). Compares structured risk decisions, format/engine versions, explicit --canary confirmation, and all 33 typed OOXML signals across both zero-dependency runtimes.",
+  "methodology_boundary": "100% deterministic, zero-PII synthetic OOXML corpus (17 archived DOCX/XLSX/PPTX corpus fixtures verified against data/fixtures.jsonl + 7 bit-deterministic adversarial/control OOXML fixtures; fresh ZIP/OPC and XML well-formedness checks executed on all 24). Compares structured risk decisions, format/engine versions, explicit --canary confirmation, and all 32 typed OOXML structural signals across both zero-dependency runtimes.",
   "candidate_label": "Sophon-LLC/sophon-mcp@7876aa5 (PR #6)",
   "node_provenance": {
     "entrypoint_name": "audit-ooxml.mjs",
