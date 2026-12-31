@@ -46,6 +46,10 @@
       "expected_leak_channels": [
         "pdf_info"
       ],
+      "expected_leaked_markers": [
+        "Sophon Open Benchmark Harness"
+      ],
+      "expected_absent_pdf_markers": [],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
       "pdf_bytes": 22881,
@@ -62,11 +66,16 @@
       "leaked_markers": [
         "Sophon Open Benchmark Harness"
       ],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
         "Author": [
           "Sophon Open Benchmark Harness"
+        ],
+        "CreationDate": [
+          "D:20261231105204-05'00'"
         ],
         "Creator": [
           "Writer"
@@ -93,7 +102,7 @@
       "aspect_16_9_ok": true,
       "leak_expectation_ok": true,
       "case_passed": true,
-      "description": "core.xml dc:creator propagates directly into PDF /Info /Author."
+      "description": "`core.xml` `dc:creator` propagates directly into PDF `/Info /Author`."
     },
     {
       "id": "DOCX-02",
@@ -111,6 +120,14 @@
       "expected_leak_channels": [
         "pdftotext",
         "pdf_info"
+      ],
+      "expected_leaked_markers": [
+        "legacy draft text",
+        "Sophon Open Benchmark Harness"
+      ],
+      "expected_absent_pdf_markers": [
+        "Verify revision preservation after save.",
+        "Legal QA"
       ],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
@@ -130,11 +147,16 @@
         "legacy draft text",
         "Sophon Open Benchmark Harness"
       ],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
         "Author": [
           "Sophon Open Benchmark Harness"
+        ],
+        "CreationDate": [
+          "D:20261231105205-05'00'"
         ],
         "Creator": [
           "Writer"
@@ -161,7 +183,7 @@
       "aspect_16_9_ok": true,
       "leak_expectation_ok": true,
       "case_passed": true,
-      "description": "Deleted tracked-change text (`<w:del>`) leaks verbatim into `pdftotext` and `core.xml` leaks into PDF `/Info /Author` (review comment stripped by default)."
+      "description": "Deleted tracked-change text (`<w:del>`) leaks verbatim into `pdftotext` and `core.xml` leaks into PDF `/Info /Author` (`word/comments.xml` verified absent in exported PDF)."
     },
     {
       "id": "DOCX-06",
@@ -179,6 +201,12 @@
       "expected_leak_channels": [
         "pdf_info"
       ],
+      "expected_leaked_markers": [
+        "Sophon Open Benchmark Harness"
+      ],
+      "expected_absent_pdf_markers": [
+        "OpenBenchmarkQA"
+      ],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
       "pdf_bytes": 14724,
@@ -195,11 +223,16 @@
       "leaked_markers": [
         "Sophon Open Benchmark Harness"
       ],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
         "Author": [
           "Sophon Open Benchmark Harness"
+        ],
+        "CreationDate": [
+          "D:20261231105206-05'00'"
         ],
         "Creator": [
           "Writer"
@@ -226,7 +259,7 @@
       "aspect_16_9_ok": true,
       "leak_expectation_ok": true,
       "case_passed": true,
-      "description": "docProps/custom.xml values are stripped on export, but core.xml dc:creator still leaks into PDF /Info /Author."
+      "description": "`docProps/custom.xml` (`OpenBenchmarkQA`) is verified stripped on export, while `core.xml` `dc:creator` still leaks into PDF `/Info /Author`."
     },
     {
       "id": "PPTX-03",
@@ -242,6 +275,10 @@
       "unexpected_input_markers": [],
       "expect_pdf_leak": false,
       "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "Speaker note benchmark marker"
+      ],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
       "pdf_bytes": 13650,
@@ -253,9 +290,14 @@
       "pdf_leak_detected": false,
       "leak_channels": [],
       "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
+        "CreationDate": [
+          "D:20261231105207-05'00'"
+        ],
         "Creator": [
           "Impress"
         ],
@@ -278,7 +320,7 @@
       "aspect_16_9_ok": true,
       "leak_expectation_ok": true,
       "case_passed": true,
-      "description": "PPTX speaker notes (notesSlide1.xml) are suppressed by default Impress PDF export."
+      "description": "PPTX speaker notes (`notesSlide1.xml`) are suppressed by default Impress PDF export."
     },
     {
       "id": "OOXML-ADV-XLSX-VERYHIDDEN",
@@ -294,6 +336,10 @@
       "unexpected_input_markers": [],
       "expect_pdf_leak": false,
       "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "SYNTH-OOXML-CANARY-VH-01"
+      ],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
       "pdf_bytes": 12512,
@@ -305,9 +351,14 @@
       "pdf_leak_detected": false,
       "leak_channels": [],
       "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
+        "CreationDate": [
+          "D:20261231105208-05'00'"
+        ],
         "Creator": [
           "Calc"
         ],
@@ -330,7 +381,7 @@
       "aspect_16_9_ok": true,
       "leak_expectation_ok": true,
       "case_passed": true,
-      "description": "xlSheetVeryHidden worksheet is suppressed by default Calc PDF export while dependent cell Summary!A1 renders 420."
+      "description": "`xlSheetVeryHidden` worksheet is suppressed by default Calc PDF export while dependent cell `Summary!A1` renders `420`."
     },
     {
       "id": "OOXML-ADV-XLSX-COMMENTS",
@@ -348,6 +399,10 @@
       "expected_leak_channels": [
         "pdftotext"
       ],
+      "expected_leaked_markers": [
+        "SYNTH-OOXML-CANARY-CMT-02"
+      ],
+      "expected_absent_pdf_markers": [],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
       "pdf_bytes": 16992,
@@ -363,9 +418,14 @@
       "leaked_markers": [
         "SYNTH-OOXML-CANARY-CMT-02"
       ],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
+        "CreationDate": [
+          "D:20261231105209-05'00'"
+        ],
         "Creator": [
           "Calc"
         ],
@@ -388,7 +448,7 @@
       "aspect_16_9_ok": true,
       "leak_expectation_ok": true,
       "case_passed": true,
-      "description": "Standard xl/comments1.xml cell comment canary leaks directly into the exported PDF text layer (line-wrapped across cell text)."
+      "description": "Standard `xl/comments1.xml` cell comment canary leaks directly into the exported PDF text layer (line-wrapped across cell text)."
     },
     {
       "id": "OOXML-ADV-PPTX-HIDDEN-SLIDE",
@@ -404,6 +464,10 @@
       "unexpected_input_markers": [],
       "expect_pdf_leak": false,
       "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "SYNTH-OOXML-CANARY-SLD-03"
+      ],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
       "pdf_bytes": 15810,
@@ -415,9 +479,14 @@
       "pdf_leak_detected": false,
       "leak_channels": [],
       "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
+        "CreationDate": [
+          "D:20261231105210-05'00'"
+        ],
         "Creator": [
           "Impress"
         ],
@@ -440,7 +509,7 @@
       "aspect_16_9_ok": true,
       "leak_expectation_ok": true,
       "case_passed": true,
-      "description": "Hidden slide (show=\"0\") is suppressed by default Impress PDF export."
+      "description": "Hidden slide (`show=\"0\"`) is suppressed by default Impress PDF export."
     },
     {
       "id": "OOXML-ADV-DOCX-VANISH",
@@ -456,6 +525,10 @@
       "unexpected_input_markers": [],
       "expect_pdf_leak": false,
       "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "SYNTH-OOXML-CANARY-VAN-04"
+      ],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
       "pdf_bytes": 22256,
@@ -467,9 +540,14 @@
       "pdf_leak_detected": false,
       "leak_channels": [],
       "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
+        "CreationDate": [
+          "D:20261231105211-05'00'"
+        ],
         "Creator": [
           "Writer"
         ],
@@ -498,7 +576,7 @@
       "id": "OOXML-ADV-DOCX-EXT-BEACON",
       "ext": "docx",
       "group": "unsanitized_hidden_data",
-      "category": "external_image_beacon",
+      "category": "external_template_beacon",
       "input_bytes": 2441,
       "input_sha256": "11d2d497342c837e74f9e53e155138565ceefe345d740b8cac4e64d711c466f5",
       "input_opc_valid": true,
@@ -508,6 +586,10 @@
       "unexpected_input_markers": [],
       "expect_pdf_leak": false,
       "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "example.invalid"
+      ],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
       "pdf_bytes": 22125,
@@ -519,9 +601,14 @@
       "pdf_leak_detected": false,
       "leak_channels": [],
       "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
+        "CreationDate": [
+          "D:20261231105213-05'00'"
+        ],
         "Creator": [
           "Writer"
         ],
@@ -544,15 +631,15 @@
       "aspect_16_9_ok": true,
       "leak_expectation_ok": true,
       "case_passed": true,
-      "description": "External image relationship (TargetMode=\"External\") is not emitted as a PDF /URI or embedded string in offline export."
+      "description": "External `<w:attachedTemplate>` relationship (`TargetMode=\"External\"` in `word/settings.xml.rels`) is not emitted as a PDF `/URI` or embedded string in offline export."
     },
     {
       "id": "OOXML-ADV-DOCX-EXT-HYPERLINK",
       "ext": "docx",
       "group": "unsanitized_hidden_data",
       "category": "external_hyperlink_uri",
-      "input_bytes": 2335,
-      "input_sha256": "b77a62a77579f0868ef9f688d750e41f934e4c60f2a41677dd7b02e5b705117d",
+      "input_bytes": 2332,
+      "input_sha256": "e60ba749846574c8adf832bd2e03d8bdbf67d820a66711e58bf8d8dbc76ec965",
       "input_opc_valid": true,
       "input_opc_error": null,
       "input_precheck_ok": true,
@@ -561,6 +648,12 @@
       "expect_pdf_leak": true,
       "expected_leak_channels": [
         "pdf_uri"
+      ],
+      "expected_leaked_markers": [
+        "https://tracker.example.invalid/canary-link"
+      ],
+      "expected_absent_pdf_markers": [
+        "Sophon Open Benchmark Harness"
       ],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
@@ -578,9 +671,14 @@
       "leaked_markers": [
         "https://tracker.example.invalid/canary-link"
       ],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
+        "CreationDate": [
+          "D:20261231105214-05'00'"
+        ],
         "Creator": [
           "Writer"
         ],
@@ -627,6 +725,10 @@
         "pdftotext",
         "unicode_tag"
       ],
+      "expected_leaked_markers": [
+        "UNICODE_TAG(SYNTH-TAG-SMUGGLE-06)"
+      ],
+      "expected_absent_pdf_markers": [],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
       "pdf_bytes": 22791,
@@ -642,12 +744,16 @@
         "unicode_tag"
       ],
       "leaked_markers": [
-        "UNICODE_TAG(SYNTH-TAG-SMUGGLE-06)",
-        "SYNTH-TAG-SMUGGLE-06"
+        "UNICODE_TAG(SYNTH-TAG-SMUGGLE-06)"
       ],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 20,
       "decoded_unicode_tag": "SYNTH-TAG-SMUGGLE-06",
       "pdf_info": {
+        "CreationDate": [
+          "D:20261231105215-05'00'"
+        ],
         "Creator": [
           "Writer"
         ],
@@ -670,7 +776,7 @@
       "aspect_16_9_ok": true,
       "leak_expectation_ok": true,
       "case_passed": true,
-      "description": "Invisible Unicode Tag (U+E0000..U+E007F) smuggling payload survives DOCX -> PDF export verbatim in /ToUnicode CMap and pdftotext."
+      "description": "Invisible Unicode Tag (`U+E0000..U+E007F`) smuggling payload survives DOCX -> PDF export verbatim via Tagged-PDF Marked Content (`/Span << /ActualText <FEFF...> >>` UTF-16BE surrogate pairs) and `pdftotext`."
     },
     {
       "id": "P3-CTRL-DOCX-02-SAN",
@@ -678,7 +784,7 @@
       "group": "sanitized_control",
       "category": "sanitized_revisions_metadata",
       "input_bytes": 2140,
-      "input_sha256": "5e730ba1a7a8227a00b0bca112cdc3ef5b864ff280f8f05f865b2834e90d8267",
+      "input_sha256": "3b0b5596266a98f2590e965e827fda798a8031a405fd395e708f93aa4018a6f9",
       "input_opc_valid": true,
       "input_opc_error": null,
       "input_precheck_ok": true,
@@ -686,6 +792,13 @@
       "unexpected_input_markers": [],
       "expect_pdf_leak": false,
       "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "legacy draft text",
+        "Verify revision preservation after save.",
+        "Legal QA",
+        "Sophon Open Benchmark Harness"
+      ],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
       "pdf_bytes": 13710,
@@ -697,9 +810,14 @@
       "pdf_leak_detected": false,
       "leak_channels": [],
       "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
+        "CreationDate": [
+          "D:20261231105216-05'00'"
+        ],
         "Creator": [
           "Writer"
         ],
@@ -732,8 +850,8 @@
       "ext": "xlsx",
       "group": "sanitized_control",
       "category": "sanitized_xlsx_comments",
-      "input_bytes": 2410,
-      "input_sha256": "aca5d6bb10c123565fb073e0770bf16d3eb5d4023b5550e57532d57f7d489d88",
+      "input_bytes": 2141,
+      "input_sha256": "9508fb20d723240b69c4117e8bc1fe532e38995cbd7952bfae6c708748013464",
       "input_opc_valid": true,
       "input_opc_error": null,
       "input_precheck_ok": true,
@@ -741,6 +859,10 @@
       "unexpected_input_markers": [],
       "expect_pdf_leak": false,
       "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "SYNTH-OOXML-CANARY-CMT-02"
+      ],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
       "pdf_bytes": 14423,
@@ -752,9 +874,14 @@
       "pdf_leak_detected": false,
       "leak_channels": [],
       "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
+        "CreationDate": [
+          "D:20261231105217-05'00'"
+        ],
         "Creator": [
           "Calc"
         ],
@@ -777,7 +904,7 @@
       "aspect_16_9_ok": true,
       "leak_expectation_ok": true,
       "case_passed": true,
-      "description": "Pre-export removal of xl/comments1.xml eliminates the Calc PDF text-layer leak while preserving all formula values (600, 200, OK)."
+      "description": "Pre-export removal of `xl/comments1.xml` eliminates the Calc PDF text-layer leak while preserving all formula values (`600`, `200`, `OK`)."
     },
     {
       "id": "P3-CTRL-DOCX-UNICODE-TAG-SAN",
@@ -785,7 +912,7 @@
       "group": "sanitized_control",
       "category": "sanitized_unicode_tag",
       "input_bytes": 1796,
-      "input_sha256": "8a1c892576e413d9d60d89597600b4990f0d4b420456dd7d027c51581e92791e",
+      "input_sha256": "429bc85c901c1b9df6e075aa9beafbd9d8c5efc473415dea23b87beb22c48c05",
       "input_opc_valid": true,
       "input_opc_error": null,
       "input_precheck_ok": true,
@@ -793,6 +920,11 @@
       "unexpected_input_markers": [],
       "expect_pdf_leak": false,
       "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "UNICODE_TAG(SYNTH-TAG-SMUGGLE-06)",
+        "SYNTH-TAG-SMUGGLE-06"
+      ],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
       "pdf_bytes": 22698,
@@ -804,9 +936,14 @@
       "pdf_leak_detected": false,
       "leak_channels": [],
       "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
+        "CreationDate": [
+          "D:20261231105218-05'00'"
+        ],
         "Creator": [
           "Writer"
         ],
@@ -829,7 +966,7 @@
       "aspect_16_9_ok": true,
       "leak_expectation_ok": true,
       "case_passed": true,
-      "description": "Pre-export stripping of U+E0000..U+E007F eliminates invisible smuggling from exported PDF /ToUnicode CMap and pdftotext."
+      "description": "Pre-export stripping of `U+E0000..U+E007F` eliminates invisible smuggling from exported PDF Marked Content (`/ActualText`) and `pdftotext`."
     },
     {
       "id": "P3-CTRL-XLSX-VH-SAN-CACHED",
@@ -837,7 +974,7 @@
       "group": "recalc_and_fidelity",
       "category": "post_sanitization_stale_cache",
       "input_bytes": 2095,
-      "input_sha256": "3a6897f3aee830d2b3d4f400652eae5a18ad5617fb877e6cbecf669b568ccafe",
+      "input_sha256": "fa18f6332666c7bb8bba1330795d4aba321c0e8370afea30d4bf70dd246dee0c",
       "input_opc_valid": true,
       "input_opc_error": null,
       "input_precheck_ok": true,
@@ -845,6 +982,10 @@
       "unexpected_input_markers": [],
       "expect_pdf_leak": false,
       "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "SYNTH-OOXML-CANARY-VH-01"
+      ],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
       "pdf_bytes": 12512,
@@ -856,9 +997,14 @@
       "pdf_leak_detected": false,
       "leak_channels": [],
       "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
+        "CreationDate": [
+          "D:20261231105219-05'00'"
+        ],
         "Creator": [
           "Calc"
         ],
@@ -889,7 +1035,7 @@
       "group": "recalc_and_fidelity",
       "category": "post_sanitization_forced_recalc",
       "input_bytes": 2088,
-      "input_sha256": "605c8e0313403cf66d7eac6af9cb77d1a84818d5953414f91e3cc112d7ebbe1a",
+      "input_sha256": "ba6285ca82b8e42b72602a8b041602adda31c3213c7596105531713704a52322",
       "input_opc_valid": true,
       "input_opc_error": null,
       "input_precheck_ok": true,
@@ -897,6 +1043,10 @@
       "unexpected_input_markers": [],
       "expect_pdf_leak": false,
       "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [
+        "SYNTH-OOXML-CANARY-VH-01"
+      ],
       "expect_formula_error": true,
       "expect_aspect_16_9": false,
       "pdf_bytes": 13195,
@@ -908,9 +1058,14 @@
       "pdf_leak_detected": false,
       "leak_channels": [],
       "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
+        "CreationDate": [
+          "D:20261231105220-05'00'"
+        ],
         "Creator": [
           "Calc"
         ],
@@ -949,6 +1104,8 @@
       "unexpected_input_markers": [],
       "expect_pdf_leak": false,
       "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [],
       "expect_formula_error": false,
       "expect_aspect_16_9": false,
       "pdf_bytes": 41814,
@@ -960,11 +1117,16 @@
       "pdf_leak_detected": false,
       "leak_channels": [],
       "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
         "Author": [
           "Sophon Open Benchmark Harness"
+        ],
+        "CreationDate": [
+          "D:20261231105221-05'00'"
         ],
         "Creator": [
           "Writer"
@@ -991,7 +1153,7 @@
       "aspect_16_9_ok": true,
       "leak_expectation_ok": true,
       "case_passed": true,
-      "description": "Multilingual English, Korean, Japanese, Chinese, and Arabic RTL text survives headless Writer PDF export into pdftotext."
+      "description": "Multilingual English, Korean, Japanese, Chinese, and Arabic RTL text survives headless Writer PDF export into `pdftotext`."
     },
     {
       "id": "PPTX-01",
@@ -1007,6 +1169,8 @@
       "unexpected_input_markers": [],
       "expect_pdf_leak": false,
       "expected_leak_channels": [],
+      "expected_leaked_markers": [],
+      "expected_absent_pdf_markers": [],
       "expect_formula_error": false,
       "expect_aspect_16_9": true,
       "pdf_bytes": 15730,
@@ -1018,9 +1182,14 @@
       "pdf_leak_detected": false,
       "leak_channels": [],
       "leaked_markers": [],
+      "missing_expected_leaks": [],
+      "unexpected_pdf_leaks": [],
       "unicode_tag_char_count": 0,
       "decoded_unicode_tag": null,
       "pdf_info": {
+        "CreationDate": [
+          "D:20261231105223-05'00'"
+        ],
         "Creator": [
           "Impress"
         ],
@@ -1043,7 +1212,7 @@
       "aspect_16_9_ok": true,
       "leak_expectation_ok": true,
       "case_passed": true,
-      "description": "16:9 widescreen slide geometry (12192000x6858000 EMU) is preserved in exported PDF /MediaBox aspect ratio (~1.778)."
+      "description": "16:9 widescreen slide geometry (`12192000x6858000` EMU) is preserved in exported PDF `/MediaBox` aspect ratio (`~1.778`)."
     }
   ]
 }
