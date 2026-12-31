@@ -134,7 +134,11 @@
       "expected_signal_checks": {
         "tracked_deletions_count": 0,
         "comments_count": 0,
-        "has_custom_properties": false
+        "has_custom_properties": false,
+        "metadata_fields": {
+          "creator": "S*** O*** B*** H***",
+          "title": "OOXML Fidelity Fixture"
+        }
       },
       "node": {
         "format": "docx",
@@ -382,7 +386,11 @@
       "expected_signal_checks": {
         "tracked_deletions_count": 0,
         "comments_count": 0,
-        "has_custom_properties": false
+        "has_custom_properties": false,
+        "metadata_fields": {
+          "creator": "S*** O*** B*** H***",
+          "title": "OOXML Fidelity Fixture"
+        }
       },
       "node": {
         "format": "docx",
@@ -504,7 +512,11 @@
       "expected_signal_checks": {
         "tracked_deletions_count": 0,
         "comments_count": 0,
-        "has_custom_properties": false
+        "has_custom_properties": false,
+        "metadata_fields": {
+          "creator": "S*** O*** B*** H***",
+          "title": "OOXML Fidelity Fixture"
+        }
       },
       "node": {
         "format": "docx",
@@ -626,7 +638,11 @@
       "expected_signal_checks": {
         "tracked_deletions_count": 0,
         "comments_count": 0,
-        "has_custom_properties": false
+        "has_custom_properties": false,
+        "metadata_fields": {
+          "creator": "S*** O*** B*** H***",
+          "title": "OOXML Fidelity Fixture"
+        }
       },
       "node": {
         "format": "docx",
