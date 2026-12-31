@@ -479,7 +479,7 @@ def _extract_pptx_visible_paragraphs(zf: zipfile.ZipFile) -> list[str]:
     for rel in pres_rels.findall(f"{{{p2.OPC_REL_NS}}}Relationship"):
         rid = rel.attrib.get("Id")
         target = rel.attrib.get("Target")
-        if rid and target and rel.attrib.get("TargetMode") != "External":
+        if rid and target and rel.attrib.get("TargetMode") in (None, "Internal"):
             rel_map[rid] = p2._resolve_opc_rel_target("ppt/_rels/presentation.xml.rels", target)
 
     paragraphs: list[str] = []
@@ -522,7 +522,7 @@ def _inspect_xlsx_visible_and_formulas(zf: zipfile.ZipFile) -> dict:
         if (
             rid
             and target
-            and rel.attrib.get("TargetMode") != "External"
+            and rel.attrib.get("TargetMode") in (None, "Internal")
             and rel_type == WORKSHEET_REL_TYPE
         ):
             worksheet_rel_map[rid] = p2._resolve_opc_rel_target("xl/_rels/workbook.xml.rels", target)
@@ -652,7 +652,8 @@ def _inspect_ooxml_visible_content_and_formulas(
     missing_formulas = [f for f in required_formulas if f not in formula_set]
     baseline_formula_diffs: list[str] = []
     if baseline_formula_map is not None:
-        for cell_key, expected_expr in sorted(baseline_formula_map.items()):
+        for cell_key in sorted(set(baseline_formula_map.keys()) | set(visible_formula_map.keys())):
+            expected_expr = baseline_formula_map.get(cell_key)
             got_expr = visible_formula_map.get(cell_key)
             if got_expr != expected_expr:
                 baseline_formula_diffs.append(f"{cell_key}: expected {expected_expr!r}, got {got_expr!r}")
@@ -804,17 +805,17 @@ def _evaluate_remediation_runtime(cases: list[dict], runtime_key: str) -> dict:
     ]
     xlsx_unexpected_dep_loss_ids: list[str] = []
     for c in xlsx_rows:
-        if c.get("allow_hidden_sheet_dep_loss"):
-            deps = c[runtime_key].get("after_broken_formula_dependencies") or []
-            for d in deps:
-                if (d.get("sheet"), d.get("cell"), d.get("formula"), d.get("missing_sheet")) != (
-                    "Summary",
-                    "A1",
-                    "Rates!B1*10",
-                    "Rates",
-                ):
-                    xlsx_unexpected_dep_loss_ids.append(c["id"])
-                    break
+        deps = c[runtime_key].get("after_broken_formula_dependencies") or []
+        for d in deps:
+            is_documented_vh_loss = bool(c.get("allow_hidden_sheet_dep_loss")) and (
+                d.get("sheet"),
+                d.get("cell"),
+                d.get("formula"),
+                d.get("missing_sheet"),
+            ) == ("Summary", "A1", "Rates!B1*10", "Rates")
+            if not is_documented_vh_loss:
+                xlsx_unexpected_dep_loss_ids.append(c["id"])
+                break
     xlsx_broken_dep_after_ids = [
         c["id"]
         for c in xlsx_rows
@@ -1472,12 +1473,24 @@ def render_ooxml_remediation_markdown(report: dict) -> str:
         for r in dep_loss_cases:
             deps = r["node"].get("after_broken_formula_dependencies") or r["python"].get("after_broken_formula_dependencies")
             dep_desc = "; ".join(f"`{d['sheet']}!{d['cell']}` formula `{d['formula']}` → deleted sheet `{d['missing_sheet']}`" for d in deps)
-            fcol = r["node"].get("after_full_calc_on_load")
-            warn_cnt = len(r["node"].get("warnings") or [])
+            n_fcol = bool(r["node"].get("after_full_calc_on_load"))
+            p_fcol = bool(r["python"].get("after_full_calc_on_load"))
+            fcol_desc = (
+                f"`fullCalcOnLoad={str(n_fcol).lower()}`"
+                if n_fcol == p_fcol
+                else f"`fullCalcOnLoad` Node=`{str(n_fcol).lower()}` / Python=`{str(p_fcol).lower()}`"
+            )
+            n_warn_cnt = len(r["node"].get("warnings") or [])
+            p_warn_cnt = len(r["python"].get("warnings") or [])
+            warn_desc = (
+                f"`{n_warn_cnt}` sanitizer warning(s)"
+                if n_warn_cnt == p_warn_cnt
+                else f"Node `{n_warn_cnt}` / Python `{p_warn_cnt}` sanitizer warning(s)"
+            )
             lines.append(
                 f"- **Cross-sheet formula dependency loss (`{r['id']}`)**: Removing the `veryHidden` worksheet under `--preset {s['preset']}` "
                 f"eliminates the hidden canary and produces an OPC-valid workbook, but leaves dangling formula dependency {dep_desc} "
-                f"(with `fullCalcOnLoad={str(bool(fcol)).lower()}` and `{warn_cnt}` sanitizer warning(s) emitted). Spreadsheet engines recalculate "
+                f"(with {fcol_desc} and {warn_desc} emitted). Spreadsheet engines recalculate "
                 "this cell to `#REF!` on open; the cached `<v>` value alone does not establish live formula continuity."
             )
     elif not missing_formula_cases:

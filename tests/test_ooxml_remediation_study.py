@@ -154,6 +154,30 @@ class OoxmlRemediationStudyTest(unittest.TestCase):
             self.assertFalse(res_c2["formulas_executable_intact"])
             self.assertTrue(any("Budget!C2" in d for d in res_c2["baseline_formula_diffs"]))
 
+            # 2c. PR#5 R3 P1-1: Unexpected additional formula inserted during sanitization MUST FAIL exact formula-map comparison (COMMENTS & VERYHIDDEN)
+            adv_blobs = p2.generate_adversarial_ooxml_blobs()
+            for cid_extra, target_cell in (
+                ("OOXML-ADV-XLSX-COMMENTS", "Budget!D2"),
+                ("OOXML-ADV-XLSX-VERYHIDDEN", "Summary!B1"),
+            ):
+                orig_p = td_path / f"{cid_extra}-orig.xlsx"
+                orig_p.write_bytes(adv_blobs[cid_extra])
+                base_insp = rem._inspect_ooxml_visible_content_and_formulas(orig_p, "xlsx", (), ())
+                with zipfile.ZipFile(orig_p, "r") as zf:
+                    s1 = zf.read("xl/worksheets/sheet1.xml").decode("utf-8")
+                cell_ref = target_cell.split("!", 1)[1]
+                s1_added = s1.replace("</row></sheetData>", f'<c r="{cell_ref}"><f>1+1</f><v>2</v></c></row></sheetData>')
+                added_p = td_path / f"{cid_extra}-added.xlsx"
+                added_p.write_bytes(
+                    p2._copy_zip_with_edits(orig_p, {"xl/worksheets/sheet1.xml": s1_added.encode("utf-8")})
+                )
+                res_added = rem._inspect_ooxml_visible_content_and_formulas(
+                    added_p, "xlsx", (), (), baseline_formula_map=base_insp["visible_formula_map"]
+                )
+                self.assertFalse(res_added["formulas_present"], cid_extra)
+                self.assertFalse(res_added["formulas_executable_intact"], cid_extra)
+                self.assertTrue(any(target_cell in d and "'1+1'" in d for d in res_added["baseline_formula_diffs"]), cid_extra)
+
             # 3. Formula moved into an XML comment (<!-- SUM(A1:C1) -->) MUST FAIL
             commented_xml = sheet1_orig.replace("<f>SUM(A1:C1)</f>", "<!-- SUM(A1:C1) -->")
             commented_path = td_path / "commented-formula.xlsx"
@@ -167,7 +191,6 @@ class OoxmlRemediationStudyTest(unittest.TestCase):
             self.assertFalse(res_comment["formulas_executable_intact"])
 
             # 4a. Removed worksheet dependency (Rates sheet removed from workbook while Summary!A1 keeps <f>Rates!B1*10</f>) MUST be flagged
-            adv_blobs = p2.generate_adversarial_ooxml_blobs()
             vh_orig = td_path / "vh-orig.xlsx"
             vh_orig.write_bytes(adv_blobs["OOXML-ADV-XLSX-VERYHIDDEN"])
             res_vh_before = rem._inspect_ooxml_visible_content_and_formulas(vh_orig, "xlsx", (), ("Rates!B1*10",))
@@ -210,6 +233,21 @@ class OoxmlRemediationStudyTest(unittest.TestCase):
             self.assertEqual(res_dangling["dangling_sheet_declarations"], ["Rates"])
             self.assertEqual(len(res_dangling["broken_formula_dependencies"]), 1)
             self.assertEqual(res_dangling["broken_formula_dependencies"][0]["missing_sheet"], "Rates")
+
+            # 4c. PR#5 R3 P2-2: Invalid TargetMode="Bogus" on worksheet relationship MUST be rejected by resolver
+            wb_rels_bogus = wb_rels_xml.replace(
+                'Target="worksheets/sheet2.xml"/>',
+                'Target="worksheets/sheet2.xml" TargetMode="Bogus"/>',
+            )
+            vh_bogus_tm = td_path / "vh-bogus-targetmode.xlsx"
+            vh_bogus_tm.write_bytes(
+                p2._copy_zip_with_edits(vh_orig, {"xl/_rels/workbook.xml.rels": wb_rels_bogus.encode("utf-8")})
+            )
+            res_bogus = rem._inspect_ooxml_visible_content_and_formulas(vh_bogus_tm, "xlsx", (), ("Rates!B1*10",))
+            self.assertFalse(res_bogus["formulas_executable_intact"])
+            self.assertEqual(res_bogus["dangling_sheet_declarations"], ["Rates"])
+            self.assertEqual(len(res_bogus["broken_formula_dependencies"]), 1)
+            self.assertEqual(res_bogus["broken_formula_dependencies"][0]["missing_sheet"], "Rates")
 
             # 5. String literal containing "FakeSheet!B1" inside formula MUST NOT false-positive as missing sheet
             self.assertEqual(rem._extract_excel_formula_sheet_refs('IF(A1>0,"FakeSheet!B1","OK")'), [])
@@ -456,17 +494,36 @@ class OoxmlRemediationStudyTest(unittest.TestCase):
         self.assertIn("Formula preservation failure (`OOXML-ADV-XLSX-VERYHIDDEN`)", md_vh_c)
         self.assertNotIn("All 3/3 XLSX workbooks retained intact formula dependencies", md_vh_c)
 
-        # Mutation 6b (R2 P2-2): divergent Python-only warning on DOCX-02 MUST render BOTH Node and Python warnings in Section 3
+        # Mutation 6b (R2 P2-2 & R3 P2-3): divergent Python-only warning on DOCX-02 and VERYHIDDEN MUST render BOTH Node and Python warnings/counts in Section 3
         mut_warn = copy.deepcopy(data)
         d2_w = next(c for c in mut_warn["cases"] if c["id"] == "DOCX-02")
         d2_w["python"]["warnings"].append("Python-only extra warning")
+        vh_w = next(c for c in mut_warn["cases"] if c["id"] == "OOXML-ADV-XLSX-VERYHIDDEN")
+        vh_w["python"]["warnings"].append("Python-only hidden-sheet warning")
         mut_warn["summary"], _ = rem.build_ooxml_remediation_summary(
             mut_warn["cases"], mut_warn["node_provenance"], mut_warn["python_provenance"]
         )
-        self.assertEqual(mut_warn["summary"]["warnings_divergent_ids"], ["DOCX-02"])
+        self.assertEqual(mut_warn["summary"]["warnings_divergent_ids"], ["DOCX-02", "OOXML-ADV-XLSX-VERYHIDDEN"])
         md_warn = rem.render_ooxml_remediation_markdown(mut_warn)
         self.assertIn("Sanitizer warning mismatch (`DOCX-02`)", md_warn)
         self.assertIn("Python-only extra warning", md_warn)
+        self.assertIn("Node `0` / Python `1` sanitizer warning(s)", md_warn)
+        self.assertIn("Python-only hidden-sheet warning", md_warn)
+
+        # Mutation 6b2 (R3 P2-1): unexpected broken dependency on COMMENTS or XLSX-01 MUST ALSO fail all_3_xlsx_formula_elements_preserved
+        for non_vh_id in ("XLSX-01", "OOXML-ADV-XLSX-COMMENTS"):
+            mut_dep = copy.deepcopy(data)
+            row_dep = next(c for c in mut_dep["cases"] if c["id"] == non_vh_id)
+            row_dep["node"]["after_broken_formula_dependencies"] = [
+                {"sheet": "Budget", "cell": "D2", "formula": "Missing!A1", "missing_sheet": "Missing"}
+            ]
+            row_dep["node"]["after_formulas_executable_intact"] = False
+            mut_dep["summary"], _ = rem.build_ooxml_remediation_summary(
+                mut_dep["cases"], mut_dep["node_provenance"], mut_dep["python_provenance"]
+            )
+            self.assertFalse(mut_dep["summary"]["node_invariants"]["all_3_xlsx_formula_elements_preserved"], non_vh_id)
+            self.assertIn(non_vh_id, mut_dep["summary"]["node_invariants"]["xlsx_unexpected_dep_loss_ids"])
+            self.assertFalse(mut_dep["summary"]["verification_passed"], non_vh_id)
 
         # Mutation 6c: visible DOCX text lost or non-hidden XLSX formula broken MUST FAIL
         mut_vis = copy.deepcopy(data)
