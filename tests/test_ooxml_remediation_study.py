@@ -215,7 +215,11 @@ class OoxmlRemediationStudyTest(unittest.TestCase):
                 )
                 self.assertFalse(res_sh["formulas_present"], cid_sh)
                 self.assertFalse(res_sh["formulas_executable_intact"], cid_sh)
-                self.assertTrue(any(exp_cell in d and "shared_follower(si=0)" in d for d in res_sh["baseline_formula_diffs"]), cid_sh)
+                self.assertTrue(
+                    any(exp_cell in d and "shared_follower(si=0,master_template=" in d for d in res_sh["baseline_formula_diffs"]),
+                    cid_sh,
+                )
+                self.assertIn(exp_cell, res_sh["unresolved_formula_cells"], cid_sh)
                 if cid_sh == "OOXML-ADV-XLSX-VERYHIDDEN":
                     # Must detect BOTH A1 and B1 broken dependencies to deleted Rates sheet
                     dep_cells = {d["cell"] for d in res_sh["broken_formula_dependencies"]}
@@ -230,6 +234,47 @@ class OoxmlRemediationStudyTest(unittest.TestCase):
             )
             self.assertFalse(res_orphan["formulas_present"])
             self.assertEqual(res_orphan["unresolved_formula_cells"], ["Budget!D2"])
+
+            # 2f. PR#5 R5 P1-1: Multiple <f> children inside a single <c> MUST FAIL on COMMENTS and VERYHIDDEN
+            for cid_multi, old_f, extra_f, exp_cell in (
+                ("OOXML-ADV-XLSX-COMMENTS", '<f>IF(A2&gt;500,"OK","LOW")</f>', "<f>Missing!A1</f>", "Budget!C2"),
+                ("OOXML-ADV-XLSX-COMMENTS", '<f>IF(A2&gt;500,"OK","LOW")</f>', "<f/>", "Budget!C2"),
+                ("OOXML-ADV-XLSX-VERYHIDDEN", "<f>Rates!B1*10</f>", "<f>Missing!A1</f>", "Summary!A1"),
+                ("OOXML-ADV-XLSX-VERYHIDDEN", "<f>Rates!B1*10</f>", '<f t="shared" si="99"/>', "Summary!A1"),
+            ):
+                orig_p = td_path / f"{cid_multi}-multi-orig.xlsx"
+                orig_p.write_bytes(adv_blobs[cid_multi])
+                base_insp = rem._inspect_ooxml_visible_content_and_formulas(orig_p, "xlsx", (), ())
+                with zipfile.ZipFile(orig_p, "r") as zf:
+                    s1 = zf.read("xl/worksheets/sheet1.xml").decode("utf-8")
+                s1_multi = s1.replace(old_f, f"{old_f}{extra_f}", 1)
+                multi_p = td_path / f"{cid_multi}-multi.xlsx"
+                multi_p.write_bytes(p2._copy_zip_with_edits(orig_p, {"xl/worksheets/sheet1.xml": s1_multi.encode("utf-8")}))
+                res_multi = rem._inspect_ooxml_visible_content_and_formulas(
+                    multi_p, "xlsx", (), (), baseline_formula_map=base_insp["visible_formula_map"]
+                )
+                self.assertFalse(res_multi["formulas_present"], f"{cid_multi}:{extra_f}")
+                self.assertFalse(res_multi["formulas_executable_intact"], f"{cid_multi}:{extra_f}")
+                self.assertIn(exp_cell, res_multi["unresolved_formula_cells"], f"{cid_multi}:{extra_f}")
+                self.assertTrue(
+                    any("multiple_formula_elements(count=2)" in d for d in res_multi["baseline_formula_diffs"]),
+                    f"{cid_multi}:{extra_f}",
+                )
+                if "Missing!A1" in extra_f:
+                    self.assertTrue(
+                        any(d["missing_sheet"] == "Missing" for d in res_multi["broken_formula_dependencies"]),
+                        f"{cid_multi}:{extra_f}",
+                    )
+
+            # 2g. PR#5 R5 P2-1: Missing xl/_rels/workbook.xml.rels MUST return structured failure (never KeyError)
+            no_wb_rels_p = td_path / "no-wb-rels.xlsx"
+            no_wb_rels_p.write_bytes(p2._copy_zip_with_edits(EXISTING_XLSX, deletes={"xl/_rels/workbook.xml.rels"}))
+            res_no_rels = rem._inspect_ooxml_visible_content_and_formulas(
+                no_wb_rels_p, "xlsx", (), (), baseline_formula_map=ok_res["visible_formula_map"]
+            )
+            self.assertFalse(res_no_rels["formulas_present"])
+            self.assertFalse(res_no_rels["formulas_executable_intact"])
+            self.assertIn("missing:xl/_rels/workbook.xml.rels", res_no_rels["unresolved_formula_cells"])
 
             # 3. Formula moved into an XML comment (<!-- SUM(A1:C1) -->) MUST FAIL
             commented_xml = sheet1_orig.replace("<f>SUM(A1:C1)</f>", "<!-- SUM(A1:C1) -->")
@@ -581,7 +626,26 @@ class OoxmlRemediationStudyTest(unittest.TestCase):
             self.assertFalse(mut_dep["summary"]["verification_passed"], non_vh_id)
             md_dep = rem.render_ooxml_remediation_markdown(mut_dep)
             self.assertIn(f"Unexpected broken formula dependency (`{non_vh_id}`)", md_dep)
+            self.assertIn("missing sheet `Missing`", md_dep)
+            self.assertNotIn("deleted sheet `Missing`", md_dep)
             self.assertNotIn(f"Cross-sheet formula dependency loss (`{non_vh_id}`)", md_dep)
+
+        # Mutation 6b3 (R5 P2-3): Python-only unexpected Missing!A1 on VERYHIDDEN MUST show BOTH Node and Python dependencies in Section 3
+        mut_py_dep = copy.deepcopy(data)
+        vh_pd = next(c for c in mut_py_dep["cases"] if c["id"] == "OOXML-ADV-XLSX-VERYHIDDEN")
+        vh_pd["python"]["after_broken_formula_dependencies"].append(
+            {"sheet": "Summary", "cell": "B1", "formula": "Missing!A1", "missing_sheet": "Missing"}
+        )
+        mut_py_dep["summary"], _ = rem.build_ooxml_remediation_summary(
+            mut_py_dep["cases"], mut_py_dep["node_provenance"], mut_py_dep["python_provenance"]
+        )
+        self.assertFalse(mut_py_dep["summary"]["verification_passed"])
+        md_py_dep = rem.render_ooxml_remediation_markdown(mut_py_dep)
+        self.assertIn("Unexpected broken formula dependency (`OOXML-ADV-XLSX-VERYHIDDEN`)", md_py_dep)
+        self.assertIn("Summary!B1", md_py_dep)
+        self.assertIn("missing sheet `Missing`", md_py_dep)
+        self.assertIn("Node:", md_py_dep)
+        self.assertIn("Python:", md_py_dep)
 
         # Mutation 6c: visible DOCX text lost or non-hidden XLSX formula broken MUST FAIL
         mut_vis = copy.deepcopy(data)

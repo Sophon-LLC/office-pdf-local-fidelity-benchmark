@@ -500,15 +500,26 @@ def _extract_pptx_visible_paragraphs(zf: zipfile.ZipFile) -> list[str]:
     return paragraphs
 
 
+def _is_documented_veryhidden_dep(case_id: str, allow_flag: object, dep: dict) -> bool:
+    return (
+        case_id == "OOXML-ADV-XLSX-VERYHIDDEN"
+        and bool(allow_flag)
+        and (dep.get("sheet"), dep.get("cell"), dep.get("formula"), dep.get("missing_sheet"))
+        == ("Summary", "A1", "Rates!B1*10", "Rates")
+    )
+
+
 def _inspect_xlsx_visible_and_formulas(zf: zipfile.ZipFile) -> dict:
     names = set(zf.namelist())
     if "xl/workbook.xml" not in names or "xl/_rels/workbook.xml.rels" not in names:
+        missing_parts = [p for p in ("xl/workbook.xml", "xl/_rels/workbook.xml.rels") if p not in names]
         return {
             "visible_texts": [],
             "formulas": [],
             "visible_formula_map": {},
             "broken_formula_dependencies": [],
-            "dangling_sheet_declarations": [],
+            "dangling_sheet_declarations": [f"missing:{p}" for p in missing_parts],
+            "unresolved_formula_cells": [f"missing:{p}" for p in missing_parts],
             "full_calc_on_load": False,
         }
 
@@ -571,31 +582,52 @@ def _inspect_xlsx_visible_and_formulas(zf: zipfile.ZipFile) -> dict:
     for sh_name, part_name in visible_sheets:
         ws = ET.fromstring(zf.read(part_name))
         all_cells = ws.findall(f".//{{{SML_NS}}}c")
-        # Pass 1: collect shared-formula master expressions by si
+        # Pass 1: collect shared-formula master expressions by si across all <f> children
         shared_masters: dict[str, str] = {}
+        accounted_f_count = 0
         for cell in all_cells:
-            f_el = cell.find(f"{{{SML_NS}}}f")
-            if f_el is None:
-                continue
-            f_type = (f_el.attrib.get("t") or "normal").strip()
-            f_si = (f_el.attrib.get("si") or "").strip()
-            raw_txt = (f_el.text or "").strip()
-            if f_type == "shared" and f_si and raw_txt:
-                shared_masters[f_si] = raw_txt
+            for f_el in cell.findall(f"{{{SML_NS}}}f"):
+                f_type = (f_el.attrib.get("t") or "normal").strip()
+                f_si = (f_el.attrib.get("si") or "").strip()
+                raw_txt = (f_el.text or "").strip()
+                if f_type == "shared" and f_si and raw_txt:
+                    shared_masters[f_si] = raw_txt
 
-        # Pass 2: account for EVERY <f> element (inline, shared master/follower, array, dataTable, or empty/unresolved)
+        # Pass 2: account for EVERY <f> element (inline, shared master/follower, array, dataTable, multi-<f>, or empty)
         for idx, cell in enumerate(all_cells):
             cell_ref = (cell.attrib.get("r") or "").strip() or f"__unnamed_{idx}"
             cell_type = cell.attrib.get("t") or ""
-            f_el = cell.find(f"{{{SML_NS}}}f")
-            if f_el is not None:
+            f_els = cell.findall(f"{{{SML_NS}}}f")
+            if f_els:
+                accounted_f_count += len(f_els)
+                cell_key = f"{sh_name}!{cell_ref}"
+                if cell_key in visible_formula_map:
+                    cell_key = f"{sh_name}!{cell_ref}#dup{idx}"
+
+                if len(f_els) > 1:
+                    visible_formula_map[cell_key] = f"multiple_formula_elements(count={len(f_els)})"
+                    unresolved_formula_cells.append(cell_key)
+                    for f_el in f_els:
+                        f_type = (f_el.attrib.get("t") or "normal").strip()
+                        f_si = (f_el.attrib.get("si") or "").strip()
+                        raw_txt = (f_el.text or "").strip()
+                        expr_for_deps = raw_txt or (shared_masters.get(f_si, "") if f_type == "shared" and f_si else "")
+                        if expr_for_deps:
+                            for ref_sheet in _extract_excel_formula_sheet_refs(expr_for_deps):
+                                if ref_sheet.lower() not in resolved_sheet_names_lower:
+                                    broken_deps.append({
+                                        "sheet": sh_name,
+                                        "cell": cell_ref,
+                                        "formula": expr_for_deps,
+                                        "missing_sheet": ref_sheet,
+                                    })
+                    continue
+
+                f_el = f_els[0]
                 f_type = (f_el.attrib.get("t") or "normal").strip()
                 f_si = (f_el.attrib.get("si") or "").strip()
                 f_ref = (f_el.attrib.get("ref") or "").strip()
                 raw_txt = (f_el.text or "").strip()
-                cell_key = f"{sh_name}!{cell_ref}"
-                if cell_key in visible_formula_map:
-                    cell_key = f"{sh_name}!{cell_ref}#dup{idx}"
 
                 if raw_txt:
                     formulas.append(raw_txt)
@@ -605,10 +637,10 @@ def _inspect_xlsx_visible_and_formulas(zf: zipfile.ZipFile) -> dict:
                         visible_formula_map[cell_key] = f"{f_type}(si={f_si},ref={f_ref}):{raw_txt}"
                     expr_for_deps = raw_txt
                 elif f_type == "shared" and f_si and f_si in shared_masters:
-                    resolved_expr = shared_masters[f_si]
-                    formulas.append(resolved_expr)
-                    visible_formula_map[cell_key] = f"shared_follower(si={f_si}):{resolved_expr}"
-                    expr_for_deps = resolved_expr
+                    master_template = shared_masters[f_si]
+                    visible_formula_map[cell_key] = f"shared_follower(si={f_si},master_template={master_template})"
+                    unresolved_formula_cells.append(cell_key)
+                    expr_for_deps = master_template
                 else:
                     visible_formula_map[cell_key] = f"unresolved_formula(t={f_type},si={f_si})"
                     unresolved_formula_cells.append(cell_key)
@@ -639,6 +671,12 @@ def _inspect_xlsx_visible_and_formulas(zf: zipfile.ZipFile) -> dict:
                 v_el = cell.find(f"{{{SML_NS}}}v")
                 if v_el is not None and v_el.text:
                     visible_texts.append(v_el.text)
+
+        total_ws_f_count = len(ws.findall(f".//{{{SML_NS}}}f"))
+        if total_ws_f_count != accounted_f_count:
+            stray_key = f"{sh_name}!__stray_formula_elements"
+            visible_formula_map[stray_key] = f"stray_formula_elements(extra={total_ws_f_count - accounted_f_count})"
+            unresolved_formula_cells.append(stray_key)
 
     return {
         "visible_texts": visible_texts,
@@ -854,13 +892,7 @@ def _evaluate_remediation_runtime(cases: list[dict], runtime_key: str) -> dict:
     for c in xlsx_rows:
         deps = c[runtime_key].get("after_broken_formula_dependencies") or []
         for d in deps:
-            is_documented_vh_loss = bool(c.get("allow_hidden_sheet_dep_loss")) and (
-                d.get("sheet"),
-                d.get("cell"),
-                d.get("formula"),
-                d.get("missing_sheet"),
-            ) == ("Summary", "A1", "Rates!B1*10", "Rates")
-            if not is_documented_vh_loss:
+            if not _is_documented_veryhidden_dep(c["id"], c.get("allow_hidden_sheet_dep_loss"), d):
                 xlsx_unexpected_dep_loss_ids.append(c["id"])
                 break
     xlsx_broken_dep_after_ids = [
@@ -1533,17 +1565,17 @@ def render_ooxml_remediation_markdown(report: dict) -> str:
             "- **Formula preservation failure**: " + "; ".join(details) + "."
         )
     if dep_loss_cases:
+        def _fmt_dep(d: dict, verb: str) -> str:
+            return f"`{d['sheet']}!{d['cell']}` formula `{d['formula']}` → {verb} `{d['missing_sheet']}`"
+
         for r in dep_loss_cases:
-            deps = r["node"].get("after_broken_formula_dependencies") or r["python"].get("after_broken_formula_dependencies")
-            all_deps = (r["node"].get("after_broken_formula_dependencies") or []) + (
-                r["python"].get("after_broken_formula_dependencies") or []
-            )
-            is_documented_vh_only = bool(r.get("allow_hidden_sheet_dep_loss")) and bool(all_deps) and all(
-                (d.get("sheet"), d.get("cell"), d.get("formula"), d.get("missing_sheet"))
-                == ("Summary", "A1", "Rates!B1*10", "Rates")
+            n_deps = r["node"].get("after_broken_formula_dependencies") or []
+            p_deps = r["python"].get("after_broken_formula_dependencies") or []
+            all_deps = n_deps + p_deps
+            is_documented_vh_only = bool(all_deps) and all(
+                _is_documented_veryhidden_dep(r["id"], r.get("allow_hidden_sheet_dep_loss"), d)
                 for d in all_deps
             )
-            dep_desc = "; ".join(f"`{d['sheet']}!{d['cell']}` formula `{d['formula']}` → deleted sheet `{d['missing_sheet']}`" for d in deps)
             n_fcol = bool(r["node"].get("after_full_calc_on_load"))
             p_fcol = bool(r["python"].get("after_full_calc_on_load"))
             fcol_desc = (
@@ -1559,6 +1591,14 @@ def render_ooxml_remediation_markdown(report: dict) -> str:
                 else f"Node `{n_warn_cnt}` / Python `{p_warn_cnt}` sanitizer warning(s)"
             )
             if is_documented_vh_only:
+                seen_keys: set[tuple] = set()
+                uniq_deps: list[dict] = []
+                for d in all_deps:
+                    k = (d.get("sheet"), d.get("cell"), d.get("formula"), d.get("missing_sheet"))
+                    if k not in seen_keys:
+                        seen_keys.add(k)
+                        uniq_deps.append(d)
+                dep_desc = "; ".join(_fmt_dep(d, "deleted sheet") for d in uniq_deps)
                 lines.append(
                     f"- **Cross-sheet formula dependency loss (`{r['id']}`)**: Removing the `veryHidden` worksheet under `--preset {s['preset']}` "
                     f"eliminates the hidden canary and produces an OPC-valid workbook, but leaves dangling formula dependency {dep_desc} "
@@ -1566,6 +1606,19 @@ def render_ooxml_remediation_markdown(report: dict) -> str:
                     "this cell to `#REF!` on open; the cached `<v>` value alone does not establish live formula continuity."
                 )
             else:
+                if n_deps == p_deps:
+                    seen_keys = set()
+                    uniq_deps = []
+                    for d in n_deps:
+                        k = (d.get("sheet"), d.get("cell"), d.get("formula"), d.get("missing_sheet"))
+                        if k not in seen_keys:
+                            seen_keys.add(k)
+                            uniq_deps.append(d)
+                    dep_desc = "; ".join(_fmt_dep(d, "missing sheet") for d in uniq_deps)
+                else:
+                    n_str = "; ".join(_fmt_dep(d, "missing sheet") for d in n_deps) or "`none`"
+                    p_str = "; ".join(_fmt_dep(d, "missing sheet") for d in p_deps) or "`none`"
+                    dep_desc = f"Node: {n_str} · Python: {p_str}"
                 lines.append(
                     f"- **Unexpected broken formula dependency (`{r['id']}`)**: Measured unresolved worksheet reference(s) {dep_desc} "
                     f"(with {fcol_desc} and {warn_desc} emitted)."
