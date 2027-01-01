@@ -16,7 +16,9 @@
     "source_non_white_ink_pixels": 2150,
     "gs_pdfwrite_non_white_ink_pixels": 2150,
     "gs_no_output_fonts_non_white_ink_pixels": 2256,
-    "gs_pdfimage24_non_white_ink_pixels": 2098
+    "gs_pdfimage24_non_white_ink_pixels": 2098,
+    "gs_no_output_fonts_primary_stream_bytes": 20368,
+    "gs_pdfimage24_primary_stream_bytes": 1454112
   },
   "scenarios": [
     {
@@ -90,7 +92,9 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         },
         "gs_pdfimage24": {
           "qpdf_check_rc": 0,
@@ -106,10 +110,12 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         }
       },
-      "notes": "Zero injected canary bytes; calibrates non-blank rendered ink on all 4 CLI baselines"
+      "notes": "Zero injected canary bytes; calibrates non-blank rendered ink and clean reference streams on all CLI baselines"
     },
     {
       "id": "P8-CTRL-VISIBLE-CANARY",
@@ -182,7 +188,9 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": false,
+          "primary_stream_bytes_delta_vs_clean": 8803
         },
         "gs_pdfimage24": {
           "qpdf_check_rc": 0,
@@ -198,7 +206,9 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": false,
+          "primary_stream_bytes_delta_vs_clean": 0
         }
       },
       "notes": "Positive visual-diff control proving PGM comparator detects rendered text across all 5 stages"
@@ -209,8 +219,8 @@
       "vector_label": "Invisible text render mode (`3 Tr`)",
       "source_bytes": 698,
       "source_sha256": "389492cacc124fc1c3729a37f9f3ac18faf91d8f539c6054fba3f05a97d295a1",
-      "expected_outcome": "invisible_survives_qpdf_and_gs_pdfwrite",
-      "outcome": "invisible_survives_qpdf_and_gs_pdfwrite",
+      "expected_outcome": "invisible_survives_pdfwrite_purged_by_nofonts",
+      "outcome": "invisible_survives_pdfwrite_purged_by_nofonts",
       "stages": {
         "source": {
           "qpdf_check_rc": 0,
@@ -274,7 +284,9 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         },
         "gs_pdfimage24": {
           "qpdf_check_rc": 0,
@@ -290,10 +302,12 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         }
       },
-      "notes": "0-pixel visual diff; extracted by pdftotext; survives qpdf and gs pdfwrite; purged by -dNoOutputFonts & pdfimage24"
+      "notes": "0-pixel diff; survives qpdf and gs pdfwrite; 3 Tr emits no paint paths under -dNoOutputFonts (bit-exact clean stream) & pdfimage24"
     },
     {
       "id": "P8-INV-WHITE-ON-WHITE",
@@ -301,8 +315,8 @@
       "vector_label": "White-on-white foreground (`1 1 1 rg`)",
       "source_bytes": 711,
       "source_sha256": "be72949c0537ebbb3a6298bd06d9766faa7873af2b48ba55d66c2ea7963612d8",
-      "expected_outcome": "invisible_survives_qpdf_and_gs_pdfwrite",
-      "outcome": "invisible_survives_qpdf_and_gs_pdfwrite",
+      "expected_outcome": "invisible_survives_pdfwrite_and_nofonts_outlines",
+      "outcome": "invisible_survives_pdfwrite_and_nofonts_outlines",
       "stages": {
         "source": {
           "qpdf_check_rc": 0,
@@ -366,7 +380,9 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": false,
+          "primary_stream_bytes_delta_vs_clean": 8812
         },
         "gs_pdfimage24": {
           "qpdf_check_rc": 0,
@@ -382,10 +398,12 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         }
       },
-      "notes": "0-pixel visual diff; extracted by pdftotext; survives qpdf and gs pdfwrite; purged by -dNoOutputFonts & pdfimage24"
+      "notes": "0-pixel diff; survives qpdf and gs pdfwrite; -dNoOutputFonts drops text/strings yet retains recoverable white vector glyph outlines; purged only by pdfimage24"
     },
     {
       "id": "P8-INV-ZERO-OPACITY",
@@ -393,8 +411,8 @@
       "vector_label": "Zero-opacity `/ExtGState` (`/ca 0 /CA 0`)",
       "source_bytes": 803,
       "source_sha256": "426b7a7c5473800b1e958674eeff4c986d588530812e1479b1cbaf8e2d9db40d",
-      "expected_outcome": "invisible_survives_qpdf_and_gs_pdfwrite",
-      "outcome": "invisible_survives_qpdf_and_gs_pdfwrite",
+      "expected_outcome": "invisible_survives_pdfwrite_and_nofonts_outlines",
+      "outcome": "invisible_survives_pdfwrite_and_nofonts_outlines",
       "stages": {
         "source": {
           "qpdf_check_rc": 0,
@@ -433,7 +451,7 @@
           "qpdf_uncompress_rc": 0,
           "pdftotext_rc": 0,
           "pdftoppm_rc": 0,
-          "output_bytes": 2777,
+          "output_bytes": 2776,
           "render_width": 612,
           "render_height": 792,
           "diff_pixels_vs_clean": 0,
@@ -449,7 +467,7 @@
           "qpdf_uncompress_rc": 0,
           "pdftotext_rc": 0,
           "pdftoppm_rc": 0,
-          "output_bytes": 11483,
+          "output_bytes": 11482,
           "render_width": 612,
           "render_height": 792,
           "diff_pixels_vs_clean": 0,
@@ -458,7 +476,9 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": false,
+          "primary_stream_bytes_delta_vs_clean": 8817
         },
         "gs_pdfimage24": {
           "qpdf_check_rc": 0,
@@ -474,10 +494,12 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         }
       },
-      "notes": "0-pixel visual diff; extracted by pdftotext; survives qpdf and gs pdfwrite; purged by -dNoOutputFonts & pdfimage24"
+      "notes": "0-pixel diff; survives qpdf and gs pdfwrite; -dNoOutputFonts drops text/strings yet retains recoverable zero-alpha vector glyph outlines; purged only by pdfimage24"
     },
     {
       "id": "P8-INV-WHITE-RECT-COVER",
@@ -485,8 +507,8 @@
       "vector_label": "Opaque white cover rect (`1 1 1 rg ... re f`)",
       "source_bytes": 730,
       "source_sha256": "dec9fc5dcaf4b0dd8f7ecc9350f3fa16146753fb5004de788e89b9f14d7b596e",
-      "expected_outcome": "invisible_survives_qpdf_and_gs_pdfwrite",
-      "outcome": "invisible_survives_qpdf_and_gs_pdfwrite",
+      "expected_outcome": "invisible_survives_pdfwrite_and_nofonts_outlines",
+      "outcome": "invisible_survives_pdfwrite_and_nofonts_outlines",
       "stages": {
         "source": {
           "qpdf_check_rc": 0,
@@ -550,7 +572,9 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": false,
+          "primary_stream_bytes_delta_vs_clean": 8839
         },
         "gs_pdfimage24": {
           "qpdf_check_rc": 0,
@@ -566,10 +590,12 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         }
       },
-      "notes": "0-pixel visual diff; black text masked by white fill; survives qpdf and gs pdfwrite; purged by -dNoOutputFonts & pdfimage24"
+      "notes": "0-pixel diff; survives qpdf and gs pdfwrite; -dNoOutputFonts drops text/strings yet retains recoverable black vector glyph outlines under white cover; purged only by pdfimage24"
     },
     {
       "id": "P8-GEO-ZERO-AREA-CLIP",
@@ -642,7 +668,9 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         },
         "gs_pdfimage24": {
           "qpdf_check_rc": 0,
@@ -658,10 +686,12 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         }
       },
-      "notes": "0-pixel visual diff; pdftotext ignores clip path and extracts canary; survives qpdf; culled cleanly by gs pdfwrite"
+      "notes": "0-pixel diff; pdftotext ignores clip path and extracts canary; survives qpdf; culled cleanly by gs pdfwrite"
     },
     {
       "id": "P8-GEO-ZERO-SCALE-TM",
@@ -734,7 +764,9 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         },
         "gs_pdfimage24": {
           "qpdf_check_rc": 0,
@@ -750,10 +782,12 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         }
       },
-      "notes": "0-pixel visual diff; pdftotext extracts singular-matrix text; survives qpdf; culled cleanly by gs pdfwrite"
+      "notes": "0-pixel diff; pdftotext extracts singular-matrix text; survives qpdf; culled cleanly by gs pdfwrite"
     },
     {
       "id": "P8-GEO-OFFPAGE-MEDIABOX",
@@ -826,7 +860,9 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         },
         "gs_pdfimage24": {
           "qpdf_check_rc": 0,
@@ -842,10 +878,12 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         }
       },
-      "notes": "0-pixel visual diff; missed by pdftotext yet persists in raw bytes through qpdf; culled cleanly by gs pdfwrite"
+      "notes": "0-pixel diff; missed by pdftotext yet persists in raw bytes through qpdf; culled cleanly by gs pdfwrite"
     },
     {
       "id": "P8-SEM-ACTUALTEXT-REPLACE",
@@ -918,7 +956,9 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": true,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": false,
+          "primary_stream_bytes_delta_vs_clean": 17
         },
         "gs_pdfimage24": {
           "qpdf_check_rc": 0,
@@ -934,10 +974,12 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         }
       },
-      "notes": "0-pixel visual diff; replaces visible text in pdftotext; survives qpdf, gs pdfwrite, AND raw stream under -dNoOutputFonts; purged only by pdfimage24"
+      "notes": "0-pixel diff; replaces visible text in pdftotext; survives qpdf, gs pdfwrite, AND indirect /Properties /ActualText under -dNoOutputFonts; purged only by pdfimage24"
     },
     {
       "id": "P8-SEM-TOUNICODE-CMAP-LIE",
@@ -1010,7 +1052,9 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         },
         "gs_pdfimage24": {
           "qpdf_check_rc": 0,
@@ -1026,10 +1070,12 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         }
       },
-      "notes": "0-pixel visual diff; corrupts visible word into canary in pdftotext; survives qpdf; gs pdfwrite strips CMap and restores visible text"
+      "notes": "0-pixel diff; corrupts visible word into canary in pdftotext; survives qpdf; gs pdfwrite strips malicious bfchar mapping (empty CMap) and restores visible text"
     },
     {
       "id": "P8-SEM-FORM-XOBJECT-TR3",
@@ -1037,8 +1083,8 @@
       "vector_label": "Nested `/XObject /Form` stream with `3 Tr` (`/Fm0 Do`)",
       "source_bytes": 889,
       "source_sha256": "5e65d5125a68d03e233e123f3df77da534c3d13c5f88d52ac5e773edb8c58885",
-      "expected_outcome": "invisible_survives_qpdf_and_gs_pdfwrite",
-      "outcome": "invisible_survives_qpdf_and_gs_pdfwrite",
+      "expected_outcome": "invisible_survives_pdfwrite_purged_by_nofonts",
+      "outcome": "invisible_survives_pdfwrite_purged_by_nofonts",
       "stages": {
         "source": {
           "qpdf_check_rc": 0,
@@ -1077,7 +1123,7 @@
           "qpdf_uncompress_rc": 0,
           "pdftotext_rc": 0,
           "pdftoppm_rc": 0,
-          "output_bytes": 2684,
+          "output_bytes": 2683,
           "render_width": 612,
           "render_height": 792,
           "diff_pixels_vs_clean": 0,
@@ -1102,7 +1148,9 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         },
         "gs_pdfimage24": {
           "qpdf_check_rc": 0,
@@ -1118,10 +1166,12 @@
           "canary_in_text": false,
           "extracted_char_count": 0,
           "canary_in_raw_uncompressed": false,
-          "cli_rc": 0
+          "cli_rc": 0,
+          "non_xmp_streams_match_clean_baseline": true,
+          "primary_stream_bytes_delta_vs_clean": 0
         }
       },
-      "notes": "0-pixel visual diff; hidden inside nested Form XObject; survives qpdf and gs pdfwrite; purged by -dNoOutputFonts & pdfimage24"
+      "notes": "0-pixel diff; hidden inside nested Form XObject; survives qpdf and gs pdfwrite; 3 Tr emits no paint paths under -dNoOutputFonts & pdfimage24"
     }
   ],
   "summary": {
@@ -1144,8 +1194,11 @@
     "stealth_gs_pdfwrite_purged_count": 4,
     "stealth_gs_no_output_fonts_text_surviving_count": 0,
     "stealth_gs_no_output_fonts_raw_surviving_count": 1,
+    "stealth_gs_no_output_fonts_vector_outline_surviving_count": 3,
+    "stealth_gs_no_output_fonts_truly_clean_count": 6,
     "stealth_gs_pdfimage24_raw_surviving_count": 0,
     "stealth_gs_pdfimage24_text_surviving_count": 0,
+    "stealth_gs_pdfimage24_truly_clean_count": 10,
     "positive_visual_control_detected_all_stages": true,
     "actualtext_leaks_raw_under_no_output_fonts": true,
     "tounicode_restored_visible_by_gs_pdfwrite": true

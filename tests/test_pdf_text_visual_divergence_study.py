@@ -34,13 +34,21 @@ class TestPhase8PdfTextVisualDivergence(unittest.TestCase):
         self.assertEqual(len(digests), 12)
 
     def test_pgm_parser_and_bitmap_helpers(self) -> None:
-        # Standard P5 with comments before, inside, and immediately after maxval
         raw_pixels = bytes([255, 200, 128, 0, 255, 255])
+        # Standard P5 with leading, middle, and inline comments
         pgm = b"# leading comment\nP5\n# mid comment\n3 2\n255#inline comment\n" + raw_pixels
         w, h, pix = p8.parse_p5_pgm(pgm)
         self.assertEqual((w, h), (3, 2))
         self.assertEqual(pix, raw_pixels)
         self.assertEqual(p8.count_non_white_pixels(pix), 3)
+
+        # CR-terminated comments, vertical/form-feed whitespace, and consecutive comments after maxval
+        pgm_cr = b"P5\r# cr comment\r3\v2\f255#c1\n#c2\r\n" + raw_pixels
+        self.assertEqual(p8.parse_p5_pgm(pgm_cr), (3, 2, raw_pixels))
+
+        # Pixel byte starting with '#' (0x23 == 35) immediately after single newline must NOT be eaten as a comment
+        hash_pixels = bytes([35, 35, 255, 0])
+        self.assertEqual(p8.parse_p5_pgm(b"P5\n2 2\n255\n" + hash_pixels), (2, 2, hash_pixels))
 
         # Bitmap diff helpers
         self.assertEqual(p8.compare_gray_bitmaps(raw_pixels, raw_pixels), (0, 0))
@@ -49,16 +57,27 @@ class TestPhase8PdfTextVisualDivergence(unittest.TestCase):
         with self.assertRaises(ValueError):
             p8.compare_gray_bitmaps(raw_pixels, raw_pixels[:-1])
 
-        # Error cases
+        # Error cases (including Python non-Netpbm int syntax like 2_55 and +2)
         for bad in (
             b"P2\n2 2\n255\n1234",
             b"P5\n0 2\n255\n",
+            b"P5\n+2 2\n255\n1234",
+            b"P5\n2 2\n2_55\n1234",
             b"P5\n2 2\n65535\n1234",
             b"P5\n2 2\n255\n123",
+            b"P5\n2 2\n255#unterminated",
             b"P5\n2 2",
         ):
             with self.assertRaises(ValueError):
                 p8.parse_p5_pgm(bad)
+
+    def test_extract_non_xmp_streams_helper(self) -> None:
+        sample = (
+            b"1 0 obj\n<< /Length 25 >>\nstream\n<x:xmpmeta>meta</x:xmpmeta>\nendstream\nendobj\n"
+            b"2 0 obj\n<< /Length 5 >>\nstream\nHELLO\nendstream\nendobj\n"
+            b"3 0 obj\n<< /Length 4 >>\nstream\r\n\x00\x01\x02\x03\r\nendstream\nendobj\n"
+        )
+        self.assertEqual(p8.extract_non_xmp_streams(sample), [b"HELLO", b"\x00\x01\x02\x03"])
 
     def test_md_code_backtick_escaping(self) -> None:
         self.assertEqual(p8._md_code("plain"), "`plain`")
@@ -81,8 +100,11 @@ class TestPhase8PdfTextVisualDivergence(unittest.TestCase):
         self.assertEqual(s["stealth_gs_pdfwrite_purged_count"], 4)
         self.assertEqual(s["stealth_gs_no_output_fonts_text_surviving_count"], 0)
         self.assertEqual(s["stealth_gs_no_output_fonts_raw_surviving_count"], 1)
+        self.assertEqual(s["stealth_gs_no_output_fonts_vector_outline_surviving_count"], 3)
+        self.assertEqual(s["stealth_gs_no_output_fonts_truly_clean_count"], 6)
         self.assertEqual(s["stealth_gs_pdfimage24_raw_surviving_count"], 0)
         self.assertEqual(s["stealth_gs_pdfimage24_text_surviving_count"], 0)
+        self.assertEqual(s["stealth_gs_pdfimage24_truly_clean_count"], 10)
         self.assertTrue(s["positive_visual_control_detected_all_stages"])
         self.assertTrue(s["actualtext_leaks_raw_under_no_output_fonts"])
         self.assertTrue(s["tounicode_restored_visible_by_gs_pdfwrite"])
@@ -90,41 +112,50 @@ class TestPhase8PdfTextVisualDivergence(unittest.TestCase):
     def test_classifier_and_dynamic_markdown_mutations(self) -> None:
         base = json.loads(p8.OUT_JSON_PATH.read_text(encoding="utf-8"))
 
-        # 1. Mutate an invisible graphics scenario so gs_no_output_fonts leaks raw -> summary & prose must reflect 2/10
+        # 1. Mutate an invisible graphics scenario so gs_no_output_fonts leaks raw -> summary & prose must reflect 2/10 raw
         mut = copy.deepcopy(base)
         inv_sc = next(sc for sc in mut["scenarios"] if sc["id"] == "P8-INV-RENDER-MODE-3")
         inv_sc["stages"]["gs_no_output_fonts"]["canary_in_raw_uncompressed"] = True
+        inv_sc["stages"]["gs_no_output_fonts"]["non_xmp_streams_match_clean_baseline"] = False
         inv_sc["outcome"] = p8.classify_scenario_outcome(inv_sc["id"], inv_sc["stages"])
         self.assertEqual(inv_sc["outcome"], "unexpected")
         mut["summary"] = p8.compute_summary(mut["scenarios"])
         self.assertFalse(mut["summary"]["all_scenarios_match_expected"])
         self.assertEqual(mut["summary"]["stealth_gs_no_output_fonts_raw_surviving_count"], 2)
+        self.assertEqual(mut["summary"]["stealth_gs_no_output_fonts_truly_clean_count"], 5)
         md = p8.render_markdown_report(mut)
         self.assertIn("Gate status: **11/12**", md)
-        self.assertIn("`0/10` text / `2/10` raw", md)
-        self.assertNotIn("purged `9/10`", md)
-        self.assertIn("FAIL — unexpected outcome `unexpected`", md)
+        self.assertIn("`0/10` text / `2/10` raw / `3/10` vector outlines / `5/10` truly clean", md)
+        self.assertIn("FAIL — computed `unexpected` / recorded `unexpected`", md)
 
-        # 2. Mutate geo scenario so gs_pdfwrite fails to cull it -> geo takeaway must fall back
+        # 2. Mutate positive visual control so visual diff drops to 0 -> controls_verified fails, takeaways fall back
         mut2 = copy.deepcopy(base)
-        geo_sc = next(sc for sc in mut2["scenarios"] if sc["id"] == "P8-GEO-ZERO-AREA-CLIP")
-        geo_sc["stages"]["gs_pdfwrite"]["canary_in_raw_uncompressed"] = True
-        geo_sc["outcome"] = p8.classify_scenario_outcome(geo_sc["id"], geo_sc["stages"])
-        self.assertEqual(geo_sc["outcome"], "unexpected")
+        pos_sc = next(sc for sc in mut2["scenarios"] if sc["id"] == "P8-CTRL-VISIBLE-CANARY")
+        for st_name in p8.ALL_STAGES:
+            pos_sc["stages"][st_name]["diff_pixels_vs_clean"] = 0
+            pos_sc["stages"][st_name]["max_pixel_abs_diff"] = 0
+        # Leave recorded outcome stale on purpose to test _finding_cell computed-vs-recorded display
         mut2["summary"] = p8.compute_summary(mut2["scenarios"])
+        self.assertFalse(mut2["summary"]["positive_visual_control_detected_all_stages"])
         md2 = p8.render_markdown_report(mut2)
-        self.assertIn("Geometric culling summary", md2)
+        self.assertIn("controls verified = **NO**", md2)
+        self.assertNotIn("all rendered with **0 changed pixels** against the verified clean baseline", md2)
         self.assertNotIn("culled all 3 vectors cleanly", md2)
+        self.assertIn("FAIL — computed `unexpected` / recorded `visible_control_detected`", md2)
 
-        # 3. Mutate positive control so pixel diff is 0 -> positive_visual_control_detected_all_stages becomes False
+        # 3. Mutate control_baseline geometry and drop one stealth scenario -> headers interpolate dynamically
         mut3 = copy.deepcopy(base)
-        pos_sc = next(sc for sc in mut3["scenarios"] if sc["id"] == "P8-CTRL-VISIBLE-CANARY")
-        pos_sc["stages"]["gs_pdfimage24"]["diff_pixels_vs_clean"] = 0
-        pos_sc["stages"]["gs_pdfimage24"]["max_pixel_abs_diff"] = 0
-        pos_sc["outcome"] = p8.classify_scenario_outcome(pos_sc["id"], pos_sc["stages"])
-        self.assertEqual(pos_sc["outcome"], "unexpected")
+        mut3["control_baseline"]["render_dpi"] = 150
+        mut3["control_baseline"]["render_width"] = 1224
+        mut3["control_baseline"]["render_height"] = 1584
+        mut3["control_baseline"]["total_pixels"] = 1224 * 1584
+        mut3["scenarios"] = [sc for sc in mut3["scenarios"] if sc["id"] != "P8-GEO-OFFPAGE-MEDIABOX"]
         mut3["summary"] = p8.compute_summary(mut3["scenarios"])
-        self.assertFalse(mut3["summary"]["positive_visual_control_detected_all_stages"])
+        md3 = p8.render_markdown_report(mut3)
+        self.assertIn("`1224×1584 = 1,938,816` pixels", md3)
+        self.assertIn("`-r 150`", md3.replace("pdftoppm -gray -r 150", "`-r 150`"))
+        self.assertIn("## Pipeline Survival Summary Across 9 Stealth Vectors", md3)
+        self.assertNotIn("Across 10 Stealth Vectors", md3)
 
         # 4. Mutate qpdf_uncompress_rc to non-zero -> classifier returns unexpected
         mut4 = copy.deepcopy(base)
@@ -136,7 +167,7 @@ class TestPhase8PdfTextVisualDivergence(unittest.TestCase):
         base_json = json.loads(p8.OUT_JSON_PATH.read_text(encoding="utf-8"))
         base_md = p8.OUT_MD_PATH.read_text(encoding="utf-8")
 
-        def assert_rejected(mutate_fn, mutate_md=None) -> None:
+        def assert_rejected(mutate_fn, mutate_md=None, rerender_md: bool = False) -> None:
             with tempfile.TemporaryDirectory() as td:
                 td_p = Path(td)
                 j_obj = copy.deepcopy(base_json)
@@ -144,7 +175,10 @@ class TestPhase8PdfTextVisualDivergence(unittest.TestCase):
                 jp = td_p / "study.json"
                 mp = td_p / "STUDY.md"
                 jp.write_text(json.dumps(j_obj, indent=2) + "\n", encoding="utf-8")
-                mp.write_text(base_md if mutate_md is None else mutate_md(base_md), encoding="utf-8")
+                if rerender_md:
+                    mp.write_text(p8.render_markdown_report(j_obj), encoding="utf-8")
+                else:
+                    mp.write_text(base_md if mutate_md is None else mutate_md(base_md), encoding="utf-8")
                 with self.assertRaises(ValueError):
                     p8.verify_committed_artifacts(jp, mp)
 
@@ -159,6 +193,17 @@ class TestPhase8PdfTextVisualDivergence(unittest.TestCase):
         assert_rejected(lambda d: d["control_baseline"].__setitem__("render_dpi", 150))
         assert_rejected(lambda d: d["control_baseline"].__setitem__("source_non_white_ink_pixels", 0))
         assert_rejected(lambda d: d["control_baseline"].__setitem__("source_non_white_ink_pixels", 999))
+        assert_rejected(lambda d: d["control_baseline"].__setitem__("gs_pdfimage24_primary_stream_bytes", 1000))
+
+        # Pixel-ink vs. pixel-diff mathematical invariant tampering (even with re-rendered MD!)
+        assert_rejected(
+            lambda d: d["scenarios"][2]["stages"]["source"].__setitem__("non_white_ink_pixels", 484704),
+            rerender_md=True,
+        )
+        assert_rejected(
+            lambda d: d["scenarios"][1]["stages"]["source"].__setitem__("non_white_ink_pixels", 200),
+            rerender_md=True,
+        )
 
         # Scenario metadata & ordering tampering
         assert_rejected(lambda d: d["scenarios"].reverse())
@@ -177,6 +222,10 @@ class TestPhase8PdfTextVisualDivergence(unittest.TestCase):
         assert_rejected(lambda d: d["scenarios"][2]["stages"]["source"].__setitem__("extracted_char_count", 60))
         assert_rejected(lambda d: d["scenarios"][0]["stages"]["source"].__setitem__("extracted_char_count", 10))
         assert_rejected(lambda d: d["scenarios"][0]["stages"]["source"].__setitem__("output_bytes", 9999))
+        assert_rejected(
+            lambda d: d["scenarios"][2]["stages"]["gs_no_output_fonts"].__setitem__("primary_stream_bytes_delta_vs_clean", 42),
+            rerender_md=True,
+        )
 
         # Summary & Markdown drift
         assert_rejected(lambda d: d["summary"].__setitem__("stealth_qpdf_raw_surviving_count", 9))
@@ -201,8 +250,11 @@ class TestPhase8PdfTextVisualDivergence(unittest.TestCase):
         self.assertEqual(s["stealth_gs_pdfwrite_purged_count"], 4)
         self.assertEqual(s["stealth_gs_no_output_fonts_text_surviving_count"], 0)
         self.assertEqual(s["stealth_gs_no_output_fonts_raw_surviving_count"], 1)
+        self.assertEqual(s["stealth_gs_no_output_fonts_vector_outline_surviving_count"], 3)
+        self.assertEqual(s["stealth_gs_no_output_fonts_truly_clean_count"], 6)
         self.assertEqual(s["stealth_gs_pdfimage24_raw_surviving_count"], 0)
         self.assertEqual(s["stealth_gs_pdfimage24_text_surviving_count"], 0)
+        self.assertEqual(s["stealth_gs_pdfimage24_truly_clean_count"], 10)
 
         rendered_md = p8.render_markdown_report(live)
         self.assertNotIn("| FAIL |", rendered_md)

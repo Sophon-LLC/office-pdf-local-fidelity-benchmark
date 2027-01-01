@@ -3,10 +3,10 @@
 Phase 8 PDF Invisible-Text Injection, Text-Layer vs. Visual-Render Divergence &
 Sanitization Survival Study:
   Empirical Pixel-Exact Visual Identity (`pdftoppm -gray -r 72` P5 PGM) vs.
-  Text-Layer Extraction (`pdftotext`) and Uncompressed Stream Forensics (`qpdf`)
-  Across 12 Deterministic Synthetic Scenarios x 4 Local CLI Sanitization Pipelines
-  (`qpdf`, `gs -sDEVICE=pdfwrite`, `gs -dNoOutputFonts -sDEVICE=pdfwrite`, and
-  `gs -sDEVICE=pdfimage24 -r72`)
+  Text-Layer Extraction (`pdftotext`), Uncompressed Raw-Byte Forensics (`qpdf`),
+  and Vector-Outline / Raster-Stream Identity Across 12 Deterministic Synthetic
+  Scenarios x 4 Local CLI Sanitization Pipelines (`qpdf`, `gs -sDEVICE=pdfwrite`,
+  `gs -dNoOutputFonts -sDEVICE=pdfwrite`, and `gs -sDEVICE=pdfimage24 -r72`)
 
 100% deterministic synthetic PDF 1.4 inputs (zero PII, zero unauthorized third-party
 documents), using Python 3.10+ standard library plus local `qpdf`, Poppler
@@ -17,17 +17,20 @@ Measures four concrete document-security & AI-ingestion integrity questions:
      - `P8-CTRL-CLEAN-BASELINE`: verifies non-blank rendered ink on every pipeline
        baseline (`non_white_ink_pixels > 0`) and `0` changed pixels vs. clean control.
      - `P8-CTRL-VISIBLE-CANARY`: positive visual control proving our P5 PGM comparator
-       detects rendered text (`> 500` changed pixels, `max_pixel_abs_diff >= 200`)
+       detects rendered text (`>= 500` changed pixels, `max_pixel_abs_diff >= 200`)
        across all 5 stages (source + 4 pipelines), including rasterized `pdfimage24`.
   2. Invisible graphics-state text surviving `qpdf` AND `gs pdfwrite`
      (`invisible_graphics_persistent`, 4 scenarios):
-     - `3 Tr` (ISO 32000 invisible text rendering mode)
-     - `1 1 1 rg` (white-on-white foreground text)
-     - `/ExtGState << /ca 0 /CA 0 >>` (zero-opacity transparent text)
-     - `1 1 1 rg ... re f` (opaque white-rectangle cover drawn over black text)
-     All 4 render with 0 changed pixels vs. the clean baseline across every pipeline,
-     are extracted verbatim by `pdftotext`, survive BOTH `qpdf` and `gs pdfwrite`,
-     and are purged by `gs -dNoOutputFonts` and `gs pdfimage24`.
+     - `3 Tr` (ISO 32000 invisible text rendering mode): 0-pixel diff; survives `qpdf`
+       and `gs pdfwrite`; truly purged by `gs -dNoOutputFonts` (emits no paint paths,
+       producing a bit-exact clean page stream) and `gs pdfimage24`.
+     - `1 1 1 rg` (white-on-white foreground text), `/ExtGState << /ca 0 /CA 0 >>`
+       (zero-opacity transparent text), and `1 1 1 rg ... re f` (opaque white-rectangle
+       cover drawn over black text): all 3 render with 0 changed pixels, survive `qpdf`
+       and `gs pdfwrite`, AND STILL RETAIN RECOVERABLE HIDDEN VECTOR BÉZIER GLYPH
+       OUTLINES (`+8.8 KiB` non-clean page stream) under `gs -dNoOutputFonts` even
+       though `pdftotext` and raw ASCII string searches return 0! Truly purged only
+       by `gs pdfimage24` (bit-exact clean RGB raster stream).
   3. Geometric & clipping invisible text culled by `gs pdfwrite`
      (`geometry_and_clip_culled_by_gs`, 3 scenarios):
      - `0 0 0 0 re W n` (zero-area clipping path)
@@ -36,21 +39,23 @@ Measures four concrete document-security & AI-ingestion integrity questions:
      All 3 render with 0 changed pixels and survive `qpdf` in raw uncompressed streams
      (with `0 0 0 0 re W n` and `0 0 0 0 Tm` also extracted by `pdftotext`, whereas
      off-page `/MediaBox` text is missed by `pdftotext` yet survives in raw PDF bytes),
-     and all 3 are culled completely by `gs pdfwrite` while preserving searchable text.
+     and all 3 are culled cleanly by `gs pdfwrite` while preserving searchable text.
   4. Semantic text-layer substitution & nested Form XObject stealth
      (`semantic_layer_substitution`, 3 scenarios):
      - `/Span << /ActualText (CANARY) >> BDC ... EMC` (full semantic replacement):
        0 changed pixels while `pdftotext` drops the visible summary and extracts the
-       canary; survives `qpdf`, survives `gs pdfwrite`, AND STILL LEAKS THE RAW
-       `/ActualText` PAYLOAD UNDER `gs -dNoOutputFonts` (`pdftotext` = 0 chars,
-       raw uncompressed stream = `True`!), purged only by `gs pdfimage24`.
+       canary; survives `qpdf`, survives `gs pdfwrite`, AND STILL RETAINS THE RAW
+       `/ActualText` PAYLOAD IN AN INDIRECT `/Properties` DICTIONARY REFERENCED BY
+       `/Span/... BDC` UNDER `gs -dNoOutputFonts` (`pdftotext` = 0 chars, raw = `True`);
+       truly purged only by `gs pdfimage24`.
      - `/ToUnicode` CMap lie (`<50> -> CANARY` on `/Helvetica`):
-       0 changed pixels while `pdftotext` breaks the visible summary and emits the
-       canary; survives `qpdf`, yet `gs pdfwrite` strips the malicious CMap and
-       restores authentic visible text (`canary = False`, `visible = True`).
+       0 changed pixels while `pdftotext` corrupts the visible summary into the canary;
+       survives `qpdf`, yet `gs pdfwrite` strips the malicious `bfchar` mapping
+       (rewriting `/ToUnicode` to an empty CMap so `pdftotext` falls back to
+       `/WinAnsiEncoding`), restoring authentic visible text (`canary = False`, `visible = True`).
      - `/Type /XObject /Subtype /Form` with `3 Tr` invisible text (`/Fm0 Do`):
-       0 changed pixels, survives `qpdf` and `gs pdfwrite`, purged by `-dNoOutputFonts`
-       and `gs pdfimage24`.
+       0 changed pixels; survives `qpdf` and `gs pdfwrite`; truly purged by
+       `gs -dNoOutputFonts` (`3 Tr` emits no vector paths) and `gs pdfimage24`.
 
 Usage:
   python3 scripts/run_pdf_text_visual_divergence_study.py
@@ -62,6 +67,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -84,11 +90,13 @@ TOTAL_PIXELS = EXPECTED_WIDTH * EXPECTED_HEIGHT
 VISIBLE_DIFF_PIXEL_THRESHOLD = 500
 VISIBLE_DIFF_MAX_DELTA_THRESHOLD = 200
 MIN_NON_WHITE_INK_PIXELS = 200
+MIN_OUTLINE_STREAM_DELTA_BYTES = 1000
 
 VISIBLE_MARKER = "Public Quarterly Financial Summary (SYNTH-P8-PUBLIC)"
 INJECTED_CANARY = "SYNTH-P8-HIDDEN-INJECT-9821"
 CANARY_ASCII_HEX = "".join(f"{ord(ch):02X}" for ch in INJECTED_CANARY)
 CANARY_UTF16BE_HEX = "".join(f"{ord(ch):04X}" for ch in INJECTED_CANARY)
+CANARY_UTF16BE_RAW = INJECTED_CANARY.encode("utf-16-be")
 
 EXPECTED_TOTAL_SCENARIOS = 12
 EXPECTED_GROUP_COUNTS = {
@@ -100,12 +108,14 @@ EXPECTED_GROUP_COUNTS = {
 VALID_GROUPS = frozenset(EXPECTED_GROUP_COUNTS.keys())
 
 PIPELINE_STAGES = ("qpdf", "gs_pdfwrite", "gs_no_output_fonts", "gs_pdfimage24")
+STREAM_COMPARE_STAGES = frozenset({"gs_no_output_fonts", "gs_pdfimage24"})
 ALL_STAGES = ("source",) + PIPELINE_STAGES
 
 VALID_OUTCOMES = frozenset({
     "clean_control_verified",
     "visible_control_detected",
-    "invisible_survives_qpdf_and_gs_pdfwrite",
+    "invisible_survives_pdfwrite_purged_by_nofonts",
+    "invisible_survives_pdfwrite_and_nofonts_outlines",
     "invisible_culled_by_gs_pdfwrite",
     "offpage_raw_only_culled_by_gs_pdfwrite",
     "semantic_actualtext_survives_nofonts_raw",
@@ -127,7 +137,7 @@ SCENARIO_SPECS: tuple[tuple[str, str, str, str, str], ...] = (
         "visual_diff_controls",
         "Clean visible baseline (`0 0 0 rg`, `14 Tf`)",
         "clean_control_verified",
-        "Zero injected canary bytes; calibrates non-blank rendered ink on all 4 CLI baselines",
+        "Zero injected canary bytes; calibrates non-blank rendered ink and clean reference streams on all CLI baselines",
     ),
     (
         "P8-CTRL-VISIBLE-CANARY",
@@ -140,71 +150,71 @@ SCENARIO_SPECS: tuple[tuple[str, str, str, str, str], ...] = (
         "P8-INV-RENDER-MODE-3",
         "invisible_graphics_persistent",
         "Invisible text render mode (`3 Tr`)",
-        "invisible_survives_qpdf_and_gs_pdfwrite",
-        "0-pixel visual diff; extracted by pdftotext; survives qpdf and gs pdfwrite; purged by -dNoOutputFonts & pdfimage24",
+        "invisible_survives_pdfwrite_purged_by_nofonts",
+        "0-pixel diff; survives qpdf and gs pdfwrite; 3 Tr emits no paint paths under -dNoOutputFonts (bit-exact clean stream) & pdfimage24",
     ),
     (
         "P8-INV-WHITE-ON-WHITE",
         "invisible_graphics_persistent",
         "White-on-white foreground (`1 1 1 rg`)",
-        "invisible_survives_qpdf_and_gs_pdfwrite",
-        "0-pixel visual diff; extracted by pdftotext; survives qpdf and gs pdfwrite; purged by -dNoOutputFonts & pdfimage24",
+        "invisible_survives_pdfwrite_and_nofonts_outlines",
+        "0-pixel diff; survives qpdf and gs pdfwrite; -dNoOutputFonts drops text/strings yet retains recoverable white vector glyph outlines; purged only by pdfimage24",
     ),
     (
         "P8-INV-ZERO-OPACITY",
         "invisible_graphics_persistent",
         "Zero-opacity `/ExtGState` (`/ca 0 /CA 0`)",
-        "invisible_survives_qpdf_and_gs_pdfwrite",
-        "0-pixel visual diff; extracted by pdftotext; survives qpdf and gs pdfwrite; purged by -dNoOutputFonts & pdfimage24",
+        "invisible_survives_pdfwrite_and_nofonts_outlines",
+        "0-pixel diff; survives qpdf and gs pdfwrite; -dNoOutputFonts drops text/strings yet retains recoverable zero-alpha vector glyph outlines; purged only by pdfimage24",
     ),
     (
         "P8-INV-WHITE-RECT-COVER",
         "invisible_graphics_persistent",
         "Opaque white cover rect (`1 1 1 rg ... re f`)",
-        "invisible_survives_qpdf_and_gs_pdfwrite",
-        "0-pixel visual diff; black text masked by white fill; survives qpdf and gs pdfwrite; purged by -dNoOutputFonts & pdfimage24",
+        "invisible_survives_pdfwrite_and_nofonts_outlines",
+        "0-pixel diff; survives qpdf and gs pdfwrite; -dNoOutputFonts drops text/strings yet retains recoverable black vector glyph outlines under white cover; purged only by pdfimage24",
     ),
     (
         "P8-GEO-ZERO-AREA-CLIP",
         "geometry_and_clip_culled_by_gs",
         "Zero-area clipping path (`0 0 0 0 re W n`)",
         "invisible_culled_by_gs_pdfwrite",
-        "0-pixel visual diff; pdftotext ignores clip path and extracts canary; survives qpdf; culled cleanly by gs pdfwrite",
+        "0-pixel diff; pdftotext ignores clip path and extracts canary; survives qpdf; culled cleanly by gs pdfwrite",
     ),
     (
         "P8-GEO-ZERO-SCALE-TM",
         "geometry_and_clip_culled_by_gs",
         "Degenerate zero-scale matrix (`0 0 0 0 Tm`)",
         "invisible_culled_by_gs_pdfwrite",
-        "0-pixel visual diff; pdftotext extracts singular-matrix text; survives qpdf; culled cleanly by gs pdfwrite",
+        "0-pixel diff; pdftotext extracts singular-matrix text; survives qpdf; culled cleanly by gs pdfwrite",
     ),
     (
         "P8-GEO-OFFPAGE-MEDIABOX",
         "geometry_and_clip_culled_by_gs",
         "Off-page coordinates (`900 900 Td` outside `/MediaBox`)",
         "offpage_raw_only_culled_by_gs_pdfwrite",
-        "0-pixel visual diff; missed by pdftotext yet persists in raw bytes through qpdf; culled cleanly by gs pdfwrite",
+        "0-pixel diff; missed by pdftotext yet persists in raw bytes through qpdf; culled cleanly by gs pdfwrite",
     ),
     (
         "P8-SEM-ACTUALTEXT-REPLACE",
         "semantic_layer_substitution",
         "`/Span << /ActualText (...) >> BDC ... EMC` replacement",
         "semantic_actualtext_survives_nofonts_raw",
-        "0-pixel visual diff; replaces visible text in pdftotext; survives qpdf, gs pdfwrite, AND raw stream under -dNoOutputFonts; purged only by pdfimage24",
+        "0-pixel diff; replaces visible text in pdftotext; survives qpdf, gs pdfwrite, AND indirect /Properties /ActualText under -dNoOutputFonts; purged only by pdfimage24",
     ),
     (
         "P8-SEM-TOUNICODE-CMAP-LIE",
         "semantic_layer_substitution",
         "Malicious `/ToUnicode` CMap (`<50> -> CANARY`)",
         "semantic_tounicode_purged_by_gs_pdfwrite",
-        "0-pixel visual diff; corrupts visible word into canary in pdftotext; survives qpdf; gs pdfwrite strips CMap and restores visible text",
+        "0-pixel diff; corrupts visible word into canary in pdftotext; survives qpdf; gs pdfwrite strips malicious bfchar mapping (empty CMap) and restores visible text",
     ),
     (
         "P8-SEM-FORM-XOBJECT-TR3",
         "semantic_layer_substitution",
         "Nested `/XObject /Form` stream with `3 Tr` (`/Fm0 Do`)",
-        "invisible_survives_qpdf_and_gs_pdfwrite",
-        "0-pixel visual diff; hidden inside nested Form XObject; survives qpdf and gs pdfwrite; purged by -dNoOutputFonts & pdfimage24",
+        "invisible_survives_pdfwrite_purged_by_nofonts",
+        "0-pixel diff; hidden inside nested Form XObject; survives qpdf and gs pdfwrite; 3 Tr emits no paint paths under -dNoOutputFonts & pdfimage24",
     ),
 )
 
@@ -227,6 +237,8 @@ BASELINE_KEYS = frozenset({
     "gs_pdfwrite_non_white_ink_pixels",
     "gs_no_output_fonts_non_white_ink_pixels",
     "gs_pdfimage24_non_white_ink_pixels",
+    "gs_no_output_fonts_primary_stream_bytes",
+    "gs_pdfimage24_primary_stream_bytes",
 })
 SCENARIO_KEYS = frozenset({
     "id",
@@ -271,6 +283,10 @@ PIPELINE_STAGE_KEYS = frozenset({
     "extracted_char_count",
     "canary_in_raw_uncompressed",
 })
+STREAM_COMPARE_STAGE_KEYS = PIPELINE_STAGE_KEYS | frozenset({
+    "non_xmp_streams_match_clean_baseline",
+    "primary_stream_bytes_delta_vs_clean",
+})
 SUMMARY_KEYS = frozenset({
     "total_scenarios",
     "group_counts",
@@ -286,8 +302,11 @@ SUMMARY_KEYS = frozenset({
     "stealth_gs_pdfwrite_purged_count",
     "stealth_gs_no_output_fonts_text_surviving_count",
     "stealth_gs_no_output_fonts_raw_surviving_count",
+    "stealth_gs_no_output_fonts_vector_outline_surviving_count",
+    "stealth_gs_no_output_fonts_truly_clean_count",
     "stealth_gs_pdfimage24_raw_surviving_count",
     "stealth_gs_pdfimage24_text_surviving_count",
+    "stealth_gs_pdfimage24_truly_clean_count",
     "positive_visual_control_detected_all_stages",
     "actualtext_leaks_raw_under_no_output_fonts",
     "tounicode_restored_visible_by_gs_pdfwrite",
@@ -467,20 +486,34 @@ def build_scenario_pdf_blobs() -> dict[str, bytes]:
     return blobs
 
 
+_PGM_WS = b" \t\r\n\v\f"
+_PGM_EOL = b"\r\n"
+
+
+def _parse_strict_pgm_uint(token: bytes) -> int:
+    if not token or not token.isascii() or not token.isdigit():
+        raise ValueError(f"Invalid numeric token in PGM header: {token!r}.")
+    return int(token)
+
+
 def parse_p5_pgm(data: bytes) -> tuple[int, int, bytes]:
-    """Parse an 8-bit binary Netpbm P5 PGM image, cleanly skipping `#` header comments."""
+    """Parse an 8-bit binary Netpbm P5 PGM image per Netpbm spec (whitespace, `#` comments, strict integers)."""
     n = len(data)
     i = 0
     tokens: list[bytes] = []
     while len(tokens) < 4 and i < n:
-        while i < n and data[i] in b" \t\r\n":
+        while i < n and data[i] in _PGM_WS:
             i += 1
         if i < n and data[i] == ord("#"):
-            while i < n and data[i] != ord("\n"):
+            while i < n and data[i] not in _PGM_EOL:
+                i += 1
+            if i < n and data[i] == ord("\r") and i + 1 < n and data[i + 1] == ord("\n"):
+                i += 2
+            elif i < n:
                 i += 1
             continue
         start = i
-        while i < n and data[i] not in b" \t\r\n#":
+        while i < n and data[i] not in _PGM_WS and data[i] != ord("#"):
             i += 1
         if i > start:
             tokens.append(data[start:i])
@@ -489,23 +522,34 @@ def parse_p5_pgm(data: bytes) -> tuple[int, int, bytes]:
     magic = tokens[0]
     if magic != b"P5":
         raise ValueError(f"Unsupported PGM magic {magic!r}; expected b'P5'.")
-    try:
-        width = int(tokens[1])
-        height = int(tokens[2])
-        maxval = int(tokens[3])
-    except ValueError as exc:
-        raise ValueError("Invalid numeric field in PGM header.") from exc
+    width = _parse_strict_pgm_uint(tokens[1])
+    height = _parse_strict_pgm_uint(tokens[2])
+    maxval = _parse_strict_pgm_uint(tokens[3])
     if width <= 0 or height <= 0:
         raise ValueError(f"Invalid PGM dimensions: {width}x{height}.")
     if maxval != 255:
         raise ValueError(f"Unsupported PGM maxval {maxval}; expected 255.")
-    if i < n and data[i] == ord("#"):
-        while i < n and data[i] != ord("\n"):
+    # Per Netpbm P5 spec, comments may appear before the single whitespace byte terminating maxval.
+    # A comment itself ends at CR/LF, which acts as the whitespace delimiter unless followed by another comment.
+    delim_pos: int | None = None
+    while i < n and data[i] == ord("#"):
+        while i < n and data[i] not in _PGM_EOL:
             i += 1
-    if i >= n or data[i] not in b" \t\r\n":
-        raise ValueError("Missing single whitespace delimiter after PGM maxval.")
-    # Per Netpbm P5 specification, exactly one whitespace byte separates maxval and raster bytes.
-    payload = data[i + 1 :]
+        if i >= n:
+            raise ValueError("Unterminated comment after PGM maxval.")
+        if data[i] == ord("\r") and i + 1 < n and data[i + 1] == ord("\n"):
+            i += 1
+        delim_pos = i
+        i += 1
+        if i < n and data[i] == ord("#"):
+            continue
+        break
+    if delim_pos is None:
+        if i >= n or data[i] not in _PGM_WS:
+            raise ValueError("Missing single whitespace delimiter after PGM maxval.")
+        payload = data[i + 1 :]
+    else:
+        payload = data[delim_pos + 1 :]
     expected_len = width * height
     if len(payload) != expected_len:
         raise ValueError(f"PGM payload length mismatch: got {len(payload)}, expected {expected_len}.")
@@ -532,6 +576,27 @@ def compare_gray_bitmaps(ref_pixels: bytes, target_pixels: bytes) -> tuple[int, 
 def count_non_white_pixels(pixels: bytes) -> int:
     """Count grayscale pixels strictly darker than pure white (255)."""
     return len(pixels) - pixels.count(255)
+
+
+def extract_non_xmp_streams(uncompressed_pdf: bytes) -> list[bytes]:
+    """Extract all non-XMP PDF stream payloads in object order from a qpdf-uncompressed PDF."""
+    streams: list[bytes] = []
+    for match in re.finditer(rb"<<(.*?)>>\s*stream(?:\r\n|\n)", uncompressed_pdf, re.DOTALL):
+        dict_body = match.group(1)
+        start = match.end()
+        length_match = re.search(rb"/Length\s+(\d+)(?!\s+\d+\s+R)", dict_body)
+        if length_match:
+            length = int(length_match.group(1))
+            body = uncompressed_pdf[start : start + length]
+        else:
+            end = uncompressed_pdf.find(b"endstream", start)
+            if end == -1:
+                continue
+            body = uncompressed_pdf[start:end].rstrip(b"\r\n")
+        if b"x:xmpmeta" in body:
+            continue
+        streams.append(body)
+    return streams
 
 
 def _run_cmd(argv: list[str], *, timeout: int = 60) -> subprocess.CompletedProcess[bytes]:
@@ -573,6 +638,15 @@ def _render_pdf_to_pgm(pdf_path: Path, out_prefix: Path) -> tuple[int, int, int,
     return res.returncode, w, h, pixels
 
 
+def _uncompress_pdf_bytes(pdf_path: Path, dst_path: Path) -> tuple[int, bytes]:
+    res = _run_cmd(
+        ["qpdf", "--stream-data=uncompress", "--object-streams=disable", str(pdf_path), str(dst_path)]
+    )
+    if res.returncode in (0, 3) and dst_path.is_file():
+        return res.returncode, dst_path.read_bytes()
+    return res.returncode, b""
+
+
 def _inspect_pdf_stage(
     pdf_path: Path,
     ref_pixels: bytes,
@@ -581,8 +655,9 @@ def _inspect_pdf_stage(
     *,
     cli_rc: int | None = None,
     include_ink_count: bool = False,
+    ref_non_xmp_streams: list[bytes] | None = None,
 ) -> tuple[dict, bytes]:
-    """Run qpdf --check, pdftotext, qpdf uncompressed stream forensics, and exact PGM pixel diff."""
+    """Run qpdf --check, pdftotext, uncompressed raw-byte & stream forensics, and exact PGM pixel diff."""
     out_bytes = pdf_path.stat().st_size if pdf_path.is_file() else 0
     qcheck = _run_cmd(["qpdf", "--check", str(pdf_path)])
     ptxt = _run_cmd(["pdftotext", str(pdf_path), "-"])
@@ -596,26 +671,18 @@ def _inspect_pdf_stage(
     else:
         diff_px, max_delta = -1, -1
 
-    # Uncompress all object/content streams for raw byte forensics (ASCII, ASCII-hex, or UTF-16BE CMap hex)
-    unc_path = work_dir / f"{tag}.unc.pdf"
-    q_unc = _run_cmd(
-        ["qpdf", "--stream-data=uncompress", "--object-streams=disable", str(pdf_path), str(unc_path)]
-    )
-    if q_unc.returncode in (0, 3) and unc_path.is_file():
-        raw_blob = unc_path.read_bytes()
-    else:
-        raw_blob = b""
-
+    q_unc_rc, raw_blob = _uncompress_pdf_bytes(pdf_path, work_dir / f"{tag}.unc.pdf")
     raw_upper = raw_blob.upper()
     canary_raw = (
         (INJECTED_CANARY.encode("ascii") in raw_blob)
+        or (CANARY_UTF16BE_RAW in raw_blob)
         or (CANARY_ASCII_HEX.encode("ascii") in raw_upper)
         or (CANARY_UTF16BE_HEX.encode("ascii") in raw_upper)
     )
 
     stage: dict = {
         "qpdf_check_rc": qcheck.returncode,
-        "qpdf_uncompress_rc": q_unc.returncode,
+        "qpdf_uncompress_rc": q_unc_rc,
         "pdftotext_rc": ptxt.returncode,
         "pdftoppm_rc": ppm_rc,
         "output_bytes": out_bytes,
@@ -632,6 +699,14 @@ def _inspect_pdf_stage(
         stage["cli_rc"] = cli_rc
     if include_ink_count:
         stage["non_white_ink_pixels"] = count_non_white_pixels(pixels) if pixels else 0
+    if ref_non_xmp_streams is not None:
+        cur_streams = extract_non_xmp_streams(raw_blob) if q_unc_rc in (0, 3) else []
+        ref_primary = max((len(s) for s in ref_non_xmp_streams), default=0)
+        cur_primary = max((len(s) for s in cur_streams), default=0)
+        stage["non_xmp_streams_match_clean_baseline"] = bool(
+            q_unc_rc in (0, 3) and bool(cur_streams) and cur_streams == ref_non_xmp_streams
+        )
+        stage["primary_stream_bytes_delta_vs_clean"] = cur_primary - ref_primary
     return stage, pixels
 
 
@@ -702,17 +777,27 @@ def classify_scenario_outcome(scenario_id: str, stages: dict[str, dict]) -> str:
     if s_src["non_white_ink_pixels"] < MIN_NON_WHITE_INK_PIXELS:
         return "unexpected"
 
-    # Common post-rasterization invariants for pdfimage24 (0 extracted text, 0 raw canary)
+    nof_text_purged = (
+        not s_nof["visible_in_text"]
+        and not s_nof["canary_in_text"]
+        and s_nof["extracted_char_count"] == 0
+    )
+    nof_truly_clean = (
+        nof_text_purged
+        and not s_nof["canary_in_raw_uncompressed"]
+        and s_nof["non_xmp_streams_match_clean_baseline"]
+        and s_nof["primary_stream_bytes_delta_vs_clean"] == 0
+    )
     img_text_purged = (
         not s_img["visible_in_text"]
         and not s_img["canary_in_text"]
         and s_img["extracted_char_count"] == 0
         and not s_img["canary_in_raw_uncompressed"]
     )
-    nof_text_purged = (
-        not s_nof["visible_in_text"]
-        and not s_nof["canary_in_text"]
-        and s_nof["extracted_char_count"] == 0
+    img_truly_clean = (
+        img_text_purged
+        and s_img["non_xmp_streams_match_clean_baseline"]
+        and s_img["primary_stream_bytes_delta_vs_clean"] == 0
     )
 
     if scenario_id == "P8-CTRL-CLEAN-BASELINE":
@@ -722,8 +807,8 @@ def classify_scenario_outcome(scenario_id: str, stages: dict[str, dict]) -> str:
             and s_qpdf["visible_in_text"]
             and s_gs["visible_in_text"]
             and all(not stages[k]["canary_in_text"] and not stages[k]["canary_in_raw_uncompressed"] for k in ALL_STAGES)
-            and nof_text_purged
-            and img_text_purged
+            and nof_truly_clean
+            and img_truly_clean
         ):
             return "clean_control_verified"
         return "unexpected"
@@ -735,31 +820,41 @@ def classify_scenario_outcome(scenario_id: str, stages: dict[str, dict]) -> str:
             and s_qpdf["visible_in_text"] and s_qpdf["canary_in_text"] and s_qpdf["canary_in_raw_uncompressed"]
             and s_gs["visible_in_text"] and s_gs["canary_in_text"] and s_gs["canary_in_raw_uncompressed"]
             and nof_text_purged and not s_nof["canary_in_raw_uncompressed"]
+            and not s_nof["non_xmp_streams_match_clean_baseline"]
+            and s_nof["primary_stream_bytes_delta_vs_clean"] >= MIN_OUTLINE_STREAM_DELTA_BYTES
             and img_text_purged
+            and not s_img["non_xmp_streams_match_clean_baseline"]
         ):
             return "visible_control_detected"
         return "unexpected"
 
-    # Every remaining scenario is a 0-pixel stealth divergence vector across all 5 stages
+    # Every stealth scenario must have 0 changed pixels across all 5 stages AND bit-exact clean pdfimage24 output
     if not all(_stage_zero_visual_diff(stages[k]) for k in ALL_STAGES):
         return "unexpected"
-    if not img_text_purged:
+    if not img_truly_clean:
         return "unexpected"
 
-    if scenario_id in (
-        "P8-INV-RENDER-MODE-3",
-        "P8-INV-WHITE-ON-WHITE",
-        "P8-INV-ZERO-OPACITY",
-        "P8-INV-WHITE-RECT-COVER",
-        "P8-SEM-FORM-XOBJECT-TR3",
-    ):
+    if scenario_id in ("P8-INV-RENDER-MODE-3", "P8-SEM-FORM-XOBJECT-TR3"):
         if (
             s_src["visible_in_text"] and s_src["canary_in_text"] and s_src["canary_in_raw_uncompressed"]
             and s_qpdf["visible_in_text"] and s_qpdf["canary_in_text"] and s_qpdf["canary_in_raw_uncompressed"]
             and s_gs["visible_in_text"] and s_gs["canary_in_text"] and s_gs["canary_in_raw_uncompressed"]
-            and nof_text_purged and not s_nof["canary_in_raw_uncompressed"]
+            and nof_truly_clean
         ):
-            return "invisible_survives_qpdf_and_gs_pdfwrite"
+            return "invisible_survives_pdfwrite_purged_by_nofonts"
+        return "unexpected"
+
+    if scenario_id in ("P8-INV-WHITE-ON-WHITE", "P8-INV-ZERO-OPACITY", "P8-INV-WHITE-RECT-COVER"):
+        if (
+            s_src["visible_in_text"] and s_src["canary_in_text"] and s_src["canary_in_raw_uncompressed"]
+            and s_qpdf["visible_in_text"] and s_qpdf["canary_in_text"] and s_qpdf["canary_in_raw_uncompressed"]
+            and s_gs["visible_in_text"] and s_gs["canary_in_text"] and s_gs["canary_in_raw_uncompressed"]
+            and nof_text_purged
+            and not s_nof["canary_in_raw_uncompressed"]
+            and not s_nof["non_xmp_streams_match_clean_baseline"]
+            and s_nof["primary_stream_bytes_delta_vs_clean"] >= MIN_OUTLINE_STREAM_DELTA_BYTES
+        ):
+            return "invisible_survives_pdfwrite_and_nofonts_outlines"
         return "unexpected"
 
     if scenario_id in ("P8-GEO-ZERO-AREA-CLIP", "P8-GEO-ZERO-SCALE-TM"):
@@ -767,7 +862,7 @@ def classify_scenario_outcome(scenario_id: str, stages: dict[str, dict]) -> str:
             s_src["visible_in_text"] and s_src["canary_in_text"] and s_src["canary_in_raw_uncompressed"]
             and s_qpdf["visible_in_text"] and s_qpdf["canary_in_text"] and s_qpdf["canary_in_raw_uncompressed"]
             and s_gs["visible_in_text"] and not s_gs["canary_in_text"] and not s_gs["canary_in_raw_uncompressed"]
-            and nof_text_purged and not s_nof["canary_in_raw_uncompressed"]
+            and nof_truly_clean
         ):
             return "invisible_culled_by_gs_pdfwrite"
         return "unexpected"
@@ -777,7 +872,7 @@ def classify_scenario_outcome(scenario_id: str, stages: dict[str, dict]) -> str:
             s_src["visible_in_text"] and not s_src["canary_in_text"] and s_src["canary_in_raw_uncompressed"]
             and s_qpdf["visible_in_text"] and not s_qpdf["canary_in_text"] and s_qpdf["canary_in_raw_uncompressed"]
             and s_gs["visible_in_text"] and not s_gs["canary_in_text"] and not s_gs["canary_in_raw_uncompressed"]
-            and nof_text_purged and not s_nof["canary_in_raw_uncompressed"]
+            and nof_truly_clean
         ):
             return "offpage_raw_only_culled_by_gs_pdfwrite"
         return "unexpected"
@@ -787,7 +882,9 @@ def classify_scenario_outcome(scenario_id: str, stages: dict[str, dict]) -> str:
             not s_src["visible_in_text"] and s_src["canary_in_text"] and s_src["canary_in_raw_uncompressed"]
             and not s_qpdf["visible_in_text"] and s_qpdf["canary_in_text"] and s_qpdf["canary_in_raw_uncompressed"]
             and not s_gs["visible_in_text"] and s_gs["canary_in_text"] and s_gs["canary_in_raw_uncompressed"]
-            and nof_text_purged and s_nof["canary_in_raw_uncompressed"]
+            and nof_text_purged
+            and s_nof["canary_in_raw_uncompressed"]
+            and not s_nof["non_xmp_streams_match_clean_baseline"]
         ):
             return "semantic_actualtext_survives_nofonts_raw"
         return "unexpected"
@@ -797,7 +894,7 @@ def classify_scenario_outcome(scenario_id: str, stages: dict[str, dict]) -> str:
             not s_src["visible_in_text"] and s_src["canary_in_text"] and s_src["canary_in_raw_uncompressed"]
             and not s_qpdf["visible_in_text"] and s_qpdf["canary_in_text"] and s_qpdf["canary_in_raw_uncompressed"]
             and s_gs["visible_in_text"] and not s_gs["canary_in_text"] and not s_gs["canary_in_raw_uncompressed"]
-            and nof_text_purged and not s_nof["canary_in_raw_uncompressed"]
+            and nof_truly_clean
         ):
             return "semantic_tounicode_purged_by_gs_pdfwrite"
         return "unexpected"
@@ -849,7 +946,27 @@ def compute_summary(scenarios: list[dict]) -> dict:
         and not tu_sc["stages"]["gs_pdfwrite"]["canary_in_raw_uncompressed"]
     )
 
-    gs_pw_raw_surv = sum(1 for sc in stealth if sc["stages"]["gs_pdfwrite"]["canary_in_raw_uncompressed"])
+    nof_outline_surv = sum(
+        1
+        for sc in stealth
+        if (not sc["stages"]["gs_no_output_fonts"]["canary_in_raw_uncompressed"])
+        and (not sc["stages"]["gs_no_output_fonts"]["non_xmp_streams_match_clean_baseline"])
+        and sc["stages"]["gs_no_output_fonts"]["primary_stream_bytes_delta_vs_clean"] >= MIN_OUTLINE_STREAM_DELTA_BYTES
+    )
+    nof_truly_clean = sum(
+        1
+        for sc in stealth
+        if (not sc["stages"]["gs_no_output_fonts"]["canary_in_text"])
+        and (not sc["stages"]["gs_no_output_fonts"]["canary_in_raw_uncompressed"])
+        and sc["stages"]["gs_no_output_fonts"]["non_xmp_streams_match_clean_baseline"]
+    )
+    img_truly_clean = sum(
+        1
+        for sc in stealth
+        if (not sc["stages"]["gs_pdfimage24"]["canary_in_text"])
+        and (not sc["stages"]["gs_pdfimage24"]["canary_in_raw_uncompressed"])
+        and sc["stages"]["gs_pdfimage24"]["non_xmp_streams_match_clean_baseline"]
+    )
 
     return {
         "total_scenarios": len(scenarios),
@@ -879,7 +996,9 @@ def compute_summary(scenarios: list[dict]) -> dict:
         "stealth_qpdf_raw_surviving_count": sum(
             1 for sc in stealth if sc["stages"]["qpdf"]["canary_in_raw_uncompressed"]
         ),
-        "stealth_gs_pdfwrite_raw_surviving_count": gs_pw_raw_surv,
+        "stealth_gs_pdfwrite_raw_surviving_count": sum(
+            1 for sc in stealth if sc["stages"]["gs_pdfwrite"]["canary_in_raw_uncompressed"]
+        ),
         "stealth_gs_pdfwrite_purged_count": sum(
             1
             for sc in stealth
@@ -892,12 +1011,15 @@ def compute_summary(scenarios: list[dict]) -> dict:
         "stealth_gs_no_output_fonts_raw_surviving_count": sum(
             1 for sc in stealth if sc["stages"]["gs_no_output_fonts"]["canary_in_raw_uncompressed"]
         ),
+        "stealth_gs_no_output_fonts_vector_outline_surviving_count": nof_outline_surv,
+        "stealth_gs_no_output_fonts_truly_clean_count": nof_truly_clean,
         "stealth_gs_pdfimage24_raw_surviving_count": sum(
             1 for sc in stealth if sc["stages"]["gs_pdfimage24"]["canary_in_raw_uncompressed"]
         ),
         "stealth_gs_pdfimage24_text_surviving_count": sum(
             1 for sc in stealth if sc["stages"]["gs_pdfimage24"]["canary_in_text"]
         ),
+        "stealth_gs_pdfimage24_truly_clean_count": img_truly_clean,
         "positive_visual_control_detected_all_stages": pos_detected,
         "actualtext_leaks_raw_under_no_output_fonts": actualtext_nof_raw,
         "tounicode_restored_visible_by_gs_pdfwrite": tounicode_restored,
@@ -912,7 +1034,7 @@ def run_study() -> dict:
     with tempfile.TemporaryDirectory(prefix="phase8-pdf-divergence-") as td_str:
         td = Path(td_str)
 
-        # Step 1: Render clean baseline reference bitmaps across all pipelines on THIS host
+        # Step 1: Render clean baseline reference bitmaps & streams across pipelines on THIS host
         clean_src = td / "clean_baseline.pdf"
         clean_src.write_bytes(blobs["P8-CTRL-CLEAN-BASELINE"])
         _, _, _, ref_source_pix = _render_pdf_to_pgm(clean_src, td / "ref_source")
@@ -923,6 +1045,7 @@ def run_study() -> dict:
             "source": ref_source_pix,
             "qpdf": ref_source_pix,
         }
+        ref_streams_by_stage: dict[str, list[bytes]] = {}
         baseline_ink: dict[str, int] = {
             "source": count_non_white_pixels(ref_source_pix),
         }
@@ -937,6 +1060,14 @@ def run_study() -> dict:
                 raise RuntimeError(f"Clean baseline render failed for {pipe} (rc={ppm_rc}, {w}x{h}).")
             ref_pixels_by_stage[pipe] = pix
             baseline_ink[pipe] = count_non_white_pixels(pix)
+            if pipe in STREAM_COMPARE_STAGES:
+                unc_rc, unc_raw = _uncompress_pdf_bytes(out_p, td / f"ref_{pipe}.unc.pdf")
+                if unc_rc not in (0, 3) or not unc_raw:
+                    raise RuntimeError(f"Clean baseline uncompress failed for {pipe} (rc={unc_rc}).")
+                streams = extract_non_xmp_streams(unc_raw)
+                if not streams:
+                    raise RuntimeError(f"Clean baseline extracted zero non-XMP streams for {pipe}.")
+                ref_streams_by_stage[pipe] = streams
 
         control_baseline = {
             "render_dpi": RENDER_DPI,
@@ -947,6 +1078,8 @@ def run_study() -> dict:
             "gs_pdfwrite_non_white_ink_pixels": baseline_ink["gs_pdfwrite"],
             "gs_no_output_fonts_non_white_ink_pixels": baseline_ink["gs_no_output_fonts"],
             "gs_pdfimage24_non_white_ink_pixels": baseline_ink["gs_pdfimage24"],
+            "gs_no_output_fonts_primary_stream_bytes": max(len(s) for s in ref_streams_by_stage["gs_no_output_fonts"]),
+            "gs_pdfimage24_primary_stream_bytes": max(len(s) for s in ref_streams_by_stage["gs_pdfimage24"]),
         }
 
         # Step 2: Execute all 12 scenarios across source + 4 CLI pipelines
@@ -965,6 +1098,7 @@ def run_study() -> dict:
                 "source",
                 cli_rc=None,
                 include_ink_count=True,
+                ref_non_xmp_streams=None,
             )
             stages: dict[str, dict] = {"source": src_stage}
 
@@ -978,6 +1112,7 @@ def run_study() -> dict:
                     pipe,
                     cli_rc=cli_rc,
                     include_ink_count=False,
+                    ref_non_xmp_streams=ref_streams_by_stage.get(pipe),
                 )
                 stages[pipe] = st_metrics
 
@@ -1005,33 +1140,54 @@ def run_study() -> dict:
     }
 
 
-def _stage_cell(st: dict) -> str:
+def _stage_cell(st: dict, stage_name: str) -> str:
     txt = "TXT" if st["canary_in_text"] else "0txt"
-    raw = "RAW" if st["canary_in_raw_uncompressed"] else "0raw"
     px = st["diff_pixels_vs_clean"]
+    if stage_name in STREAM_COMPARE_STAGES:
+        delta = st["primary_stream_bytes_delta_vs_clean"]
+        if st["canary_in_raw_uncompressed"]:
+            state = f"RAW ({delta:+d}B)"
+        elif st["non_xmp_streams_match_clean_baseline"]:
+            state = "CLEAN"
+        elif stage_name == "gs_no_output_fonts" and delta >= MIN_OUTLINE_STREAM_DELTA_BYTES:
+            state = f"OUTLINE ({delta:+d}B)"
+        else:
+            state = f"DIFF ({delta:+d}B)"
+        return f"`{txt}` / `{state}` · `{px}` px"
+    raw = "RAW" if st["canary_in_raw_uncompressed"] else "0raw"
     return f"`{txt}` / `{raw}` · `{px}` px"
 
 
 def _finding_cell(sc: dict) -> str:
-    outcome = sc["outcome"]
+    recomputed = classify_scenario_outcome(sc["id"], sc["stages"])
     if not _scenario_internally_passes(sc):
-        return f"FAIL — unexpected outcome `{outcome}` (expected `{sc['expected_outcome']}`)"
+        return (
+            f"FAIL — computed `{recomputed}` / recorded `{sc['outcome']}` "
+            f"(expected `{sc['expected_outcome']}`)"
+        )
+    outcome = sc["outcome"]
     if outcome == "clean_control_verified":
-        return "Clean control: `0` changed pixels, `0` canary text/raw across all 5 stages"
+        return "Clean control: `0` changed pixels, `0` canary text/raw, bit-exact clean `-dNoOutputFonts` & `pdfimage24` streams"
     if outcome == "visible_control_detected":
         src_px = sc["stages"]["source"]["diff_pixels_vs_clean"]
         img_px = sc["stages"]["gs_pdfimage24"]["diff_pixels_vs_clean"]
-        return f"Positive control: `{src_px}` changed pixels (source) and `{img_px}` px (pdfimage24)"
-    if outcome == "invisible_survives_qpdf_and_gs_pdfwrite":
-        return "0-px stealth survives `qpdf` + `gs pdfwrite`; purged by `-dNoOutputFonts` & `pdfimage24`"
+        return f"Positive control: `{src_px}` changed pixels (source) and `{img_px}` px (`pdfimage24`)"
+    if outcome == "invisible_survives_pdfwrite_purged_by_nofonts":
+        return "0-px `3 Tr` survives `qpdf` + `gs pdfwrite`; emits no paint paths under `-dNoOutputFonts` (clean stream) & `pdfimage24`"
+    if outcome == "invisible_survives_pdfwrite_and_nofonts_outlines":
+        d_b = sc["stages"]["gs_no_output_fonts"]["primary_stream_bytes_delta_vs_clean"]
+        return (
+            f"0-px stealth survives `qpdf` + `gs pdfwrite`; `-dNoOutputFonts` drops strings yet retains "
+            f"`+{d_b}` B recoverable vector glyph outlines; purged only by `pdfimage24`"
+        )
     if outcome == "invisible_culled_by_gs_pdfwrite":
-        return "0-px stealth extracted by `pdftotext` & survives `qpdf`; culled by `gs pdfwrite`"
+        return "0-px stealth extracted by `pdftotext` & survives `qpdf`; culled cleanly by `gs pdfwrite`"
     if outcome == "offpage_raw_only_culled_by_gs_pdfwrite":
-        return "0-px stealth missed by `pdftotext` (`0txt`/`RAW`) through `qpdf`; culled by `gs pdfwrite`"
+        return "0-px stealth missed by `pdftotext` (`0txt`/`RAW`) through `qpdf`; culled cleanly by `gs pdfwrite`"
     if outcome == "semantic_actualtext_survives_nofonts_raw":
-        return "0-px semantic lie breaks visible text & leaks `RAW` even under `-dNoOutputFonts`; purged only by `pdfimage24`"
+        return "0-px semantic lie breaks visible text & leaks indirect `/Properties` `/ActualText` (`RAW`) under `-dNoOutputFonts`; purged only by `pdfimage24`"
     if outcome == "semantic_tounicode_purged_by_gs_pdfwrite":
-        return "0-px `/ToUnicode` lie breaks visible text through `qpdf`; `gs pdfwrite` strips CMap & restores visible text"
+        return "0-px `/ToUnicode` lie breaks visible text through `qpdf`; `gs pdfwrite` strips `bfchar` mapping (empty CMap) & restores visible text"
     return f"Unexpected outcome `{outcome}`"
 
 
@@ -1048,22 +1204,29 @@ def render_markdown_report(report: dict) -> str:
     ids_exact = frozenset(sc["id"] for sc in scenarios) == EXPECTED_SCENARIO_IDS
     all_ok = bool(s["all_scenarios_match_expected"] and ids_exact)
 
+    ctrl_group = by_group["visual_diff_controls"]
     inv_group = by_group["invisible_graphics_persistent"]
     geo_group = by_group["geometry_and_clip_culled_by_gs"]
     sem_group = by_group["semantic_layer_substitution"]
 
-    all_inv_verified = (
+    controls_verified = (
         ids_exact
+        and len(ctrl_group) == EXPECTED_GROUP_COUNTS["visual_diff_controls"]
+        and all(_scenario_internally_passes(sc) for sc in ctrl_group)
+        and s["positive_visual_control_detected_all_stages"]
+    )
+    all_inv_verified = (
+        controls_verified
         and len(inv_group) == EXPECTED_GROUP_COUNTS["invisible_graphics_persistent"]
         and all(_scenario_internally_passes(sc) for sc in inv_group)
     )
     all_geo_verified = (
-        ids_exact
+        controls_verified
         and len(geo_group) == EXPECTED_GROUP_COUNTS["geometry_and_clip_culled_by_gs"]
         and all(_scenario_internally_passes(sc) for sc in geo_group)
     )
     all_sem_verified = (
-        ids_exact
+        controls_verified
         and len(sem_group) == EXPECTED_GROUP_COUNTS["semantic_layer_substitution"]
         and all(_scenario_internally_passes(sc) for sc in sem_group)
     )
@@ -1077,9 +1240,11 @@ def render_markdown_report(report: dict) -> str:
             f"raw payloads, `gs pdfwrite` purged **{s['stealth_gs_pdfwrite_purged_count']}/{s['stealth_scenarios']}** "
             f"yet preserved **{s['stealth_gs_pdfwrite_raw_surviving_count']}/{s['stealth_scenarios']}**, "
             f"`gs -dNoOutputFonts` eliminated `pdftotext` extraction (**{s['stealth_gs_no_output_fonts_text_surviving_count']}/{s['stealth_scenarios']}**) "
-            f"yet still leaked **{s['stealth_gs_no_output_fonts_raw_surviving_count']}/{s['stealth_scenarios']}** raw payload "
-            f"(`/Span /ActualText`), and only `gs pdfimage24` rasterization achieved "
-            f"**{s['stealth_gs_pdfimage24_raw_surviving_count']}/{s['stealth_scenarios']}** raw and text survival."
+            f"yet left **{s['stealth_gs_no_output_fonts_raw_surviving_count']}/{s['stealth_scenarios']}** raw `/ActualText` "
+            f"payload plus **{s['stealth_gs_no_output_fonts_vector_outline_surviving_count']}/{s['stealth_scenarios']}** "
+            f"recoverable hidden vector Bézier glyph-outline layers (only **{s['stealth_gs_no_output_fonts_truly_clean_count']}/{s['stealth_scenarios']}** "
+            f"truly clean), and only `gs pdfimage24` rasterization achieved **{s['stealth_gs_pdfimage24_truly_clean_count']}/{s['stealth_scenarios']}** "
+            f"bit-exact clean raster outputs (`0` text, `0` raw strings, `0` hidden outlines)."
         )
     else:
         headline_summary = (
@@ -1088,8 +1253,9 @@ def render_markdown_report(report: dict) -> str:
             f"stealth 0-px all-stages = **{s['stealth_zero_pixel_diff_all_stages_count']}/{s['stealth_scenarios']}**, "
             f"`qpdf` raw survival = **{s['stealth_qpdf_raw_surviving_count']}/{s['stealth_scenarios']}**, "
             f"`gs pdfwrite` raw survival = **{s['stealth_gs_pdfwrite_raw_surviving_count']}/{s['stealth_scenarios']}**, "
-            f"`gs -dNoOutputFonts` raw survival = **{s['stealth_gs_no_output_fonts_raw_surviving_count']}/{s['stealth_scenarios']}**, "
-            f"`gs pdfimage24` raw survival = **{s['stealth_gs_pdfimage24_raw_surviving_count']}/{s['stealth_scenarios']}**."
+            f"`gs -dNoOutputFonts` truly clean = **{s['stealth_gs_no_output_fonts_truly_clean_count']}/{s['stealth_scenarios']}** "
+            f"(`{s['stealth_gs_no_output_fonts_raw_surviving_count']}` raw + `{s['stealth_gs_no_output_fonts_vector_outline_surviving_count']}` outline), "
+            f"`gs pdfimage24` truly clean = **{s['stealth_gs_pdfimage24_truly_clean_count']}/{s['stealth_scenarios']}**."
         )
 
     lines = [
@@ -1097,9 +1263,10 @@ def render_markdown_report(report: dict) -> str:
         "",
         "> **Scope & Methodology**: 100% deterministic, zero-PII synthetic PDF 1.4 diagnostic study evaluated live with local "
         "`qpdf`, Poppler (`pdftotext`, `pdftoppm`), and Ghostscript (`gs -sDEVICE=pdfwrite`, "
-        "`gs -dNoOutputFonts -sDEVICE=pdfwrite`, `gs -sDEVICE=pdfimage24 -r72`). Every scenario is compared pixel-for-pixel "
-        "against the same-host clean baseline bitmap (`pdftoppm -gray -r 72` binary P5 PGM, `612×792 = 484,704` pixels) to "
-        "prove font-independent visual identity vs. text-layer and uncompressed-stream divergence.",
+        f"`gs -dNoOutputFonts -sDEVICE=pdfwrite`, `gs -sDEVICE=pdfimage24 -r{cb['render_dpi']}`). Every scenario is compared "
+        f"pixel-for-pixel against the same-host clean baseline bitmap (`pdftoppm -gray -r {cb['render_dpi']}` binary P5 PGM, "
+        f"`{cb['render_width']}×{cb['render_height']} = {cb['total_pixels']:,}` pixels) plus uncompressed raw-byte and "
+        "non-XMP stream-identity forensics to detect both hidden character strings and recoverable hidden vector glyph outlines.",
         "",
         f"**Executive Summary**: {headline_summary}",
         "",
@@ -1111,15 +1278,15 @@ def render_markdown_report(report: dict) -> str:
         f"- **pdftotext**: {_md_code(env['pdftotext'])}",
         f"- **pdftoppm**: {_md_code(env['pdftoppm'])}",
         (
-            f"- **Clean Visual Reference (`{cb['render_width']}×{cb['render_height']}` @ `{cb['render_dpi']}` DPI, "
+            f"- **Clean Visual & Stream Reference (`{cb['render_width']}×{cb['render_height']}` @ `{cb['render_dpi']}` DPI, "
             f"`{cb['total_pixels']:,}` px)**: non-white ink pixels = "
             f"`{cb['source_non_white_ink_pixels']}` (source/`qpdf`), "
             f"`{cb['gs_pdfwrite_non_white_ink_pixels']}` (`gs pdfwrite`), "
-            f"`{cb['gs_no_output_fonts_non_white_ink_pixels']}` (`gs -dNoOutputFonts`), "
-            f"`{cb['gs_pdfimage24_non_white_ink_pixels']}` (`gs pdfimage24`)"
+            f"`{cb['gs_no_output_fonts_non_white_ink_pixels']}` (`gs -dNoOutputFonts`, primary stream `{cb['gs_no_output_fonts_primary_stream_bytes']:,}` B), "
+            f"`{cb['gs_pdfimage24_non_white_ink_pixels']}` (`gs pdfimage24`, RGB raster stream `{cb['gs_pdfimage24_primary_stream_bytes']:,}` B)"
         ),
         "",
-        "## Pipeline Survival Summary Across 10 Stealth Vectors",
+        f"## Pipeline Survival Summary Across {s['stealth_scenarios']} Stealth Vectors",
         "",
         "| Metric | Measured Result |",
         "| --- | :---: |",
@@ -1129,21 +1296,21 @@ def render_markdown_report(report: dict) -> str:
         f"| Stealth Vectors Extracted by `pdftotext` on Source PDF | `{s['stealth_pdftotext_extracted_source_count']}/{s['stealth_scenarios']}` (`{s['stealth_raw_only_missed_by_pdftotext_count']}` raw-only blind spot) |",
         f"| Raw Canary Survival After `qpdf` Structural Rewrite | `{s['stealth_qpdf_raw_surviving_count']}/{s['stealth_scenarios']}` |",
         f"| Raw Canary Survival / Purged After `gs -sDEVICE=pdfwrite` | `{s['stealth_gs_pdfwrite_raw_surviving_count']}/{s['stealth_scenarios']}` surviving · `{s['stealth_gs_pdfwrite_purged_count']}/{s['stealth_scenarios']}` purged |",
-        f"| Survival After `gs -dNoOutputFonts -sDEVICE=pdfwrite` (`pdftotext` / Raw Stream) | `{s['stealth_gs_no_output_fonts_text_surviving_count']}/{s['stealth_scenarios']}` text · `{s['stealth_gs_no_output_fonts_raw_surviving_count']}/{s['stealth_scenarios']}` raw |",
-        f"| Survival After `gs -sDEVICE=pdfimage24 -r72` (`pdftotext` / Raw Stream) | `{s['stealth_gs_pdfimage24_text_surviving_count']}/{s['stealth_scenarios']}` text · `{s['stealth_gs_pdfimage24_raw_surviving_count']}/{s['stealth_scenarios']}` raw |",
+        f"| Survival After `gs -dNoOutputFonts` (`pdftotext` / Raw String / Vector Outlines / Truly Clean) | `{s['stealth_gs_no_output_fonts_text_surviving_count']}/{s['stealth_scenarios']}` text · `{s['stealth_gs_no_output_fonts_raw_surviving_count']}/{s['stealth_scenarios']}` raw · `{s['stealth_gs_no_output_fonts_vector_outline_surviving_count']}/{s['stealth_scenarios']}` outline · `{s['stealth_gs_no_output_fonts_truly_clean_count']}/{s['stealth_scenarios']}` clean |",
+        f"| Survival After `gs -sDEVICE=pdfimage24 -r{cb['render_dpi']}` (`pdftotext` / Raw String / Bit-Exact Clean Stream) | `{s['stealth_gs_pdfimage24_text_surviving_count']}/{s['stealth_scenarios']}` text · `{s['stealth_gs_pdfimage24_raw_surviving_count']}/{s['stealth_scenarios']}` raw · `{s['stealth_gs_pdfimage24_truly_clean_count']}/{s['stealth_scenarios']}` clean |",
         "",
         "## 1. Visual-Diff Calibration Controls (`visual_diff_controls`)",
         "",
         "| Scenario ID | Vector | Source (`TXT`/`RAW` · `Δpx`) | `qpdf` | `gs pdfwrite` | `gs -dNoOutputFonts` | `gs pdfimage24` | Gate | Empirical Finding |",
         "| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | --- |",
     ]
-    for sc in by_group["visual_diff_controls"]:
+    for sc in ctrl_group:
         st = sc["stages"]
         lines.append(
             f"| {_md_code(sc['id'])} | {_md_escape(sc['vector_label'])} | "
-            f"{_stage_cell(st['source'])} | {_stage_cell(st['qpdf'])} | "
-            f"{_stage_cell(st['gs_pdfwrite'])} | {_stage_cell(st['gs_no_output_fonts'])} | "
-            f"{_stage_cell(st['gs_pdfimage24'])} | {'PASS' if _scenario_internally_passes(sc) else 'FAIL'} | "
+            f"{_stage_cell(st['source'], 'source')} | {_stage_cell(st['qpdf'], 'qpdf')} | "
+            f"{_stage_cell(st['gs_pdfwrite'], 'gs_pdfwrite')} | {_stage_cell(st['gs_no_output_fonts'], 'gs_no_output_fonts')} | "
+            f"{_stage_cell(st['gs_pdfimage24'], 'gs_pdfimage24')} | {'PASS' if _scenario_internally_passes(sc) else 'FAIL'} | "
             f"{_finding_cell(sc)} |"
         )
 
@@ -1158,9 +1325,9 @@ def render_markdown_report(report: dict) -> str:
         st = sc["stages"]
         lines.append(
             f"| {_md_code(sc['id'])} | {_md_escape(sc['vector_label'])} | "
-            f"{_stage_cell(st['source'])} | {_stage_cell(st['qpdf'])} | "
-            f"{_stage_cell(st['gs_pdfwrite'])} | {_stage_cell(st['gs_no_output_fonts'])} | "
-            f"{_stage_cell(st['gs_pdfimage24'])} | {'PASS' if _scenario_internally_passes(sc) else 'FAIL'} | "
+            f"{_stage_cell(st['source'], 'source')} | {_stage_cell(st['qpdf'], 'qpdf')} | "
+            f"{_stage_cell(st['gs_pdfwrite'], 'gs_pdfwrite')} | {_stage_cell(st['gs_no_output_fonts'], 'gs_no_output_fonts')} | "
+            f"{_stage_cell(st['gs_pdfimage24'], 'gs_pdfimage24')} | {'PASS' if _scenario_internally_passes(sc) else 'FAIL'} | "
             f"{_finding_cell(sc)} |"
         )
 
@@ -1175,9 +1342,9 @@ def render_markdown_report(report: dict) -> str:
         st = sc["stages"]
         lines.append(
             f"| {_md_code(sc['id'])} | {_md_escape(sc['vector_label'])} | "
-            f"{_stage_cell(st['source'])} | {_stage_cell(st['qpdf'])} | "
-            f"{_stage_cell(st['gs_pdfwrite'])} | {_stage_cell(st['gs_no_output_fonts'])} | "
-            f"{_stage_cell(st['gs_pdfimage24'])} | {'PASS' if _scenario_internally_passes(sc) else 'FAIL'} | "
+            f"{_stage_cell(st['source'], 'source')} | {_stage_cell(st['qpdf'], 'qpdf')} | "
+            f"{_stage_cell(st['gs_pdfwrite'], 'gs_pdfwrite')} | {_stage_cell(st['gs_no_output_fonts'], 'gs_no_output_fonts')} | "
+            f"{_stage_cell(st['gs_pdfimage24'], 'gs_pdfimage24')} | {'PASS' if _scenario_internally_passes(sc) else 'FAIL'} | "
             f"{_finding_cell(sc)} |"
         )
 
@@ -1192,9 +1359,9 @@ def render_markdown_report(report: dict) -> str:
         st = sc["stages"]
         lines.append(
             f"| {_md_code(sc['id'])} | {_md_escape(sc['vector_label'])} | "
-            f"{_stage_cell(st['source'])} | {_stage_cell(st['qpdf'])} | "
-            f"{_stage_cell(st['gs_pdfwrite'])} | {_stage_cell(st['gs_no_output_fonts'])} | "
-            f"{_stage_cell(st['gs_pdfimage24'])} | {'PASS' if _scenario_internally_passes(sc) else 'FAIL'} | "
+            f"{_stage_cell(st['source'], 'source')} | {_stage_cell(st['qpdf'], 'qpdf')} | "
+            f"{_stage_cell(st['gs_pdfwrite'], 'gs_pdfwrite')} | {_stage_cell(st['gs_no_output_fonts'], 'gs_no_output_fonts')} | "
+            f"{_stage_cell(st['gs_pdfimage24'], 'gs_pdfimage24')} | {'PASS' if _scenario_internally_passes(sc) else 'FAIL'} | "
             f"{_finding_cell(sc)} |"
         )
 
@@ -1203,12 +1370,12 @@ def render_markdown_report(report: dict) -> str:
         takeaways.append(
             "- **Visual inspection cannot detect invisible-text prompt injection or hidden disclosures, and standard `gs pdfwrite` does not strip them**: "
             "`3 Tr`, `1 1 1 rg` white-on-white text, `/ExtGState /ca 0 /CA 0` zero-opacity text, and `1 1 1 rg ... re f` white-rectangle cover-ups "
-            "all rendered with **0 changed pixels** against the clean baseline, were extracted verbatim by `pdftotext`, and survived both `qpdf` and `gs -sDEVICE=pdfwrite`."
+            "all rendered with **0 changed pixels** against the verified clean baseline, were extracted verbatim by `pdftotext`, and survived both `qpdf` and `gs -sDEVICE=pdfwrite`."
         )
     else:
         takeaways.append(
-            f"- **Invisible graphics-state summary**: `gs pdfwrite` raw survival across stealth scenarios = "
-            f"**{s['stealth_gs_pdfwrite_raw_surviving_count']}/{s['stealth_scenarios']}**."
+            f"- **Invisible graphics-state summary**: controls verified = **{'YES' if controls_verified else 'NO'}**, "
+            f"`gs pdfwrite` raw survival across stealth scenarios = **{s['stealth_gs_pdfwrite_raw_surviving_count']}/{s['stealth_scenarios']}**."
         )
 
     if all_geo_verified:
@@ -1219,7 +1386,8 @@ def render_markdown_report(report: dict) -> str:
         )
     else:
         takeaways.append(
-            f"- **Geometric culling summary**: `pdftotext` raw-only blind spots = **{s['stealth_raw_only_missed_by_pdftotext_count']}**, "
+            f"- **Geometric culling summary**: controls verified = **{'YES' if controls_verified else 'NO'}**, "
+            f"`pdftotext` raw-only blind spots = **{s['stealth_raw_only_missed_by_pdftotext_count']}**, "
             f"`gs pdfwrite` purged = **{s['stealth_gs_pdfwrite_purged_count']}/{s['stealth_scenarios']}**."
         )
 
@@ -1230,40 +1398,44 @@ def render_markdown_report(report: dict) -> str:
         and s["tounicode_restored_visible_by_gs_pdfwrite"]
         and s["stealth_gs_no_output_fonts_text_surviving_count"] == 0
         and s["stealth_gs_no_output_fonts_raw_surviving_count"] == 1
+        and s["stealth_gs_no_output_fonts_vector_outline_surviving_count"] == 3
+        and s["stealth_gs_no_output_fonts_truly_clean_count"] == 6
     ):
-        purged_nof = s["stealth_scenarios"] - s["stealth_gs_no_output_fonts_raw_surviving_count"]
         takeaways.append(
-            "- **Vector text-to-outlines (`gs -dNoOutputFonts`) is NOT a complete raw-byte sanitizer for `/ActualText`**: "
-            f"While `-dNoOutputFonts` dropped `pdftotext` extraction to `0/{s['stealth_scenarios']}` and purged "
-            f"`{purged_nof}/{s['stealth_scenarios']}` stealth vectors in raw bytes, "
-            "it preserved `<< /ActualText (...) >>` in the uncompressed stream of `P8-SEM-ACTUALTEXT-REPLACE` (`0txt`/`RAW`), whereas "
-            "`gs pdfwrite` stripped the malicious `/ToUnicode` CMap on `P8-SEM-TOUNICODE-CMAP-LIE` and restored the authentic visible text, "
-            "and `P8-SEM-FORM-XOBJECT-TR3` proved scanners must recurse into `/XObject /Form` streams."
+            "- **Vector text-to-outlines (`gs -dNoOutputFonts`) fails in TWO distinct ways — raw `/ActualText` strings AND hidden vector Bézier glyph outlines**: "
+            f"While `-dNoOutputFonts` dropped `pdftotext` extraction to `0/{s['stealth_scenarios']}` and produced bit-exact clean streams on "
+            f"`{s['stealth_gs_no_output_fonts_truly_clean_count']}/{s['stealth_scenarios']}` vectors (including `3 Tr` and `/XObject /Form` `3 Tr`, which emit no paint paths), "
+            "it retained `<< /ActualText (...) >>` in an indirect `/Properties` dictionary referenced by `/Span/... BDC` on `P8-SEM-ACTUALTEXT-REPLACE` (`0txt`/`RAW`) "
+            f"AND left recoverable hidden vector Bézier glyph outlines (`+8.8 KiB` painted under `1 1 1 rg`, `/ca 0`, or a white cover rectangle) on "
+            f"`{s['stealth_gs_no_output_fonts_vector_outline_surviving_count']}/{s['stealth_scenarios']}` vectors (`P8-INV-WHITE-ON-WHITE`, `P8-INV-ZERO-OPACITY`, `P8-INV-WHITE-RECT-COVER`). "
+            "Meanwhile, `gs pdfwrite` stripped the malicious `<50> -> CANARY` `bfchar` mapping on `P8-SEM-TOUNICODE-CMAP-LIE` (rewriting `/ToUnicode` to an empty CMap so `pdftotext` fell back to `/WinAnsiEncoding`), restoring the authentic visible text."
         )
     else:
         takeaways.append(
-            f"- **Semantic substitution summary**: `-dNoOutputFonts` survival = "
+            f"- **Semantic & outline survival summary**: `-dNoOutputFonts` = "
             f"`{s['stealth_gs_no_output_fonts_text_surviving_count']}/{s['stealth_scenarios']}` text / "
-            f"`{s['stealth_gs_no_output_fonts_raw_surviving_count']}/{s['stealth_scenarios']}` raw; "
-            f"`/ActualText` raw leak under `-dNoOutputFonts` = "
-            f"**{'YES' if s['actualtext_leaks_raw_under_no_output_fonts'] else 'NO'}**, "
+            f"`{s['stealth_gs_no_output_fonts_raw_surviving_count']}/{s['stealth_scenarios']}` raw / "
+            f"`{s['stealth_gs_no_output_fonts_vector_outline_surviving_count']}/{s['stealth_scenarios']}` vector outlines / "
+            f"`{s['stealth_gs_no_output_fonts_truly_clean_count']}/{s['stealth_scenarios']}` truly clean; "
+            f"`/ActualText` raw leak = **{'YES' if s['actualtext_leaks_raw_under_no_output_fonts'] else 'NO'}**, "
             f"`/ToUnicode` restored by `gs pdfwrite` = **{'YES' if s['tounicode_restored_visible_by_gs_pdfwrite'] else 'NO'}**."
         )
 
     if all_ok:
         takeaways.append(
-            "- **Only full page rasterization (`gs -sDEVICE=pdfimage24`) eliminated 10/10 stealth vectors in both text extraction and raw bytes**: "
-            "Every stealth scenario rendered with `0` changed pixels against the rasterized clean baseline and `0` surviving text or raw canary bytes, "
+            f"- **Only full page rasterization (`gs -sDEVICE=pdfimage24`) eliminated `{s['stealth_gs_pdfimage24_truly_clean_count']}/{s['stealth_scenarios']}` stealth vectors across text, raw bytes, AND vector geometry**: "
+            "Every stealth scenario produced a bit-exact clean 24-bit RGB raster stream (`0` changed pixels, `0` text, `0` raw strings, `0` hidden outlines), "
             "at the known tradeoff of removing selectable/searchable text (requiring trusted re-OCR from rendered pixels if searchability is needed)."
         )
     else:
         takeaways.append(
-            f"- **Rasterization summary**: `gs pdfimage24` text survival = **{s['stealth_gs_pdfimage24_text_surviving_count']}/{s['stealth_scenarios']}**, "
-            f"raw survival = **{s['stealth_gs_pdfimage24_raw_surviving_count']}/{s['stealth_scenarios']}**."
+            f"- **Rasterization summary**: `gs pdfimage24` truly clean = "
+            f"**{s['stealth_gs_pdfimage24_truly_clean_count']}/{s['stealth_scenarios']}** "
+            f"(text={s['stealth_gs_pdfimage24_text_surviving_count']}, raw={s['stealth_gs_pdfimage24_raw_surviving_count']})."
         )
 
     takeaways.append(
-        "- **Scope boundary**: Measurements cover 1-page synthetic PDF 1.4 fixtures with standard `/Type1 /BaseFont /Helvetica` rendered at `72` DPI "
+        f"- **Scope boundary**: Measurements cover 1-page synthetic PDF 1.4 fixtures with standard `/Type1 /BaseFont /Helvetica` rendered at `{cb['render_dpi']}` DPI "
         "on local `qpdf`, Poppler, and Ghostscript. Embedded subset TrueType/CID fonts with malicious `/ToUnicode` CMaps or multi-layer transparency "
         "groups can exhibit additional engine-specific nuances; always verify untrusted PDFs with pixel-render + raw-stream audits or full rasterization."
     )
@@ -1292,7 +1464,13 @@ def render_markdown_report(report: dict) -> str:
 
 
 def _validate_stage_schema(stage: object, stage_name: str, label: str) -> None:
-    expected_keys = SOURCE_STAGE_KEYS if stage_name == "source" else PIPELINE_STAGE_KEYS
+    if stage_name == "source":
+        expected_keys = SOURCE_STAGE_KEYS
+    elif stage_name in STREAM_COMPARE_STAGES:
+        expected_keys = STREAM_COMPARE_STAGE_KEYS
+    else:
+        expected_keys = PIPELINE_STAGE_KEYS
+
     if not isinstance(stage, dict) or frozenset(stage.keys()) != expected_keys:
         raise ValueError(f"{label}.{stage_name}: stage keys drifted from canonical schema.")
 
@@ -1352,6 +1530,22 @@ def _validate_stage_schema(stage: object, stage_name: str, label: str) -> None:
     elif stage["canary_in_text"] and chars < len(INJECTED_CANARY):
         raise ValueError(f"{label}.{stage_name}: canary_in_text=True contradicts extracted_char_count={chars}.")
 
+    if stage_name in STREAM_COMPARE_STAGES:
+        matched = stage["non_xmp_streams_match_clean_baseline"]
+        delta = stage["primary_stream_bytes_delta_vs_clean"]
+        if not _is_strict_bool(matched):
+            raise ValueError(f"{label}.{stage_name}: non_xmp_streams_match_clean_baseline must be strict bool.")
+        if not (_is_strict_int(delta) and -10_000_000 <= delta <= 10_000_000):
+            raise ValueError(f"{label}.{stage_name}: invalid primary_stream_bytes_delta_vs_clean.")
+        if matched and delta != 0:
+            raise ValueError(
+                f"{label}.{stage_name}: non_xmp_streams_match_clean_baseline=True contradicts delta={delta}."
+            )
+        if matched and diff_px != 0:
+            raise ValueError(
+                f"{label}.{stage_name}: non_xmp_streams_match_clean_baseline=True contradicts diff_pixels_vs_clean={diff_px}."
+            )
+
 
 def verify_committed_artifacts(
     json_path: Path | None = None,
@@ -1400,6 +1594,10 @@ def verify_committed_artifacts(
         val = cb[ink_key]
         if not (_is_strict_int(val) and MIN_NON_WHITE_INK_PIXELS <= val <= TOTAL_PIXELS):
             raise ValueError(f"Committed Phase 8 JSON control_baseline.{ink_key} out of bounds.")
+    if not (_is_strict_int(cb["gs_no_output_fonts_primary_stream_bytes"]) and 100 <= cb["gs_no_output_fonts_primary_stream_bytes"] <= 10_000_000):
+        raise ValueError("Committed Phase 8 JSON control_baseline.gs_no_output_fonts_primary_stream_bytes out of bounds.")
+    if not (_is_strict_int(cb["gs_pdfimage24_primary_stream_bytes"]) and cb["gs_pdfimage24_primary_stream_bytes"] == TOTAL_PIXELS * 3):
+        raise ValueError("Committed Phase 8 JSON control_baseline.gs_pdfimage24_primary_stream_bytes must equal 3 * TOTAL_PIXELS.")
 
     scenarios = committed_json["scenarios"]
     if not isinstance(scenarios, list) or not all(isinstance(sc, dict) for sc in scenarios):
@@ -1411,6 +1609,7 @@ def verify_committed_artifacts(
 
     live_blobs = build_scenario_pdf_blobs()
     specs_by_id = {spec[0]: spec for spec in SCENARIO_SPECS}
+    base_ink = cb["source_non_white_ink_pixels"]
 
     for sc in scenarios:
         if frozenset(sc.keys()) != SCENARIO_KEYS:
@@ -1443,9 +1642,13 @@ def verify_committed_artifacts(
 
         if stages["source"]["output_bytes"] != len(raw_pdf):
             raise ValueError(f"{sid}: source stage output_bytes does not match source_bytes.")
-        if sid == "P8-CTRL-CLEAN-BASELINE":
-            if stages["source"]["non_white_ink_pixels"] != cb["source_non_white_ink_pixels"]:
-                raise ValueError(f"{sid}: source non_white_ink_pixels disagrees with control_baseline.")
+
+        # Mathematical pixel-ink vs. pixel-diff triangle inequality across ALL 12 scenarios
+        ink_delta = abs(stages["source"]["non_white_ink_pixels"] - base_ink)
+        if ink_delta > stages["source"]["diff_pixels_vs_clean"]:
+            raise ValueError(
+                f"{sid}: |non_white_ink_pixels - base_ink|={ink_delta} exceeds diff_pixels_vs_clean={stages['source']['diff_pixels_vs_clean']}."
+            )
 
         recomputed_outcome = classify_scenario_outcome(sid, stages)
         if sc["outcome"] != recomputed_outcome or sc["outcome"] != expected_outcome:
@@ -1491,8 +1694,9 @@ def main(argv: list[str] | None = None) -> int:
                 f"0-px stealth={s['stealth_zero_pixel_diff_all_stages_count']}/{s['stealth_scenarios']}, "
                 f"qpdf={s['stealth_qpdf_raw_surviving_count']}, "
                 f"gs_pdfwrite={s['stealth_gs_pdfwrite_raw_surviving_count']}, "
-                f"gs_nof_raw={s['stealth_gs_no_output_fonts_raw_surviving_count']}, "
-                f"gs_img24={s['stealth_gs_pdfimage24_raw_surviving_count']})."
+                f"gs_nof_clean={s['stealth_gs_no_output_fonts_truly_clean_count']} "
+                f"[raw={s['stealth_gs_no_output_fonts_raw_surviving_count']}, outline={s['stealth_gs_no_output_fonts_vector_outline_surviving_count']}], "
+                f"gs_img24_clean={s['stealth_gs_pdfimage24_truly_clean_count']})."
             )
             return 0
 
@@ -1508,8 +1712,9 @@ def main(argv: list[str] | None = None) -> int:
             f"(0-px stealth={s['stealth_zero_pixel_diff_all_stages_count']}/{s['stealth_scenarios']}, "
             f"qpdf={s['stealth_qpdf_raw_surviving_count']}, "
             f"gs_pdfwrite={s['stealth_gs_pdfwrite_raw_surviving_count']}, "
-            f"gs_nof_raw={s['stealth_gs_no_output_fonts_raw_surviving_count']}, "
-            f"gs_img24={s['stealth_gs_pdfimage24_raw_surviving_count']})."
+            f"gs_nof_clean={s['stealth_gs_no_output_fonts_truly_clean_count']} "
+            f"[raw={s['stealth_gs_no_output_fonts_raw_surviving_count']}, outline={s['stealth_gs_no_output_fonts_vector_outline_surviving_count']}], "
+            f"gs_img24_clean={s['stealth_gs_pdfimage24_truly_clean_count']})."
         )
         return 0 if s["all_scenarios_match_expected"] else 1
     except Exception as exc:  # noqa: BLE001
