@@ -643,6 +643,166 @@ class PdfSanitizationPipelineStudyTests(unittest.TestCase):
                 self.assertTrue(p4._canary_in_bytes(comment_stream_pdf, "SYNTH-P4-INCR-01"))
                 self.assertTrue(p4._canary_in_bytes(b"1 0 obj << /Length " + str(len(flate_with_inner_es)).encode("ascii") + b" /Filter /FlateDecode >> % c\nstream\n" + flate_with_inner_es + b"\rendstream]", "SYNTH-P4-INCR-01"))
 
+                # R6 P1-1 (a): Zero ReDoS on `%` comment banners/lines & zero mid-comment token leaks
+                for redos_name, redos_buf in (
+                    ("pct_banner_50k", b"1 " + b"%" * 50_000 + b"X"),
+                    ("pct_lines_5k", b"% 1\n" * 5_000 + b"X"),
+                    ("digits_20k", b"1 " * 20_000 + b"X"),
+                ):
+                    t_rd = time.monotonic()
+                    self.assertFalse(p4._canary_in_bytes(redos_buf, "SYNTH-P4-NOT-THERE"))
+                    self.assertLess(time.monotonic() - t_rd, 0.5, f"ReDoS check {redos_name} exceeded linear budget")
+                self.assertIsNone(p4._match_indirect_ref(b"1 % comment mentioning 0 R\n", 0))
+                self.assertEqual(p4._index_indirect_int_objects_lexically(b"1 % comment: 0 obj 999 endobj\n"), {})
+
+                # R6 P1-1 (b): Indirect `/Length` string-spoofing stream-swallowing bypass (`qpdf --check` valid)
+                big_img_pixels = zlib.compress(b"\x5c\x28\x33" * 2000)
+                swallow_rev1 = zlib.compress(b"BT /F1 12 Tf 72 720 Td [(Public Draft - SYN) -15 (TH-P4-INCR-01)] TJ ET")
+                # Build PDF where Obj 5 is a >4KB image with `/Length 6 0 R`, Obj 7 is orphaned Rev-1 Flate stream,
+                # and Info `/Title` contains `(Report 6 0 obj <span_to_obj7_endstream> endobj)`
+                base_swallow_objs = {
+                    1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                    2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 8 0 R >>",
+                    4: p4.BASE_FONT,
+                    5: (
+                        b"<< /Type /XObject /Subtype /Image /Width 50 /Height 40 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Length 6 0 R /Filter /FlateDecode >>\nstream\n"
+                        + big_img_pixels
+                        + b"\nendstream"
+                    ),
+                    6: str(len(big_img_pixels)).encode("ascii"),
+                    7: f"<< /Length {len(swallow_rev1)} /Filter /FlateDecode >>\nstream\n".encode("ascii")
+                    + swallow_rev1
+                    + b"\nendstream",
+                    8: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Public Final Report) Tj ET"),
+                    9: b"<< /Title (placeholder) >>",
+                }
+                probe_swallow = p4._build_pdf(base_swallow_objs, 1, info_obj=9)
+                im_stream_start = probe_swallow.index(b"stream\n", probe_swallow.index(b"5 0 obj")) + len(b"stream\n")
+                obj7_endstream = probe_swallow.index(b"\nendstream", probe_swallow.index(b"7 0 obj"))
+                forged_span = obj7_endstream - im_stream_start
+                base_swallow_objs[9] = f"<< /Title (Report 6 0 obj {forged_span} endobj) >>".encode("ascii")
+                swallow_pdf = p4._build_pdf(base_swallow_objs, 1, info_obj=9)
+                swallow_path = tdp / "swallow.pdf"
+                swallow_path.write_bytes(swallow_pdf)
+                swallow_insp = p4._inspect_pdf_file(
+                    swallow_path,
+                    tdp / "swallow.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-INCR-01",
+                    visible_text="Public Final Report",
+                    input_bytes=len(swallow_pdf),
+                )
+                self.assertTrue(swallow_insp["qpdf_valid"])
+                self.assertEqual(swallow_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
+
+                # R6 P1-2 (a): `/Type /XRef /Subtype /Form /Size 1 /W [1 2 1]` spoofing on `/AP /R` rollover stream
+                xref_ap_payload = zlib.compress(
+                    b"% " + b"A" * 5000 + b"\nBT /F1 12 Tf 0 0 Td [(SYN) -250 (TH-P4-ANNOT-05)] TJ ET"
+                )
+                xref_ap_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R /Annots [6 0 R] >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Public Final Report) Tj ET"),
+                        6: b"<< /Type /Annot /Subtype /Stamp /Rect [72 640 272 665] /AP << /N 7 0 R /R 8 0 R >> >>",
+                        7: p4._stream_obj(b"q Q", "/Type /XObject /Subtype /Form /BBox [0 0 200 25]"),
+                        8: (
+                            f"<< /Type /XRef /Subtype /Form /BBox [0 0 200 25] /Resources << /Font << /F1 4 0 R >> >> /Size 1 /W [1 2 1] /Filter /FlateDecode /Length {len(xref_ap_payload)} >>\nstream\n".encode("ascii")
+                            + xref_ap_payload
+                            + b"\nendstream"
+                        ),
+                    },
+                    1,
+                )
+                xref_ap_path = tdp / "xref_ap.pdf"
+                xref_ap_path.write_bytes(xref_ap_pdf)
+                xref_ap_insp = p4._inspect_pdf_file(
+                    xref_ap_path,
+                    tdp / "xref_ap.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-ANNOT-05",
+                    visible_text="Public Final Report",
+                    input_bytes=len(xref_ap_pdf),
+                )
+                self.assertTrue(xref_ap_insp["qpdf_valid"])
+                self.assertTrue(xref_ap_insp["canary_detected"])
+                self.assertIn("raw_pdf", xref_ap_insp["detection_channels"])
+
+                # R6 P1-2 (b): `/Type /ObjStm` protection after `qpdf_rewrite` on >4KB `/OpenAction /JS` spoofing `/Subtype /Image`
+                big_js_payload = zlib.compress(b"// " + b"x" * 5000 + b"\napp.alert('\\123YNTH-P4-JS-11');")
+                objstm_js_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /JavaScript /JS 6 0 R >> >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Public Final Report) Tj ET"),
+                        6: (
+                            f"<< /Subtype /Image /Width 100 /Height 100 /BitsPerComponent 8 /Length {len(big_js_payload)} /Filter /FlateDecode >>\nstream\n".encode("ascii")
+                            + big_js_payload
+                            + b"\nendstream"
+                        ),
+                    },
+                    1,
+                )
+                objstm_in = tdp / "objstm_js_in.pdf"
+                objstm_out = tdp / "objstm_js_out.pdf"
+                objstm_in.write_bytes(objstm_js_pdf)
+                import subprocess as _subprocess
+
+                rc_rw = _subprocess.run(
+                    [
+                        qpdf_bin,
+                        "--object-streams=generate",
+                        "--recompress-flate",
+                        "--remove-unreferenced-resources=yes",
+                        str(objstm_in),
+                        str(objstm_out),
+                    ],
+                    capture_output=True,
+                    check=False,
+                ).returncode
+                self.assertEqual(rc_rw, 0)
+                self.assertIn(b"/ObjStm", objstm_out.read_bytes())
+                objstm_insp = p4._inspect_pdf_file(
+                    objstm_out,
+                    tdp / "objstm_js_out.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-JS-11",
+                    visible_text="Public Final Report",
+                    input_bytes=len(objstm_js_pdf),
+                )
+                self.assertTrue(objstm_insp["qpdf_valid"])
+                self.assertEqual(objstm_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
+
+                # R6 P1-2 (c): Small (<4KB) unreferenced orphaned stream spoofing full `/Subtype /Image` is still tokenized
+                tiny_spoof_flate = zlib.compress(b"BT [(SYN) -250 (TH-P4-INCR-01)] TJ ET")
+                tiny_spoof_pdf = (
+                    b"%PDF-1.7\n1 0 obj << /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /Filter /FlateDecode /Length "
+                    + str(len(tiny_spoof_flate)).encode("ascii")
+                    + b" >>\nstream\n"
+                    + tiny_spoof_flate
+                    + b"\nendstream\nendobj\n"
+                )
+                self.assertTrue(p4._canary_in_bytes(tiny_spoof_pdf, "SYNTH-P4-INCR-01"))
+
+                # R6 P2-1: Uncompressed stream declaring fake `/Filter /FlateDecode` still runs `_tokens_match_canary`
+                fake_flate_raw = b"BT [(SYN) -250 (TH-P4-INCR-01)] TJ ET"
+                fake_flate_pdf = (
+                    b"%PDF-1.7\n1 0 obj << /Filter /FlateDecode /Length "
+                    + str(len(fake_flate_raw)).encode("ascii")
+                    + b" >>\nstream\n"
+                    + fake_flate_raw
+                    + b"\nendstream\nendobj\n"
+                )
+                self.assertTrue(p4._canary_in_bytes(fake_flate_pdf, "SYNTH-P4-INCR-01"))
+
     def test_markdown_and_summary_dynamically_reflect_case_mutations(self):
         committed = p4.verify_committed_artifacts()
         mutated = copy.deepcopy(committed["fixtures"])
