@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zlib
 from pathlib import Path
@@ -210,6 +211,109 @@ class PdfSanitizationPipelineStudyTests(unittest.TestCase):
                 self.assertTrue(tj_insp["canary_detected"])
                 self.assertIn("pdftotext", tj_insp["detection_channels"])
                 self.assertIn("qdf_expanded", tj_insp["detection_channels"])
+
+                # R3 P1-1 (A): Binary /Subtype /Image XObjects containing 0x28 '(' and 0x29 ')' bracketing
+                # an orphaned incremental Rev-1 kerning-split TJ canary must NOT hide the canary!
+                im1 = p4._stream_obj(
+                    b"\x28\x80\x80" * 10,
+                    "/Type /XObject /Subtype /Image /Width 10 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8",
+                )
+                im2 = p4._stream_obj(
+                    b"\x29\x80\x80" * 10,
+                    "/Type /XObject /Subtype /Image /Width 10 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8",
+                )
+                bracketed_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: (
+                            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                            b"/Resources << /Font << /F1 4 0 R >> /XObject << /Im1 5 0 R /Im2 7 0 R >> >> "
+                            b"/Contents 6 0 R >>"
+                        ),
+                        4: p4.BASE_FONT,
+                        5: im1,
+                        6: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td [(Public Draft - SYN) -15 (TH-P4-INCR-01)] TJ ET"),
+                        7: im2,
+                    },
+                    1,
+                    incremental=(
+                        {
+                            3: (
+                                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                                b"/Resources << /Font << /F1 4 0 R >> /XObject << /Im1 5 0 R /Im2 7 0 R >> >> "
+                                b"/Contents 8 0 R >>"
+                            ),
+                            8: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Public Final Report) Tj ET"),
+                        },
+                        1,
+                        None,
+                    ),
+                )
+                br_path = tdp / "bracketed.pdf"
+                br_path.write_bytes(bracketed_pdf)
+                br_insp = p4._inspect_pdf_file(
+                    br_path,
+                    tdp / "bracketed.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-INCR-01",
+                    visible_text="Public Final Report",
+                    input_bytes=len(bracketed_pdf),
+                )
+                self.assertTrue(br_insp["canary_detected"])
+                self.assertIn("raw_pdf", br_insp["detection_channels"])
+                self.assertIn("qdf_expanded", br_insp["detection_channels"])
+
+                # R3 P1-1 (B): O(N) worst-case performance on pathological 0x28 buffers and #282833 dark-banner raster PDF
+                t0 = time.monotonic()
+                self.assertFalse(p4._canary_in_bytes(b"\x28\x80\x80" * 50_000, "SYNTH-P4-NONE"))
+                self.assertLess(time.monotonic() - t0, 0.5)
+
+                dark_banner_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(
+                            b"0.1569 0.1569 0.20 rg 72 650 120 35 re f\n"
+                            b"0 0 0 rg BT /F1 12 Tf 72 720 Td (Dark Banner Raster Check) Tj ET"
+                        ),
+                    },
+                    1,
+                )
+                db_src = tdp / "dark_banner.pdf"
+                db_raster = tdp / "dark_banner_raster.pdf"
+                db_src.write_bytes(dark_banner_pdf)
+                subprocess.run(
+                    [
+                        gs_bin,
+                        "-q",
+                        "-dNOPAUSE",
+                        "-dBATCH",
+                        "-dSAFER",
+                        "-dUseCropBox",
+                        "-r150",
+                        "-sDEVICE=pdfimage24",
+                        f"-sOutputFile={db_raster}",
+                        str(db_src),
+                    ],
+                    check=True,
+                )
+                t1 = time.monotonic()
+                db_insp = p4._inspect_pdf_file(
+                    db_raster,
+                    tdp / "dark_banner_raster.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-NONE",
+                    visible_text="Dark Banner Raster Check",
+                    input_bytes=len(dark_banner_pdf),
+                )
+                self.assertLess(time.monotonic() - t1, 2.0)
+                self.assertTrue(db_insp["qpdf_valid"])
+                self.assertFalse(db_insp["canary_detected"])
 
     def test_markdown_and_summary_dynamically_reflect_case_mutations(self):
         committed = p4.verify_committed_artifacts()

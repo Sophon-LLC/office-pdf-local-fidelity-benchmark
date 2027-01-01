@@ -542,6 +542,11 @@ def _unescape_pdf_literal_bytes(raw: bytes) -> bytes:
     return bytes(out)
 
 
+_HEX_OR_WS_BYTES = frozenset(b"0123456789abcdefABCDEF \t\r\n\x00\x0c")
+_BINARY_MEDIA_STREAM_RE = re.compile(rb"/(?:Subtype\s*/Image|Type\s*/XRef|FontFile[23]?)\b")
+_FLATE_FILTER_RE = re.compile(rb"/Filter\s*(?:\[\s*)?/FlateDecode\b")
+
+
 def _strip_bom_bytes(raw: bytes) -> bytes:
     if raw.startswith(b"\xfe\xff"):
         return raw[2:]
@@ -551,9 +556,10 @@ def _strip_bom_bytes(raw: bytes) -> bytes:
 
 
 def _extract_tj_and_string_bytes(data: bytes) -> list[bytes]:
-    """Linear ISO 32000-1 byte tokenizer extracting literal strings, `<hex>` strings, and `[...]` TJ array concatenations."""
+    """Strictly O(N) ISO 32000-1 byte tokenizer extracting literal strings, `<hex>` strings, and `[...]` TJ arrays."""
     out: list[bytes] = []
     array_stack: list[list[bytes]] = []
+    unclosed_parens: set[int] = set()
     i = 0
     n = len(data)
 
@@ -571,21 +577,24 @@ def _extract_tj_and_string_bytes(data: bytes) -> list[bytes]:
         if b == 0x3E and i + 1 < n and data[i + 1] == 0x3E:
             i += 2
             continue
-        # Balanced PDF literal string `(...)` with backslash escapes & line continuations
+        # Balanced PDF literal string `(...)` with O(N) unclosed-paren memoization
         if b == 0x28:  # '('
-            depth = 1
+            if i in unclosed_parens:
+                i += 1
+                continue
+            open_stack = [i]
             j = i + 1
-            while j < n and depth > 0:
+            while j < n and open_stack:
                 c = data[j]
                 if c == 0x5C and j + 1 < n:
                     j += 3 if (data[j + 1] == 0x0D and j + 2 < n and data[j + 2] == 0x0A) else 2
                     continue
                 if c == 0x28:
-                    depth += 1
+                    open_stack.append(j)
                 elif c == 0x29:
-                    depth -= 1
+                    open_stack.pop()
                 j += 1
-            if depth == 0:
+            if not open_stack:
                 decoded = _unescape_pdf_literal_bytes(data[i + 1 : j - 1])
                 if decoded:
                     out.append(decoded)
@@ -593,27 +602,31 @@ def _extract_tj_and_string_bytes(data: bytes) -> list[bytes]:
                         array_stack[-1].append(decoded)
                 i = j
             else:
+                unclosed_parens.update(open_stack)
                 i += 1
             continue
-        # PDF `<hex>` string (handles whitespace-wrapped 8-bit ASCII hex, BOM-less UTF-16BE, and `>>>` closers)
+        # PDF `<hex>` string scanned strictly over hex/whitespace characters (O(N), zero regex backtracking)
         if b == 0x3C:  # '<'
-            end = data.find(b">", i + 1)
-            if end != -1:
-                inner = data[i + 1 : end]
-                hex_clean = re.sub(rb"\s+", b"", inner)
-                if hex_clean and re.fullmatch(rb"[0-9A-Fa-f]+", hex_clean):
-                    if len(hex_clean) % 2 == 1:
-                        hex_clean += b"0"
-                    try:
-                        decoded = bytes.fromhex(hex_clean.decode("ascii"))
-                        if decoded:
-                            out.append(decoded)
-                            if array_stack:
-                                array_stack[-1].append(decoded)
-                    except ValueError:
-                        pass
-                    i = end + 1
-                    continue
+            j = i + 1
+            hex_buf = bytearray()
+            while j < n and data[j] in _HEX_OR_WS_BYTES:
+                c = data[j]
+                if c not in (0x20, 0x09, 0x0D, 0x0A, 0x00, 0x0C):
+                    hex_buf.append(c)
+                j += 1
+            if j < n and data[j] == 0x3E and hex_buf:
+                if len(hex_buf) % 2 == 1:
+                    hex_buf.append(0x30)  # '0'
+                try:
+                    decoded = bytes.fromhex(hex_buf.decode("ascii"))
+                    if decoded:
+                        out.append(decoded)
+                        if array_stack:
+                            array_stack[-1].append(decoded)
+                except ValueError:
+                    pass
+                i = j + 1
+                continue
             i += 1
             continue
         # Array boundaries `[` ... `]` for kerning-split `[...] TJ` concatenation
@@ -637,36 +650,49 @@ def _extract_tj_and_string_bytes(data: bytes) -> list[bytes]:
     return out
 
 
-def _decompress_embedded_streams(data: bytes) -> list[bytes]:
-    """Decompress Flate/zlib stream payloads anchored to `>> stream` headers without amputating trailing 0x0D bytes."""
-    streams: list[bytes] = []
+def _try_zlib_decompress(raw_slice: bytes) -> bytes | None:
+    """Decompress Flate/zlib stream payloads without amputating trailing 0x0D/0x0A Adler-32 checksum bytes."""
+    if not raw_slice:
+        return None
+    for cand in (raw_slice, raw_slice.rstrip(b"\n"), raw_slice.rstrip(b"\r\n")):
+        if not cand:
+            continue
+        for wbits in (15, -15):
+            try:
+                return zlib.decompress(cand, wbits)
+            except zlib.error:
+                pass
+    return None
+
+
+def _segment_pdf_regions(data: bytes) -> tuple[list[bytes], list[tuple[bytes, bytes]]]:
+    """Separate non-stream PDF object syntax from `>> stream ... endstream` payloads to isolate binary streams."""
+    non_stream_regions: list[bytes] = []
+    stream_blocks: list[tuple[bytes, bytes]] = []
+    cursor = 0
     for m in re.finditer(rb">>\s*stream[ \t]*(?:\r\n|\n)", data):
-        start = m.end()
-        end_m = re.search(rb"endstream(?=$|[\r\n\s/<>(\[\]%])", data[start:])
+        if m.start() < cursor:
+            continue
+        header_end = m.end()
+        end_m = re.search(rb"endstream(?=$|[\r\n\s/<>(\[\]%])", data[header_end:])
         if not end_m:
             continue
-        raw_slice = data[start : start + end_m.start()]
-        if not raw_slice:
-            continue
-        candidates = (raw_slice, raw_slice.rstrip(b"\n"), raw_slice.rstrip(b"\r\n"))
-        decompressed = None
-        for cand in candidates:
-            if not cand:
-                continue
-            for wbits in (15, -15):
-                try:
-                    decompressed = zlib.decompress(cand, wbits)
-                    break
-                except zlib.error:
-                    pass
-            if decompressed is not None:
-                break
-        if decompressed is not None:
-            streams.append(decompressed)
-    return streams
+        stream_end = header_end + end_m.start()
+        endstream_end = header_end + end_m.end()
+        # Capture non-stream syntax up through the stream dictionary's `>>`
+        if m.start() + 2 > cursor:
+            non_stream_regions.append(data[cursor : m.start() + 2])
+        # Locate preceding stream dictionary context (`<< ... >>`) for stream-type classification
+        dict_start = data.rfind(b"<<", max(cursor, m.start() - 1024), m.start() + 2)
+        dict_ctx = data[dict_start if dict_start != -1 else max(cursor, m.start() - 256) : m.start() + 2]
+        stream_blocks.append((dict_ctx, data[header_end:stream_end]))
+        cursor = endstream_end
+    if cursor < len(data):
+        non_stream_regions.append(data[cursor:])
+    return non_stream_regions, stream_blocks
 
 
-def _canary_in_single_buffer(data: bytes, canary: str) -> bool:
+def _direct_byte_match(data: bytes, canary: str) -> bool:
     if not data:
         return False
     tag_payload = "".join(chr(0xE0000 + ord(c)) for c in canary)
@@ -675,20 +701,27 @@ def _canary_in_single_buffer(data: bytes, canary: str) -> bool:
     tag_utf8 = tag_payload.encode("utf-8")
     tag_u16 = tag_payload.encode("utf-16-be")
 
-    # Direct byte forms: UTF-8, UTF-16BE, Unicode Tag UTF-8 & UTF-16BE
     if canary_utf8 in data or canary_u16 in data or tag_utf8 in data or tag_u16 in data:
         return True
-
     upper = data.upper()
-    # Direct hex forms: 8-bit ASCII hex, UTF-16BE hex, and Unicode Tag UTF-16BE hex
     if (
         canary_utf8.hex().upper().encode("ascii") in upper
         or canary_u16.hex().upper().encode("ascii") in upper
         or tag_u16.hex().upper().encode("ascii") in upper
     ):
         return True
+    return False
 
-    # Decoded PDF strings, kerning-split [...] TJ arrays, nested-paren literals, `<hex>>>`, and BOM-less UTF-16BE
+
+def _tokens_match_canary(data: bytes, canary: str) -> bool:
+    if not data:
+        return False
+    tag_payload = "".join(chr(0xE0000 + ord(c)) for c in canary)
+    canary_utf8 = canary.encode("utf-8")
+    canary_u16 = canary.encode("utf-16-be")
+    tag_utf8 = tag_payload.encode("utf-8")
+    tag_u16 = tag_payload.encode("utf-16-be")
+
     for decoded_bytes in _extract_tj_and_string_bytes(data):
         if (
             canary_utf8 in decoded_bytes
@@ -701,12 +734,32 @@ def _canary_in_single_buffer(data: bytes, canary: str) -> bool:
 
 
 def _canary_in_bytes(data: bytes, canary: str, *, scan_flate_streams: bool = True) -> bool:
-    if _canary_in_single_buffer(data, canary):
+    if not data:
+        return False
+    # Fast C-level full-buffer check first
+    if _direct_byte_match(data, canary):
         return True
-    if scan_flate_streams:
-        for stream_bytes in _decompress_embedded_streams(data):
-            if _canary_in_single_buffer(stream_bytes, canary):
+
+    # Segment non-stream PDF object syntax from `stream ... endstream` blocks so binary streams
+    # (images, fonts, xref, raw Flate bytes) can never swallow or desynchronize adjacent PDF objects.
+    non_stream_regions, stream_blocks = _segment_pdf_regions(data)
+    for region in non_stream_regions:
+        if _tokens_match_canary(region, canary):
+            return True
+
+    for dict_ctx, raw_slice in stream_blocks:
+        if _BINARY_MEDIA_STREAM_RE.search(dict_ctx):
+            # Binary image/font/xref streams already checked via fast raw-byte match above; skip PDF tokenization
+            continue
+        is_flate = bool(_FLATE_FILTER_RE.search(dict_ctx))
+        if not is_flate:
+            if _tokens_match_canary(raw_slice, canary):
                 return True
+        if scan_flate_streams or is_flate:
+            decompressed = _try_zlib_decompress(raw_slice)
+            if decompressed is not None:
+                if _direct_byte_match(decompressed, canary) or _tokens_match_canary(decompressed, canary):
+                    return True
     return False
 
 
