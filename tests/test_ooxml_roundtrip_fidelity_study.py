@@ -176,6 +176,59 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
         self.assertNotIn("SECRET-BLOCK-DEL", vis_nested)
         self.assertNotIn("SECRET-MOVEFROM", vis_nested)
 
+        # R3 P1-2: Two <mc:Choice> branches select ONLY the first branch (no double-count),
+        # and <w:t> directly inside <w:r><mc:AlternateContent><mc:Choice> is preserved
+        two_choice_xml = (
+            f'<w:document xmlns:w="{p5.W_NS}" xmlns:mc="{p5.MC_NS}"><w:body><w:p>'
+            '<w:r><mc:AlternateContent>'
+            '<mc:Choice Requires="w16"><w:t>DIRECT-CHOICE </w:t><w:drawing><w:txbxContent><w:p><w:r><w:t>BOX</w:t></w:r></w:p>'
+            '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>T</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:txbxContent></w:drawing></mc:Choice>'
+            '<mc:Choice Requires="wps"><w:t>SECOND-CHOICE </w:t><w:drawing><w:txbxContent><w:p><w:r><w:t>BOX</w:t></w:r></w:p>'
+            '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>T</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:txbxContent></w:drawing></mc:Choice>'
+            '</mc:AlternateContent></w:r>'
+            '</w:p></w:body></w:document>'
+        )
+        tc_feats, tc_vis_ok, _ = p5.inspect_ooxml_features(
+            p5._make_cross_platform_zip({"word/document.xml": two_choice_xml.encode("utf-8")}),
+            "docx",
+            ("DIRECT-CHOICE",),
+            ("DIRECT-CHOICE", "BOX"),
+        )
+        self.assertTrue(tc_vis_ok)
+        self.assertEqual(tc_feats["docx_table_count"], 1)
+        vis_tc = p5._extract_visible_text("docx", {"word/document.xml": two_choice_xml})
+        self.assertEqual(vis_tc.count("BOX"), 1)
+        self.assertIn("DIRECT-CHOICE", vis_tc)
+        self.assertNotIn("SECOND-CHOICE", vis_tc)
+
+        # R3 P1-2: Unresolved dangling <sheet r:id="rId999"/> in workbook.xml must NOT populate xlsx_sheets
+        dangling_xlsx = p5._make_cross_platform_zip({
+            "_rels/.rels": (
+                f'<Relationships xmlns="{p5.REL_NS}">'
+                f'<Relationship Id="rId1" Type="{p5.OFFICE_DOCUMENT_REL_TYPE}" Target="xl/workbook.xml"/>'
+                "</Relationships>"
+            ).encode("utf-8"),
+            "xl/workbook.xml": (
+                f'<workbook xmlns="{p5.S_NS}" xmlns:r="{p5.R_NS}"><sheets>'
+                '<sheet name="Summary" sheetId="1" r:id="rId1"/>'
+                '<sheet name="Rates" sheetId="2" state="hidden" r:id="rId999"/>'
+                "</sheets></workbook>"
+            ).encode("utf-8"),
+            "xl/_rels/workbook.xml.rels": (
+                f'<Relationships xmlns="{p5.REL_NS}">'
+                f'<Relationship Id="rId1" Type="{p5.WORKSHEET_REL_TYPE}" Target="worksheets/sheet1.xml"/>'
+                "</Relationships>"
+            ).encode("utf-8"),
+            "xl/worksheets/sheet1.xml": (
+                f'<worksheet xmlns="{p5.S_NS}"><sheetData><row r="1">'
+                '<c><f>#DIV/0!</f><v>#DIV/0!</v></c>'
+                "</row></sheetData></worksheet>"
+            ).encode("utf-8"),
+        })
+        dangling_feats, _, _ = p5.inspect_ooxml_features(dangling_xlsx, "xlsx", ("#DIV/0!",), ())
+        self.assertEqual(dangling_feats["xlsx_sheets"], [{"name": "Summary", "state": "visible"}])
+        self.assertEqual(dangling_feats["xlsx_formula_error_cells"], ["A1"])  # omitted r attr synthesized!
+
         # R2 P1-3: Non-default OPC-linked xl/comments/comment1.xml MUST be detected; orphan comments MUST be ignored
         with zipfile.ZipFile(io.BytesIO(blobs["OOXML-ADV-XLSX-COMMENTS"]), "r") as zf:
             parts = {n: zf.read(n) for n in zf.namelist()}
@@ -320,8 +373,11 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
         self.assertEqual(p5._col_letters_to_index("IW"), 257)
         self.assertEqual(p5._col_letters_to_index("JA"), 261)
         self.assertEqual(p5._parse_valid_cell_ref("XFD1"), (16384, 1))
+        self.assertEqual(p5._parse_valid_cell_ref("XFD1048576"), (16384, 1048576))
         self.assertIsNone(p5._parse_valid_cell_ref("A0"))
         self.assertIsNone(p5._parse_valid_cell_ref("XFE1"))
+        self.assertIsNone(p5._parse_valid_cell_ref("B1048577"))
+        self.assertIsNone(p5._parse_valid_cell_ref("b10"))
 
         # Strict JSON equality rejects bool/int/float cross-type coercion
         self.assertTrue(p5._strict_json_equal({"a": [1, True, None]}, {"a": [1, True, None]}))
@@ -441,12 +497,27 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
                 c["case_passed"] = False
         rep_opc = p5.evaluate_study_summary(opc_fail_cases, committed["environment"])
         self.assertFalse(rep_opc["summary"]["doc_bare_table_collapsed_control_preserved"])
+        # R3 P1-1: pipeline_summary structural_preserved must drop from 1 -> 0 (degraded 3 -> 4) on integrity failure
+        self.assertEqual(rep_opc["summary"]["pipeline_summary"]["legacy_bin_roundtrip"]["structural_preserved"], 0)
+        self.assertEqual(rep_opc["summary"]["pipeline_summary"]["legacy_bin_roundtrip"]["structural_degraded"], 4)
         md_opc = p5.render_roundtrip_markdown(rep_opc)
         self.assertIn("opc=broken_internal_rel_target", md_opc)
         self.assertIn("missing_visible_text=['Trailing paragraph']", md_opc)
         self.assertIn("Preserved (**FAIL**)", md_opc)
         self.assertNotIn("expected `preserved`, observed `preserved`", md_opc)
         self.assertIn("causal collapse invariant = **`NO`**", md_opc)
+
+        # R3 P1-1: Group B integrity failure must increment hidden_unexpected instead of hidden_data_persisted
+        grp_b_fail = copy.deepcopy(committed["cases"])
+        for c in grp_b_fail:
+            if c["id"] == "DOCX-02":
+                r = c["pipelines"]["odf_roundtrip"]
+                r["output_opc_status"] = "broken_opc"
+                r["run_passed"] = False
+                c["case_passed"] = False
+        rep_b = p5.evaluate_study_summary(grp_b_fail, committed["environment"])
+        self.assertEqual(rep_b["summary"]["pipeline_summary"]["odf_roundtrip"]["hidden_data_persisted"], 6)
+        self.assertEqual(rep_b["summary"]["pipeline_summary"]["odf_roundtrip"]["hidden_unexpected"], 1)
 
         # R1 P1-4: Mutating ONLY DOCX-02 must suppress hardcoded Group B prose
         docx02_mutated = copy.deepcopy(committed["cases"])
@@ -595,6 +666,32 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
         _check_tampered(
             lambda d: d["cases"][0]["pipelines"]["ooxml_direct_resave"]["features"].__setitem__(
                 "docx_external_rel_targets", ["  "]
+            ),
+            re_render_md=True,
+        )
+
+        # R3 P1-3 regressions: empty xlsx_formulas, #REF! formula with empty err_cells, row > 1048576, lowercase cell ref
+        _check_tampered(
+            lambda d: d["cases"][11]["pipelines"]["ooxml_direct_resave"]["features"].__setitem__(
+                "xlsx_formulas", ["", "", ""]
+            ),
+            re_render_md=True,
+        )
+        _check_tampered(
+            lambda d: d["cases"][11]["pipelines"]["ooxml_direct_resave"]["features"].__setitem__(
+                "xlsx_formulas", ["#REF!", "#NAME?", "#VALUE!"]
+            ),
+            re_render_md=True,
+        )
+        _check_tampered(
+            lambda d: d["cases"][2]["pipelines"]["legacy_bin_roundtrip"]["features"].__setitem__(
+                "xlsx_formula_error_cells", ["B10", "B1048577"]
+            ),
+            re_render_md=True,
+        )
+        _check_tampered(
+            lambda d: d["cases"][2]["pipelines"]["legacy_bin_roundtrip"]["features"].__setitem__(
+                "xlsx_formula_error_cells", ["B10", "b10"]
             ),
             re_render_md=True,
         )

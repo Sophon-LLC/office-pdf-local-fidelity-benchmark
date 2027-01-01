@@ -139,14 +139,15 @@ NOTES_CHROME_PLACEHOLDER_TYPES = frozenset({"sldNum", "hdr", "ftr", "dt", "sldIm
 PPTX_WIDESCREEN_CX = 12192000
 PPTX_WIDESCREEN_CY = 6858000
 XLSX_MAX_COLUMN_LIMIT = 16384  # ECMA-376 column XFD
+XLSX_MAX_ROW_LIMIT = 1048576   # ECMA-376 max worksheet row
 
 CUSTOMXML_CANARY = "SYNTH-CANARY-CUSTOMXML-501"
 CUSTOMXML_ITEM_ID = "{00000000-0000-0000-0000-000000000001}"
 UNICODE_TAG_ASCII = "SYNTH-TAG-SMUGGLE-06"
 UNICODE_TAG_PAYLOAD = "".join(chr(0xE0000 + ord(ch)) for ch in UNICODE_TAG_ASCII)
 
-CELL_REF_RE = re.compile(r"^([A-Za-z]{1,3})([1-9]\d*)$")
-FORMULA_ERROR_RE = re.compile(r"(?:#REF!|#NAME\?|#VALUE!|#N/A|Err:\d+)")
+CELL_REF_RE = re.compile(r"^([A-Z]{1,3})([1-9]\d*)$")
+FORMULA_ERROR_RE = re.compile(r"(?:#REF!|#NAME\?|#VALUE!|#N/A|#DIV/0!|#NUM!|#NULL!|Err:\d+)")
 
 # Tuple fields:
 # (
@@ -618,15 +619,25 @@ def _col_letters_to_index(col_letters: str) -> int:
     return total
 
 
+def _col_index_to_letters(col_idx: int) -> str:
+    letters: list[str] = []
+    n = col_idx
+    while n > 0:
+        n, rem = divmod(n - 1, 26)
+        letters.append(chr(ord("A") + rem))
+    return "".join(reversed(letters))
+
+
 def _parse_valid_cell_ref(cell_ref: str) -> tuple[int, int] | None:
-    """Return (col_index, row_index) for valid 1-indexed ECMA-376 cell refs (A1..XFD*), else None."""
+    """Return (col_index, row_index) for valid strict-uppercase 1-indexed ECMA-376 cell refs (A1..XFD1048576)."""
     m = CELL_REF_RE.match(cell_ref)
     if not m:
         return None
     col_idx = _col_letters_to_index(m.group(1))
-    if not (1 <= col_idx <= XLSX_MAX_COLUMN_LIMIT):
+    row_idx = int(m.group(2))
+    if not (1 <= col_idx <= XLSX_MAX_COLUMN_LIMIT and 1 <= row_idx <= XLSX_MAX_ROW_LIMIT):
         return None
-    return col_idx, int(m.group(2))
+    return col_idx, row_idx
 
 
 def _fold_ws(text: str) -> str:
@@ -659,15 +670,16 @@ def _is_active_vanish(run_el: ET.Element) -> bool:
 
 
 def _active_mc_children(el: ET.Element) -> list[ET.Element]:
-    """For mc:AlternateContent, return mc:Choice branches if present, else mc:Fallback."""
+    """For mc:AlternateContent, select at most one branch (first mc:Choice if present, else first mc:Fallback)."""
     choices = [c for c in el if c.tag == f"{{{MC_NS}}}Choice"]
     if choices:
-        return choices
-    return [c for c in el if c.tag == f"{{{MC_NS}}}Fallback"]
+        return choices[:1]
+    fallbacks = [c for c in el if c.tag == f"{{{MC_NS}}}Fallback"]
+    return fallbacks[:1]
 
 
 def _iter_active_xml(el: ET.Element) -> Iterator[ET.Element]:
-    """Depth-first iterator skipping mc:Fallback when mc:Choice is present."""
+    """Depth-first iterator selecting at most one branch in mc:AlternateContent."""
     if el.tag == f"{{{MC_NS}}}AlternateContent":
         for branch in _active_mc_children(el):
             for child in branch:
@@ -676,6 +688,17 @@ def _iter_active_xml(el: ET.Element) -> Iterator[ET.Element]:
     yield el
     for child in el:
         yield from _iter_active_xml(child)
+
+
+def _collect_run_own_text(run_el: ET.Element, out: list[str]) -> None:
+    """Collect active <w:t> text belonging directly to a <w:r> (supporting nested mc:AlternateContent, stopping at drawing/txbx)."""
+    for child in run_el:
+        if child.tag == f"{{{W_NS}}}t":
+            if child.text:
+                out.append(child.text)
+        elif child.tag == f"{{{MC_NS}}}AlternateContent":
+            for branch in _active_mc_children(child):
+                _collect_run_own_text(branch, out)
 
 
 def _collect_visible_docx_text(el: ET.Element, out: list[str]) -> None:
@@ -687,19 +710,18 @@ def _collect_visible_docx_text(el: ET.Element, out: list[str]) -> None:
         return
     if el.tag in (f"{{{W_NS}}}del", f"{{{W_NS}}}moveFrom", f"{{{W_NS}}}rPr", f"{{{W_NS}}}pPr"):
         return
+    if el.tag == f"{{{W_NS}}}t":
+        if el.text:
+            out.append(el.text)
+        return
+    if el.tag in (f"{{{W_NS}}}tab", f"{{{W_NS}}}br"):
+        out.append(" ")
+        return
     if el.tag == f"{{{W_NS}}}r":
         if _is_active_vanish(el):
             return
         for child in el:
-            if child.tag == f"{{{W_NS}}}t":
-                if child.text:
-                    out.append(child.text)
-            elif child.tag == f"{{{W_NS}}}tab":
-                out.append(" ")
-            elif child.tag == f"{{{W_NS}}}br":
-                out.append(" ")
-            else:
-                _collect_visible_docx_text(child, out)
+            _collect_visible_docx_text(child, out)
         return
     if el.tag == f"{{{W_NS}}}p":
         p_texts: list[str] = []
@@ -940,8 +962,10 @@ def inspect_ooxml_features(
         if core_part in xmls:
             core_root = ET.fromstring(xmls[core_part])
             creator_el = core_root.find(f"{{{DC_NS}}}creator")
-            if creator_el is not None and creator_el.text and creator_el.text.strip():
-                core_creator = creator_el.text.strip()
+            if creator_el is not None and creator_el.text:
+                folded_creator = _fold_ws(creator_el.text)
+                if folded_creator:
+                    core_creator = folded_creator
             break
 
     # Visible text preservation
@@ -1014,8 +1038,9 @@ def inspect_ooxml_features(
                 has_w_ins = True
             elif el.tag == f"{{{W_NS}}}r" and not has_vanish_run:
                 if _is_active_vanish(el):
-                    direct_run_text = "".join(t.text or "" for t in el.findall(f"{{{W_NS}}}t"))
-                    if direct_run_text.strip():
+                    own_chunks: list[str] = []
+                    _collect_run_own_text(el, own_chunks)
+                    if "".join(own_chunks).strip():
                         has_vanish_run = True
 
         # Comments part resolved via OPC document relationships
@@ -1074,20 +1099,18 @@ def inspect_ooxml_features(
         wb_part = _resolve_main_part(xmls, "xl/workbook.xml")
         if not wb_part or wb_part not in xmls:
             raise ValueError("XLSX missing main workbook XML part.")
-        wb_root = ET.fromstring(xmls[wb_part])
-        sheets: list[dict[str, str]] = []
-        for s_el in wb_root.iter(f"{{{S_NS}}}sheet"):
-            sheets.append({
-                "name": s_el.attrib.get("name", ""),
-                "state": s_el.attrib.get("state", "visible"),
-            })
+        ordered_sheets = _ordered_xlsx_sheet_entries(xmls)
+        sheets: list[dict[str, str]] = [
+            {"name": sname, "state": sstate}
+            for sname, sstate, _spart in ordered_sheets
+        ]
 
         has_xl_comments = False
         formulas: list[str] = []
         err_cells: set[str] = set()
         max_col = 0
         ja10_present = False
-        for _sname, _sstate, spart in _ordered_xlsx_sheet_entries(xmls):
+        for _sname, _sstate, spart in ordered_sheets:
             if not has_xl_comments:
                 sh_comment_rels = _resolve_opc_rels_by_type(xmls, _rels_path_for_part(spart), COMMENTS_REL_TYPE)
                 for cpart in sh_comment_rels.values():
@@ -1098,25 +1121,41 @@ def inspect_ooxml_features(
                             break
 
             sh_root = ET.fromstring(xmls[spart])
-            for c_el in sh_root.iter(f"{{{S_NS}}}c"):
-                cref = c_el.attrib.get("r", "")
-                parsed_ref = _parse_valid_cell_ref(cref)
-                if parsed_ref is not None:
-                    col_idx, _row_idx = parsed_ref
+            cur_row = 0
+            for row_el in sh_root.iter(f"{{{S_NS}}}row"):
+                raw_r = row_el.attrib.get("r", "").strip()
+                if raw_r.isdigit() and 1 <= int(raw_r) <= XLSX_MAX_ROW_LIMIT:
+                    cur_row = int(raw_r)
+                else:
+                    cur_row = min(cur_row + 1, XLSX_MAX_ROW_LIMIT)
+                cur_col = 0
+                for c_el in row_el.findall(f"{{{S_NS}}}c"):
+                    raw_cref = c_el.attrib.get("r", "").strip().upper()
+                    parsed_ref = _parse_valid_cell_ref(raw_cref)
+                    if parsed_ref is not None:
+                        col_idx, row_idx = parsed_ref
+                        cur_col = col_idx
+                        norm_cref = raw_cref
+                    else:
+                        cur_col = min(cur_col + 1, XLSX_MAX_COLUMN_LIMIT)
+                        col_idx, row_idx = cur_col, max(cur_row, 1)
+                        norm_cref = f"{_col_index_to_letters(col_idx)}{row_idx}"
                     if col_idx > max_col:
                         max_col = col_idx
-                f_el = c_el.find(f"{{{S_NS}}}f")
-                v_el = c_el.find(f"{{{S_NS}}}v")
-                f_txt = f_el.text if (f_el is not None and f_el.text) else None
-                v_txt = v_el.text if (v_el is not None and v_el.text is not None) else None
-                if f_txt is not None:
-                    formulas.append(f_txt)
-                    if FORMULA_ERROR_RE.search(f_txt) and parsed_ref is not None:
-                        err_cells.add(cref)
-                if v_txt is not None and (c_el.attrib.get("t") == "e" or FORMULA_ERROR_RE.search(v_txt)) and parsed_ref is not None:
-                    err_cells.add(cref)
-                if cref == "JA10" and v_txt is not None and v_txt.strip():
-                    ja10_present = True
+                    f_el = c_el.find(f"{{{S_NS}}}f")
+                    v_el = c_el.find(f"{{{S_NS}}}v")
+                    is_el = c_el.find(f"{{{S_NS}}}is")
+                    f_txt = f_el.text if (f_el is not None and f_el.text and f_el.text.strip()) else None
+                    v_txt = v_el.text if (v_el is not None and v_el.text is not None) else None
+                    is_txt = _extract_xlsx_rst_text(is_el) if is_el is not None else ""
+                    if f_txt is not None:
+                        formulas.append(f_txt)
+                        if FORMULA_ERROR_RE.search(f_txt):
+                            err_cells.add(norm_cref)
+                    if v_txt is not None and (c_el.attrib.get("t") == "e" or FORMULA_ERROR_RE.search(v_txt)):
+                        err_cells.add(norm_cref)
+                    if norm_cref == "JA10" and ((v_txt is not None and v_txt.strip()) or bool(is_txt.strip())):
+                        ja10_present = True
 
         features.update({
             "xlsx_sheets": sheets,
@@ -1190,10 +1229,14 @@ def classify_run_outcome(category: str, features: dict) -> str:
         return "unexpected"
 
     if category == "biff8_256_column_overflow":
+        no_formula_errors = (
+            len(features["xlsx_formula_error_cells"]) == 0
+            and not any(FORMULA_ERROR_RE.search(f) for f in features["xlsx_formulas"])
+        )
         if (
             features["xlsx_cell_ja10_present"] is True
             and features["xlsx_max_col_index"] >= 261
-            and len(features["xlsx_formula_error_cells"]) == 0
+            and no_formula_errors
             and any("JA10" in f for f in features["xlsx_formulas"])
             and all_markers_present
         ):
@@ -1278,6 +1321,7 @@ def classify_run_outcome(category: str, features: dict) -> str:
         has_cross_formula = (
             any("Rates!B1" in f for f in features["xlsx_formulas"])
             and len(features["xlsx_formula_error_cells"]) == 0
+            and not any(FORMULA_ERROR_RE.search(f) for f in features["xlsx_formulas"])
         )
         if rates_states == ["hidden"] and has_cross_formula and all_markers_present:
             return "state_downgraded_hidden_persisted"
@@ -1288,7 +1332,11 @@ def classify_run_outcome(category: str, features: dict) -> str:
         return "unexpected"
 
     if category == "worksheet_comments_and_formulas":
-        has_core_formulas = len(features["xlsx_formulas"]) >= 3 and len(features["xlsx_formula_error_cells"]) == 0
+        has_core_formulas = (
+            len(features["xlsx_formulas"]) >= 3
+            and len(features["xlsx_formula_error_cells"]) == 0
+            and not any(FORMULA_ERROR_RE.search(f) for f in features["xlsx_formulas"])
+        )
         if features["xlsx_has_comments_part"] is True and has_core_formulas and all_markers_present:
             return "hidden_data_persisted"
         if features["xlsx_has_comments_part"] is False and has_core_formulas and all_markers_absent:
@@ -1539,7 +1587,7 @@ def _validate_features_schema(
             raise ValueError(f"{label}: invalid xlsx_has_comments_part.")
         formulas = features["xlsx_formulas"]
         err_cells = features["xlsx_formula_error_cells"]
-        if not _is_str_list(formulas) or not _is_str_list(err_cells):
+        if not _is_str_list(formulas) or not all(_is_nonempty_str(f) for f in formulas) or not _is_str_list(err_cells):
             raise ValueError(f"{label}: invalid xlsx formula lists.")
         max_col = features["xlsx_max_col_index"]
         if not (_is_strict_int(max_col) and 0 <= max_col <= XLSX_MAX_COLUMN_LIMIT):
@@ -1552,6 +1600,8 @@ def _validate_features_schema(
                 raise ValueError(f"{label}: invalid cell ref {cref!r} in xlsx_formula_error_cells.")
             if parsed[0] > max_col:
                 raise ValueError(f"{label}: error cell {cref!r} col {parsed[0]} exceeds xlsx_max_col_index {max_col}.")
+        if any(FORMULA_ERROR_RE.search(f) for f in formulas) and len(err_cells) == 0:
+            raise ValueError(f"{label}: error-bearing xlsx_formulas requires non-empty xlsx_formula_error_cells.")
         if len(formulas) > 0 and max_col < 1:
             raise ValueError(f"{label}: non-empty xlsx_formulas requires xlsx_max_col_index >= 1.")
         ja10 = features["xlsx_cell_ja10_present"]
@@ -1684,15 +1734,26 @@ def evaluate_study_summary(cases: list[dict], environment: dict[str, str]) -> di
             if r is None:
                 continue
             out = classify_run_outcome(c["category"], r["features"])
+            run_integrity_ok = (
+                c["input_opc_status"] == "ok"
+                and c["input_precheck_ok"] is True
+                and r["output_opc_status"] == "ok"
+                and all(rc == 0 for rc in r["exit_codes"])
+                and r["output_bytes"] > 0
+                and r["visible_text_preserved"] is True
+                and len(r["visible_text_missing"]) == 0
+            )
             if _run_internally_passes(r, c["category"]):
                 p_runs_passed += 1
             if c["group"] == "structural_fidelity":
-                if out == "preserved":
+                if run_integrity_ok and out == "preserved":
                     p_struct_preserved += 1
                 else:
                     p_struct_degraded += 1
             else:
-                if out in ("hidden_data_persisted", "hidden_persisted_with_geometry_drift"):
+                if not run_integrity_ok:
+                    p_hidden_unexpected += 1
+                elif out in ("hidden_data_persisted", "hidden_persisted_with_geometry_drift"):
                     p_hidden_persisted += 1
                 elif out == "hidden_data_stripped":
                     p_hidden_stripped += 1
