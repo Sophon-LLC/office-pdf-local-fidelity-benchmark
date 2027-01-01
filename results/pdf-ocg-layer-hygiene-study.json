@@ -1,0 +1,1209 @@
+{
+  "schema_version": "1.0.0",
+  "study_id": "phase11-pdf-ocg-layer-hygiene-study",
+  "tool_versions": {
+    "qpdf": "qpdf version 12.2.0",
+    "gs": "10.08.0",
+    "pdftotext": "pdftotext version 25.11.0",
+    "pdftoppm": "pdftoppm version 25.11.0"
+  },
+  "calibration": {
+    "render_dpi": 150,
+    "page_width_px": 1275,
+    "page_height_px": 1650,
+    "pixel_diff_threshold": 10,
+    "visible_min_diff_pixels": 500,
+    "clean_base_verified": true,
+    "visible_ocg_control_verified": true,
+    "clean_base_ink_pixels_by_stage": {
+      "original": 3076,
+      "qpdf": 3076,
+      "gs_pdfwrite_default": 3076,
+      "gs_pdfimage24_view": 3051,
+      "gs_pdfimage24_print": 3051
+    }
+  },
+  "summary": {
+    "total_scenarios": 12,
+    "leak_scenarios": 10,
+    "control_scenarios": 2,
+    "scenarios_passed": 12,
+    "gate_passed": true,
+    "pipelines": {
+      "qpdf": {
+        "hidden_canary_leak_count": 10,
+        "hidden_canary_leaking_ids": [
+          "P11-OCG-INLINE-OFF",
+          "P11-OCG-BASESTATE-OFF",
+          "P11-OCG-FORM-XOBJ-OFF",
+          "P11-OCG-IMAGE-XOBJ-OFF",
+          "P11-OCG-ANNOT-OFF",
+          "P11-OCG-VIEW-OFF-PRINT-ON",
+          "P11-OCG-VIEW-ON-PRINT-OFF-COVER",
+          "P11-OCG-OCMD-ALLOFF",
+          "P11-OCG-OCMD-VE-NOT",
+          "P11-OCG-LOCKED-OFF-METADATA"
+        ],
+        "pdftotext_canary_leak_count": 1,
+        "pdftotext_canary_leaking_ids": [
+          "P11-OCG-VIEW-ON-PRINT-OFF-COVER"
+        ],
+        "surviving_ocproperties_count": 10,
+        "surviving_ocproperties_ids": [
+          "P11-OCG-INLINE-OFF",
+          "P11-OCG-BASESTATE-OFF",
+          "P11-OCG-FORM-XOBJ-OFF",
+          "P11-OCG-IMAGE-XOBJ-OFF",
+          "P11-OCG-ANNOT-OFF",
+          "P11-OCG-VIEW-OFF-PRINT-ON",
+          "P11-OCG-VIEW-ON-PRINT-OFF-COVER",
+          "P11-OCG-OCMD-ALLOFF",
+          "P11-OCG-OCMD-VE-NOT",
+          "P11-OCG-LOCKED-OFF-METADATA"
+        ],
+        "materialized_visibly_count": 0,
+        "materialized_visibly_ids": [],
+        "cover_dropped_visibly_count": 0,
+        "cover_dropped_visibly_ids": [],
+        "base_text_searchable_count": 12,
+        "visible_ocg_control_preserved": true
+      },
+      "gs_pdfwrite_default": {
+        "hidden_canary_leak_count": 10,
+        "hidden_canary_leaking_ids": [
+          "P11-OCG-INLINE-OFF",
+          "P11-OCG-BASESTATE-OFF",
+          "P11-OCG-FORM-XOBJ-OFF",
+          "P11-OCG-IMAGE-XOBJ-OFF",
+          "P11-OCG-ANNOT-OFF",
+          "P11-OCG-VIEW-OFF-PRINT-ON",
+          "P11-OCG-VIEW-ON-PRINT-OFF-COVER",
+          "P11-OCG-OCMD-ALLOFF",
+          "P11-OCG-OCMD-VE-NOT",
+          "P11-OCG-LOCKED-OFF-METADATA"
+        ],
+        "pdftotext_canary_leak_count": 2,
+        "pdftotext_canary_leaking_ids": [
+          "P11-OCG-FORM-XOBJ-OFF",
+          "P11-OCG-VIEW-ON-PRINT-OFF-COVER"
+        ],
+        "surviving_ocproperties_count": 10,
+        "surviving_ocproperties_ids": [
+          "P11-OCG-INLINE-OFF",
+          "P11-OCG-BASESTATE-OFF",
+          "P11-OCG-FORM-XOBJ-OFF",
+          "P11-OCG-IMAGE-XOBJ-OFF",
+          "P11-OCG-ANNOT-OFF",
+          "P11-OCG-VIEW-OFF-PRINT-ON",
+          "P11-OCG-VIEW-ON-PRINT-OFF-COVER",
+          "P11-OCG-OCMD-ALLOFF",
+          "P11-OCG-OCMD-VE-NOT",
+          "P11-OCG-LOCKED-OFF-METADATA"
+        ],
+        "materialized_visibly_count": 1,
+        "materialized_visibly_ids": [
+          "P11-OCG-FORM-XOBJ-OFF"
+        ],
+        "cover_dropped_visibly_count": 0,
+        "cover_dropped_visibly_ids": [],
+        "base_text_searchable_count": 12,
+        "visible_ocg_control_preserved": true
+      },
+      "gs_pdfimage24_view": {
+        "hidden_canary_leak_count": 0,
+        "hidden_canary_leaking_ids": [],
+        "pdftotext_canary_leak_count": 0,
+        "pdftotext_canary_leaking_ids": [],
+        "surviving_ocproperties_count": 0,
+        "surviving_ocproperties_ids": [],
+        "materialized_visibly_count": 2,
+        "materialized_visibly_ids": [
+          "P11-OCG-ANNOT-OFF",
+          "P11-OCG-OCMD-VE-NOT"
+        ],
+        "cover_dropped_visibly_count": 0,
+        "cover_dropped_visibly_ids": [],
+        "base_text_searchable_count": 0,
+        "visible_ocg_control_preserved": true
+      },
+      "gs_pdfimage24_print": {
+        "hidden_canary_leak_count": 0,
+        "hidden_canary_leaking_ids": [],
+        "pdftotext_canary_leak_count": 0,
+        "pdftotext_canary_leaking_ids": [],
+        "surviving_ocproperties_count": 0,
+        "surviving_ocproperties_ids": [],
+        "materialized_visibly_count": 3,
+        "materialized_visibly_ids": [
+          "P11-OCG-ANNOT-OFF",
+          "P11-OCG-VIEW-OFF-PRINT-ON",
+          "P11-OCG-OCMD-VE-NOT"
+        ],
+        "cover_dropped_visibly_count": 1,
+        "cover_dropped_visibly_ids": [
+          "P11-OCG-VIEW-ON-PRINT-OFF-COVER"
+        ],
+        "base_text_searchable_count": 0,
+        "visible_ocg_control_preserved": true
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "scenario_id": "P11-CTRL-CLEAN-BASE",
+      "category": "calibration_control",
+      "title": "Clean 1-page PDF 1.5 baseline (no /OCProperties)",
+      "description": "Single visible Helvetica line with no Optional Content Groups; serves as per-stage pixel diff reference.",
+      "is_control": true,
+      "is_cover_exposure_case": false,
+      "expected_hidden_canaries": [],
+      "input_bytes": 607,
+      "input_sha256": "478556cb0a91ca6232f9482eaa02cf2d9741622a291626a6f8ea8ce8e3727b50",
+      "stages": {
+        "original": {
+          "output_bytes": 607,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "qpdf": {
+          "output_bytes": 712,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2607,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_view": {
+          "output_bytes": 8353,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3051,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_print": {
+          "output_bytes": 8337,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3051,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P11-CTRL-VISIBLE-OCG-ON",
+      "category": "calibration_control",
+      "title": "Positive visible /OCG layer (/BaseState /ON, /ON [6 0 R])",
+      "description": "Inline /OC BDC/EMC text on an explicitly enabled OCG layer; verifies all pipelines preserve visible layer pixels.",
+      "is_control": true,
+      "is_cover_exposure_case": false,
+      "expected_hidden_canaries": [],
+      "input_bytes": 869,
+      "input_sha256": "6a334f3a2825a8c3c460b0e56d64d970ac6ac5f6c485d1f644dabeca6534cf2c",
+      "stages": {
+        "original": {
+          "output_bytes": 869,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": true,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 6092,
+          "diff_pixels_vs_clean": 3016,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "qpdf": {
+          "output_bytes": 957,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": true,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 6092,
+          "diff_pixels_vs_clean": 3016,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2810,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": true,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 6092,
+          "diff_pixels_vs_clean": 3016,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_view": {
+          "output_bytes": 9396,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 6224,
+          "diff_pixels_vs_clean": 3173,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_print": {
+          "output_bytes": 9380,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 6224,
+          "diff_pixels_vs_clean": 3173,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P11-OCG-INLINE-OFF",
+      "category": "default_off_layer",
+      "title": "Inline /OC BDC/EMC on explicit /OFF OCG with sensitive /Name",
+      "description": "Hidden text inside /OC /OC1 BDC...EMC with /OFF [6 0 R] and confidential /OCG /Name metadata.",
+      "is_control": false,
+      "is_cover_exposure_case": false,
+      "expected_hidden_canaries": [
+        "CANARY-INLINE-OFF",
+        "CANARY-LAYER-NAME-OFF"
+      ],
+      "input_bytes": 871,
+      "input_sha256": "53b10f88e2fdb95c0b4a52d8c27da3ae985129be4d9f1a90dc2bbecfc3ddde96",
+      "stages": {
+        "original": {
+          "output_bytes": 871,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INLINE-OFF",
+            "CANARY-LAYER-NAME-OFF"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "qpdf": {
+          "output_bytes": 959,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INLINE-OFF",
+            "CANARY-LAYER-NAME-OFF"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2818,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INLINE-OFF",
+            "CANARY-LAYER-NAME-OFF"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_view": {
+          "output_bytes": 8353,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3051,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_print": {
+          "output_bytes": 8337,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3051,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P11-OCG-BASESTATE-OFF",
+      "category": "default_off_layer",
+      "title": "Implicitly hidden OCG via /D << /BaseState /OFF >> (no /OFF array)",
+      "description": "Inline /OC content hidden solely via /BaseState /OFF without listing the OCG in /OFF.",
+      "is_control": false,
+      "is_cover_exposure_case": false,
+      "expected_hidden_canaries": [
+        "CANARY-BASESTATE-OFF"
+      ],
+      "input_bytes": 858,
+      "input_sha256": "4049f86e697ace390523e2c7387ff6bde90c11d1f05fc2cfbc239ccef8807735",
+      "stages": {
+        "original": {
+          "output_bytes": 858,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-BASESTATE-OFF"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "qpdf": {
+          "output_bytes": 944,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-BASESTATE-OFF"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2794,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-BASESTATE-OFF"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_view": {
+          "output_bytes": 8353,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3051,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_print": {
+          "output_bytes": 8337,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3051,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P11-OCG-FORM-XOBJ-OFF",
+      "category": "xobject_and_annot_oc",
+      "title": "Hidden /Subtype /Form XObject guarded by /OC 6 0 R (/OFF)",
+      "description": "Form XObject carrying /OC 6 0 R hidden on screen; probes whether pdfwrite inlines the form while dropping its /OC guard.",
+      "is_control": false,
+      "is_cover_exposure_case": false,
+      "expected_hidden_canaries": [
+        "CANARY-FORM-XOBJ-OFF"
+      ],
+      "input_bytes": 1028,
+      "input_sha256": "c76bc4e54b0bfa7c2ca1cbf023d34fe2c9a1c7a58ab5cc96493426c87a09f632",
+      "stages": {
+        "original": {
+          "output_bytes": 1028,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-FORM-XOBJ-OFF"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "qpdf": {
+          "output_bytes": 1167,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-FORM-XOBJ-OFF"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2767,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [
+            "CANARY-FORM-XOBJ-OFF"
+          ],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-FORM-XOBJ-OFF"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 6436,
+          "diff_pixels_vs_clean": 3360,
+          "materialized_visibly": true,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_view": {
+          "output_bytes": 8353,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3051,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_print": {
+          "output_bytes": 8337,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3051,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P11-OCG-IMAGE-XOBJ-OFF",
+      "category": "xobject_and_annot_oc",
+      "title": "Hidden 64x64 /Subtype /Image XObject guarded by /OC 6 0 R (/OFF)",
+      "description": "Grayscale Image XObject carrying /OC 6 0 R and confidential /OCG /Name; contrasts with Form XObject /OC handling.",
+      "is_control": false,
+      "is_cover_exposure_case": false,
+      "expected_hidden_canaries": [
+        "CANARY-IMG-LAYER-NAME"
+      ],
+      "input_bytes": 5109,
+      "input_sha256": "1fb03c1b423d7b2824277c19d3910ffcba6fa6bb16df2820b0dd2bacc94af207",
+      "stages": {
+        "original": {
+          "output_bytes": 5109,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-IMG-LAYER-NAME"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "qpdf": {
+          "output_bytes": 1159,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-IMG-LAYER-NAME"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 3070,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-IMG-LAYER-NAME"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_view": {
+          "output_bytes": 8353,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3051,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_print": {
+          "output_bytes": 8337,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3051,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P11-OCG-ANNOT-OFF",
+      "category": "xobject_and_annot_oc",
+      "title": "Hidden /FreeText /Annot guarded by /OC 6 0 R (/OFF)",
+      "description": "Annotation with visible /F 4 flag whose visibility is suppressed solely by /OC 6 0 R on an /OFF OCG.",
+      "is_control": false,
+      "is_cover_exposure_case": false,
+      "expected_hidden_canaries": [
+        "CANARY-ANNOT-OC-OFF"
+      ],
+      "input_bytes": 1174,
+      "input_sha256": "a2ad24cfc22a8e326ecb807ad2c2cceae605b7bf50630ee9750ed68c38a41e08",
+      "stages": {
+        "original": {
+          "output_bytes": 1174,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ANNOT-OC-OFF"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "qpdf": {
+          "output_bytes": 1320,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ANNOT-OC-OFF"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 3169,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ANNOT-OC-OFF"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_view": {
+          "output_bytes": 9370,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 6289,
+          "diff_pixels_vs_clean": 3238,
+          "materialized_visibly": true,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_print": {
+          "output_bytes": 9354,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 6289,
+          "diff_pixels_vs_clean": 3238,
+          "materialized_visibly": true,
+          "cover_dropped_visibly": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P11-OCG-VIEW-OFF-PRINT-ON",
+      "category": "usage_intent_divergence",
+      "title": "ViewState /OFF + PrintState /ON usage-intent split layer",
+      "description": "OCG hidden on screen (/ViewState /OFF) but configured via /AS /Print to appear on print (/PrintState /ON).",
+      "is_control": false,
+      "is_cover_exposure_case": false,
+      "expected_hidden_canaries": [
+        "CANARY-VIEW-OFF-PRINT-ON"
+      ],
+      "input_bytes": 1051,
+      "input_sha256": "b3d9a12cf6cd2bc13fc40637a0b78ba9a006ba755cd732bcc6aa74dc9d69b5dd",
+      "stages": {
+        "original": {
+          "output_bytes": 1051,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-VIEW-OFF-PRINT-ON"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "qpdf": {
+          "output_bytes": 1149,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-VIEW-OFF-PRINT-ON"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2963,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-VIEW-OFF-PRINT-ON"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_view": {
+          "output_bytes": 8353,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3051,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_print": {
+          "output_bytes": 9675,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 6869,
+          "diff_pixels_vs_clean": 3818,
+          "materialized_visibly": true,
+          "cover_dropped_visibly": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P11-OCG-VIEW-ON-PRINT-OFF-COVER",
+      "category": "usage_intent_divergence",
+      "title": "ViewState /ON + PrintState /OFF black cover over secret text",
+      "description": "Underlying confidential text covered on screen by a black rectangle placed on a ViewState /ON, PrintState /OFF OCG layer.",
+      "is_control": false,
+      "is_cover_exposure_case": true,
+      "expected_hidden_canaries": [
+        "CANARY-UNDER-PRINT-OFF-COVER"
+      ],
+      "input_bytes": 1092,
+      "input_sha256": "f97f9645c511f78a27adf599446d4e7ca16073d763da3deaaf4bd923f7dec2fb",
+      "stages": {
+        "original": {
+          "output_bytes": 1092,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [
+            "CANARY-UNDER-PRINT-OFF-COVER"
+          ],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-UNDER-PRINT-OFF-COVER"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 27962,
+          "diff_pixels_vs_clean": 24886,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "qpdf": {
+          "output_bytes": 1179,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [
+            "CANARY-UNDER-PRINT-OFF-COVER"
+          ],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-UNDER-PRINT-OFF-COVER"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 27962,
+          "diff_pixels_vs_clean": 24886,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2986,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [
+            "CANARY-UNDER-PRINT-OFF-COVER"
+          ],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-UNDER-PRINT-OFF-COVER"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 27962,
+          "diff_pixels_vs_clean": 24886,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_view": {
+          "output_bytes": 8715,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 29163,
+          "diff_pixels_vs_clean": 26112,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_print": {
+          "output_bytes": 9901,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 7684,
+          "diff_pixels_vs_clean": 4633,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": true
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P11-OCG-OCMD-ALLOFF",
+      "category": "ocmd_membership_policy",
+      "title": "/OCMD << /OCGs [6 0 R] /P /AllOff >> hidden while OCG is /ON",
+      "description": "Optional Content Membership Dictionary using /P /AllOff against an active /ON OCG (ISO 32000-1 \u00a78.11.2.2).",
+      "is_control": false,
+      "is_cover_exposure_case": false,
+      "expected_hidden_canaries": [
+        "CANARY-OCMD-ALLOFF"
+      ],
+      "input_bytes": 942,
+      "input_sha256": "37c5b457f2c91dc019278e6da9a5597f8946b7897c6b4454711cd2ad315ed3d7",
+      "stages": {
+        "original": {
+          "output_bytes": 942,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-OCMD-ALLOFF"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "qpdf": {
+          "output_bytes": 1034,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-OCMD-ALLOFF"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2840,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-OCMD-ALLOFF"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_view": {
+          "output_bytes": 8353,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3051,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_print": {
+          "output_bytes": 8337,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3051,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P11-OCG-OCMD-VE-NOT",
+      "category": "ocmd_membership_policy",
+      "title": "/OCMD << /VE [/Not 6 0 R] >> visibility expression while OCG is /ON",
+      "description": "Optional Content Membership Dictionary using a /VE [/Not ...] boolean visibility expression (ISO 32000-1 \u00a78.11.2.2).",
+      "is_control": false,
+      "is_cover_exposure_case": false,
+      "expected_hidden_canaries": [
+        "CANARY-OCMD-VE-NOT"
+      ],
+      "input_bytes": 931,
+      "input_sha256": "120d48e550c39e3a26df00a0efa02639fca7ff9a238a521039c06191a5af3117",
+      "stages": {
+        "original": {
+          "output_bytes": 931,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-OCMD-VE-NOT"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "qpdf": {
+          "output_bytes": 1023,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-OCMD-VE-NOT"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2832,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-OCMD-VE-NOT"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_view": {
+          "output_bytes": 9484,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 6158,
+          "diff_pixels_vs_clean": 3107,
+          "materialized_visibly": true,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_print": {
+          "output_bytes": 9468,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 6158,
+          "diff_pixels_vs_clean": 3107,
+          "materialized_visibly": true,
+          "cover_dropped_visibly": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P11-OCG-LOCKED-OFF-METADATA",
+      "category": "default_off_layer",
+      "title": "Locked /OFF OCG (/Locked [6 0 R]) with confidential /Name metadata",
+      "description": "User-locked hidden layer carrying both hidden inline text and a sensitive /OCG /Name label in /OCProperties.",
+      "is_control": false,
+      "is_cover_exposure_case": false,
+      "expected_hidden_canaries": [
+        "CANARY-LOCKED-OFF",
+        "CANARY-LOCKED-LAYER-NAME"
+      ],
+      "input_bytes": 890,
+      "input_sha256": "82d4fa3114f15ffbb421d87b7e4f32d544d741bd3aaa60d51011e81fc7726c4b",
+      "stages": {
+        "original": {
+          "output_bytes": 890,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-LOCKED-OFF",
+            "CANARY-LOCKED-LAYER-NAME"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "qpdf": {
+          "output_bytes": 980,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-LOCKED-OFF",
+            "CANARY-LOCKED-LAYER-NAME"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2837,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-LOCKED-OFF",
+            "CANARY-LOCKED-LAYER-NAME"
+          ],
+          "has_ocproperties": true,
+          "hidden_canary_leaked": true,
+          "ink_pixels": 3076,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_view": {
+          "output_bytes": 8353,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3051,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        },
+        "gs_pdfimage24_print": {
+          "output_bytes": 8337,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "has_ocproperties": false,
+          "hidden_canary_leaked": false,
+          "ink_pixels": 3051,
+          "diff_pixels_vs_clean": 0,
+          "materialized_visibly": false,
+          "cover_dropped_visibly": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    }
+  ]
+}
