@@ -427,6 +427,222 @@ class PdfSanitizationPipelineStudyTests(unittest.TestCase):
                 self.assertTrue(spoof_insp["qpdf_valid"])
                 self.assertEqual(spoof_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
 
+                # R5 P1-1: Balanced literal strings after any unmatched `(` (0x28) must still be extracted
+                self.assertEqual(p4._extract_tj_and_string_bytes(b"((hello)"), [b"hello"])
+                self.assertEqual(p4._extract_tj_and_string_bytes(b"((((a)(b)"), [b"a", b"b"])
+                self.assertTrue(p4._canary_in_bytes(b"( (\\123YNTH-P4-OCT-77)", "SYNTH-P4-OCT-77"))
+                self.assertTrue(
+                    p4._canary_in_bytes(b"( [(SYN) -250 (TH-P4-OVERLAY-08)] TJ", "SYNTH-P4-OVERLAY-08")
+                )
+
+                # R5 P1-1 fuzz oracle + O(N) worst-case runtime check across adversarial paren shapes
+                import random as _random
+
+                rng = _random.Random(20261231)
+
+                def _naive_literal_close(buf: bytes, start: int) -> int | None:
+                    if start >= len(buf) or buf[start] != 0x28:
+                        return None
+                    d = 1
+                    k = start + 1
+                    while k < len(buf) and d > 0:
+                        c = buf[k]
+                        if c == 0x5C and k + 1 < len(buf):
+                            k += 3 if (buf[k + 1] == 0x0D and k + 2 < len(buf) and buf[k + 2] == 0x0A) else 2
+                            continue
+                        if c == 0x28:
+                            d += 1
+                        elif c == 0x29:
+                            d -= 1
+                        k += 1
+                    return k if d == 0 else None
+
+                alphabet = [b"(", b")", b"\\", b"\r", b"\n", b"a"]
+                for _ in range(1000):
+                    sample = b"".join(rng.choices(alphabet, k=rng.randint(1, 24)))
+                    memo: dict[int, int] = {}
+                    for idx in range(len(sample)):
+                        if sample[idx] == 0x28:
+                            self.assertEqual(
+                                p4._find_literal_close(sample, idx, memo),
+                                _naive_literal_close(sample, idx),
+                                f"Mismatch at idx={idx} on sample={sample!r}",
+                            )
+
+                for pat_name, pat_buf in (
+                    ("open_100k", b"(" * 100_000),
+                    ("balanced_unmatched_35k", b"(()" * 35_000),
+                    ("prefix_unmatched_90k", b"(" * 60_000 + b")" * 30_000),
+                ):
+                    t_pat = time.monotonic()
+                    self.assertFalse(p4._canary_in_bytes(pat_buf, "SYNTH-P4-NOT-THERE"))
+                    self.assertLess(
+                        time.monotonic() - t_pat,
+                        0.5,
+                        f"Worst-case literal scan {pat_name} exceeded linear budget",
+                    )
+
+                # R5 P1-1 E2E: ISO 32000-1 §8.9.7 inline image with raw 0x28 pixel before kerning-split TJ in Rev-1 stream
+                inline_img_rev1 = zlib.compress(
+                    b"q 2 0 0 1 72 600 cm BI /W 2 /H 1 /BPC 8 /CS /G ID\n\x28\x80\nEI Q\n"
+                    b"BT /F1 12 Tf 72 720 Td [(Public Draft - SYN) -15 (TH-P4-INCR-01)] TJ ET"
+                )
+                inline_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Public Final Report) Tj ET"),
+                        6: f"<< /Length {len(inline_img_rev1)} /Filter /FlateDecode >>\nstream\n".encode("ascii")
+                        + inline_img_rev1
+                        + b"\nendstream",
+                    },
+                    1,
+                )
+                inline_path = tdp / "inline_img_rev1.pdf"
+                inline_path.write_bytes(inline_pdf)
+                inline_insp = p4._inspect_pdf_file(
+                    inline_path,
+                    tdp / "inline_img_rev1.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-INCR-01",
+                    visible_text="Public Final Report",
+                    input_bytes=len(inline_pdf),
+                )
+                self.assertTrue(inline_insp["qpdf_valid"])
+                self.assertTrue(inline_insp["canary_detected"])
+                self.assertEqual(inline_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
+
+                # R5 P1-2 (a): `/EmbeddedFiles` omitting optional `/Type /EmbeddedFile` with `/Subtype /OpenType`
+                ef_payload = zlib.compress(b"BT [(SYN) -200 (TH-P4-ATTACH-04)] TJ ET")
+                ef_opentype_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(font.otf) 6 0 R] >> >> >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Public Final Report) Tj ET"),
+                        6: b"<< /Type /Filespec /F (font.otf) /EF << /F 7 0 R >> >>",
+                        7: f"<< /Subtype /OpenType /Length {len(ef_payload)} /Filter /FlateDecode >>\nstream\n".encode("ascii")
+                        + ef_payload
+                        + b"\nendstream",
+                    },
+                    1,
+                )
+                ef_path = tdp / "ef_opentype.pdf"
+                ef_path.write_bytes(ef_opentype_pdf)
+                ef_insp = p4._inspect_pdf_file(
+                    ef_path,
+                    tdp / "ef_opentype.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-ATTACH-04",
+                    visible_text="Public Final Report",
+                    input_bytes=len(ef_opentype_pdf),
+                )
+                self.assertTrue(ef_insp["qpdf_valid"])
+                self.assertEqual(ef_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
+
+                # R5 P1-2 (b): `/OpenAction /JS` stream spoofing full `/Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8`
+                js_payload = zlib.compress(b"app.alert('\\123YNTH-P4-JS-11');")
+                js_spoof_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /JavaScript /JS 6 0 R >> >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Public Final Report) Tj ET"),
+                        6: (
+                            f"<< /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /Length {len(js_payload)} /Filter /FlateDecode >>\nstream\n".encode("ascii")
+                            + js_payload
+                            + b"\nendstream"
+                        ),
+                    },
+                    1,
+                )
+                js_path = tdp / "js_spoof.pdf"
+                js_path.write_bytes(js_spoof_pdf)
+                js_insp = p4._inspect_pdf_file(
+                    js_path,
+                    tdp / "js_spoof.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-JS-11",
+                    visible_text="Public Final Report",
+                    input_bytes=len(js_spoof_pdf),
+                )
+                self.assertTrue(js_insp["qpdf_valid"])
+                self.assertEqual(js_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
+
+                # R5 P1-2 (c): Orphaned Rev-1 `/Contents` stream carrying bare `/Subtype /Image` (no Width/Height/BPC)
+                bare_img_rev1 = zlib.compress(b"BT /F1 12 Tf 72 720 Td [(Public Draft - SYN) -15 (TH-P4-INCR-01)] TJ ET")
+                bare_img_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Public Final Report) Tj ET"),
+                        6: f"<< /Subtype /Image /Length {len(bare_img_rev1)} /Filter /FlateDecode >>\nstream\n".encode("ascii")
+                        + bare_img_rev1
+                        + b"\nendstream",
+                    },
+                    1,
+                )
+                bare_img_path = tdp / "bare_img_rev1.pdf"
+                bare_img_path.write_bytes(bare_img_pdf)
+                bare_img_insp = p4._inspect_pdf_file(
+                    bare_img_path,
+                    tdp / "bare_img_rev1.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-INCR-01",
+                    visible_text="Public Final Report",
+                    input_bytes=len(bare_img_pdf),
+                )
+                self.assertTrue(bare_img_insp["qpdf_valid"])
+                self.assertEqual(bare_img_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
+
+                # R5 P1-2 (d): Plain ASCII canary compressed inside a valid `/Subtype /Image` Flate stream still caught by `raw_pdf`
+                img_plain_flate = zlib.compress(b"\x00\x11\x22SYNTH-P4-ATTACH-04\x33\x44")
+                img_plain_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Public Final Report) Tj ET"),
+                        6: (
+                            f"<< /Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Length {len(img_plain_flate)} /Filter /FlateDecode >>\nstream\n".encode("ascii")
+                            + img_plain_flate
+                            + b"\nendstream"
+                        ),
+                    },
+                    1,
+                )
+                self.assertTrue(p4._canary_in_bytes(img_plain_pdf, "SYNTH-P4-ATTACH-04"))
+
+                # R5 P2-1: Comment between `>>` and `stream` + same-line/commented indirect `/Length` + `\rendstream\x00`
+                raw_img_bytes = b"\x28\x3c\x3c\x28\x28\x28"
+                flate_with_inner_es = zlib.compress(b"BT [(SYN) -200 (TH-P4-INCR-01)] TJ ET")
+                uncomp_with_inner_es = b"% endstream\nBT [(SYN) -200 (TH-P4-INCR-01)] TJ ET"
+                comment_stream_pdf = (
+                    b"%PDF-1.7\n"
+                    b"1 0 obj << /Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /Length "
+                    + str(len(raw_img_bytes)).encode("ascii")
+                    + b" >> % im1 comment\nstream\n"
+                    + raw_img_bytes
+                    + b"\rendstream\x00"
+                    + b"2 0 obj << /Length 3 0 R >> % rev1 comment\nstream\n"
+                    + uncomp_with_inner_es
+                    + b"\rendstream\x00endobj "
+                    + f"3 0 obj % len\n{len(uncomp_with_inner_es)}\nendobj\n".encode("ascii")
+                )
+                self.assertTrue(p4._canary_in_bytes(comment_stream_pdf, "SYNTH-P4-INCR-01"))
+                self.assertTrue(p4._canary_in_bytes(b"1 0 obj << /Length " + str(len(flate_with_inner_es)).encode("ascii") + b" /Filter /FlateDecode >> % c\nstream\n" + flate_with_inner_es + b"\rendstream]", "SYNTH-P4-INCR-01"))
+
     def test_markdown_and_summary_dynamically_reflect_case_mutations(self):
         committed = p4.verify_committed_artifacts()
         mutated = copy.deepcopy(committed["fixtures"])
