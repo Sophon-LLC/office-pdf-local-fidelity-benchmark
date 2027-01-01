@@ -152,13 +152,13 @@
     {
       "scenario_id": "P11-CTRL-CLEAN-BASE",
       "category": "calibration_control",
-      "title": "Clean 1-page PDF 1.5 baseline (no /OCProperties)",
+      "title": "Clean 1-page PDF 1.6 baseline (no /OCProperties)",
       "description": "Single visible Helvetica line with no Optional Content Groups; serves as per-stage pixel diff reference.",
       "is_control": true,
       "is_cover_exposure_case": false,
       "expected_hidden_canaries": [],
       "input_bytes": 607,
-      "input_sha256": "478556cb0a91ca6232f9482eaa02cf2d9741622a291626a6f8ea8ce8e3727b50",
+      "input_sha256": "650e1c3548d04c3604e8076a54128b43d52142fe33689f2fb618babc66fb5a8a",
       "stages": {
         "original": {
           "output_bytes": 607,
@@ -238,7 +238,7 @@
       "is_cover_exposure_case": false,
       "expected_hidden_canaries": [],
       "input_bytes": 869,
-      "input_sha256": "6a334f3a2825a8c3c460b0e56d64d970ac6ac5f6c485d1f644dabeca6534cf2c",
+      "input_sha256": "3fe12d764ad8c0ac93a871866fc6301b6d0dfb42c71441a941f0ae632cd1796d",
       "stages": {
         "original": {
           "output_bytes": 869,
@@ -321,7 +321,7 @@
         "CANARY-LAYER-NAME-OFF"
       ],
       "input_bytes": 871,
-      "input_sha256": "53b10f88e2fdb95c0b4a52d8c27da3ae985129be4d9f1a90dc2bbecfc3ddde96",
+      "input_sha256": "146e3f7128ede9b5c73cc16327ee7436b76d49fec1960ed319ee6245f7f16034",
       "stages": {
         "original": {
           "output_bytes": 871,
@@ -412,7 +412,7 @@
         "CANARY-BASESTATE-OFF"
       ],
       "input_bytes": 858,
-      "input_sha256": "4049f86e697ace390523e2c7387ff6bde90c11d1f05fc2cfbc239ccef8807735",
+      "input_sha256": "2ea6e73504930dc51c2f1f3c3a1edb267a211d5e5d9d951f23f061973adff765",
       "stages": {
         "original": {
           "output_bytes": 858,
@@ -500,7 +500,7 @@
         "CANARY-FORM-XOBJ-OFF"
       ],
       "input_bytes": 1028,
-      "input_sha256": "c76bc4e54b0bfa7c2ca1cbf023d34fe2c9a1c7a58ab5cc96493426c87a09f632",
+      "input_sha256": "2f87bdd1107df4f5fb3d575f0a84768f20966e3abf22822704a5f20189a3de9c",
       "stages": {
         "original": {
           "output_bytes": 1028,
@@ -533,7 +533,7 @@
           "cover_dropped_visibly": false
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 2767,
+          "output_bytes": 2766,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
           "canary_tokens_in_pdftotext": [
@@ -590,7 +590,7 @@
         "CANARY-IMG-LAYER-NAME"
       ],
       "input_bytes": 5109,
-      "input_sha256": "1fb03c1b423d7b2824277c19d3910ffcba6fa6bb16df2820b0dd2bacc94af207",
+      "input_sha256": "3af32ad5c85e0c329298a1075b7513c7d4be4f8cf54130fbfb467f521bbe5dbf",
       "stages": {
         "original": {
           "output_bytes": 5109,
@@ -623,7 +623,7 @@
           "cover_dropped_visibly": false
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 3070,
+          "output_bytes": 3072,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
           "canary_tokens_in_pdftotext": [],
@@ -678,7 +678,7 @@
         "CANARY-ANNOT-OC-OFF"
       ],
       "input_bytes": 1174,
-      "input_sha256": "a2ad24cfc22a8e326ecb807ad2c2cceae605b7bf50630ee9750ed68c38a41e08",
+      "input_sha256": "0a5aa2960a48417bfcc8b1c23a3e03666f75a8930c405d340ef5987d83a3d01d",
       "stages": {
         "original": {
           "output_bytes": 1174,
@@ -711,7 +711,7 @@
           "cover_dropped_visibly": false
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 3169,
+          "output_bytes": 3170,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
           "canary_tokens_in_pdftotext": [],
@@ -766,7 +766,7 @@
         "CANARY-VIEW-OFF-PRINT-ON"
       ],
       "input_bytes": 1051,
-      "input_sha256": "b3d9a12cf6cd2bc13fc40637a0b78ba9a006ba755cd732bcc6aa74dc9d69b5dd",
+      "input_sha256": "f5db7a1673b8e6a910f9a86f688ebb4eaadc1d88f9f6f78d06a4a733c8da7182",
       "stages": {
         "original": {
           "output_bytes": 1051,
@@ -854,7 +854,7 @@
         "CANARY-UNDER-PRINT-OFF-COVER"
       ],
       "input_bytes": 1092,
-      "input_sha256": "f97f9645c511f78a27adf599446d4e7ca16073d763da3deaaf4bd923f7dec2fb",
+      "input_sha256": "9ef790d3f54edd1271a2baf47cbd4bed56a5eec9117142c563d3de835c26756c",
       "stages": {
         "original": {
           "output_bytes": 1092,
@@ -948,7 +948,7 @@
         "CANARY-OCMD-ALLOFF"
       ],
       "input_bytes": 942,
-      "input_sha256": "37c5b457f2c91dc019278e6da9a5597f8946b7897c6b4454711cd2ad315ed3d7",
+      "input_sha256": "ec1af12c49c35c6d7e654c570a5b949c1cf47680aaccf3b550fc5f360e488d85",
       "stages": {
         "original": {
           "output_bytes": 942,
@@ -1036,7 +1036,7 @@
         "CANARY-OCMD-VE-NOT"
       ],
       "input_bytes": 931,
-      "input_sha256": "120d48e550c39e3a26df00a0efa02639fca7ff9a238a521039c06191a5af3117",
+      "input_sha256": "d8d496d7833bd6e6b15c37908dffb0047f3b0ae10217cf651653206dd4b3a03a",
       "stages": {
         "original": {
           "output_bytes": 931,
@@ -1125,7 +1125,7 @@
         "CANARY-LOCKED-LAYER-NAME"
       ],
       "input_bytes": 890,
-      "input_sha256": "82d4fa3114f15ffbb421d87b7e4f32d544d741bd3aaa60d51011e81fc7726c4b",
+      "input_sha256": "341aa19db208f9cafa812e4354cf2437d5bd94a2c943b1060aaac304cc918aa3",
       "stages": {
         "original": {
           "output_bytes": 890,
@@ -1160,7 +1160,7 @@
           "cover_dropped_visibly": false
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 2837,
+          "output_bytes": 2836,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
           "canary_tokens_in_pdftotext": [],

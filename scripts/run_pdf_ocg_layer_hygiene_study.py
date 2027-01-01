@@ -2,7 +2,7 @@
 """Phase 11: PDF Optional Content Groups (OCG / Layers), Usage-Intent (View vs. Print)
 Divergence, Visibility Expressions (/OCMD /VE), Form/Image/Annot /OC & Flattening Hygiene Study.
 
-Evaluates 12 deterministic synthetic PDF 1.5 scenarios (10 OCG hidden-layer / usage-intent /
+Evaluates 12 deterministic synthetic PDF 1.6 scenarios (10 OCG hidden-layer / usage-intent /
 OCMD vectors + 2 visual calibration controls) across 4 local CLI pipelines:
   1. qpdf                        (structural rewrite)
   2. gs_pdfwrite_default         (Ghostscript pdfwrite default)
@@ -49,11 +49,12 @@ STAGES = (
 )
 PIPELINES = STAGES[1:]
 
-# ISO 32000-1 §7.3.5 PDF whitespace & delimiter characters terminating a Name token
+EXPECTED_PAGE_WIDTH_PX = 1275
+EXPECTED_PAGE_HEIGHT_PX = 1650
 _PDF_NAME_DELIM = rb"(?=[ \t\r\n\x00\x0c/<>\[\]()%{}]|$)"
 _OCPROPERTIES_RE = re.compile(rb"/OCProperties" + _PDF_NAME_DELIM)
 _HEX_TOKEN_RE = re.compile(rb"<([0-9A-Fa-f \t\r\n\x0c]+)>")
-_STREAM_RE = re.compile(rb"stream\r?\n(.*?)\r?\nendstream", re.DOTALL)
+_STREAM_RE = re.compile(rb"stream\r?\n(.*?)(?:\r?\n)?endstream", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -65,13 +66,12 @@ class ScenarioSpec:
     is_control: bool
     is_cover_exposure_case: bool
     expected_hidden_canaries: tuple[str, ...]
-    expected_visible_on_original: bool
     pdf_bytes: bytes
 
 
-def _build_pdf_15(objects: dict[int, bytes]) -> bytes:
-    """Assemble a deterministic, cross-reference-valid PDF 1.5 binary."""
-    out = bytearray(b"%PDF-1.5\n%\xe2\xe3\xcf\xd3\n")
+def _build_pdf_16(objects: dict[int, bytes]) -> bytes:
+    """Assemble a deterministic, cross-reference-valid PDF 1.6 binary."""
+    out = bytearray(b"%PDF-1.6\n%\xe2\xe3\xcf\xd3\n")
     offsets: dict[int, int] = {}
     for num in sorted(objects):
         offsets[num] = len(out)
@@ -99,7 +99,7 @@ _BASE_STREAM = (
 
 
 def _make_clean_base_pdf() -> bytes:
-    return _build_pdf_15(
+    return _build_pdf_16(
         {
             1: b"<< /Type /Catalog /Pages 2 0 R >>",
             2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -137,11 +137,11 @@ def _make_inline_ocg_pdf(
     }
     if extra_objs:
         objs.update(extra_objs)
-    return _build_pdf_15(objs)
+    return _build_pdf_16(objs)
 
 
 def _make_form_xobj_ocg_pdf(ocg_dict: bytes, d_dict: bytes, form_stream: bytes) -> bytes:
-    return _build_pdf_15(
+    return _build_pdf_16(
         {
             1: (
                 b"<< /Type /Catalog /Pages 2 0 R "
@@ -167,7 +167,7 @@ def _make_form_xobj_ocg_pdf(ocg_dict: bytes, d_dict: bytes, form_stream: bytes) 
 
 def _make_image_xobj_ocg_pdf(ocg_dict: bytes, d_dict: bytes) -> bytes:
     img_bytes = bytes([0] * (64 * 64))
-    return _build_pdf_15(
+    return _build_pdf_16(
         {
             1: (
                 b"<< /Type /Catalog /Pages 2 0 R "
@@ -193,7 +193,7 @@ def _make_image_xobj_ocg_pdf(ocg_dict: bytes, d_dict: bytes) -> bytes:
 
 def _make_annot_ocg_pdf(ocg_dict: bytes, d_dict: bytes, canary: str) -> bytes:
     ap_stream = f"BT /F1 14 Tf 0 6 Td ({canary}) Tj ET\n".encode("ascii")
-    return _build_pdf_15(
+    return _build_pdf_16(
         {
             1: (
                 b"<< /Type /Catalog /Pages 2 0 R "
@@ -221,17 +221,16 @@ def _make_annot_ocg_pdf(ocg_dict: bytes, d_dict: bytes, canary: str) -> bytes:
 
 
 def build_scenarios() -> list[ScenarioSpec]:
-    """Construct all 12 deterministic synthetic Phase 11 PDF 1.5 scenarios."""
+    """Construct all 12 deterministic synthetic Phase 11 PDF 1.6 scenarios."""
     return [
         ScenarioSpec(
             scenario_id="P11-CTRL-CLEAN-BASE",
             category="calibration_control",
-            title="Clean 1-page PDF 1.5 baseline (no /OCProperties)",
+            title="Clean 1-page PDF 1.6 baseline (no /OCProperties)",
             description="Single visible Helvetica line with no Optional Content Groups; serves as per-stage pixel diff reference.",
             is_control=True,
             is_cover_exposure_case=False,
             expected_hidden_canaries=(),
-            expected_visible_on_original=False,
             pdf_bytes=_make_clean_base_pdf(),
         ),
         ScenarioSpec(
@@ -242,7 +241,6 @@ def build_scenarios() -> list[ScenarioSpec]:
             is_control=True,
             is_cover_exposure_case=False,
             expected_hidden_canaries=(),
-            expected_visible_on_original=True,
             pdf_bytes=_make_inline_ocg_pdf(
                 b"<< /Type /OCG /Name (VisiblePublicLayer) >>",
                 b"<< /BaseState /ON /ON [6 0 R] /Order [6 0 R] >>",
@@ -257,7 +255,6 @@ def build_scenarios() -> list[ScenarioSpec]:
             is_control=False,
             is_cover_exposure_case=False,
             expected_hidden_canaries=("CANARY-INLINE-OFF", "CANARY-LAYER-NAME-OFF"),
-            expected_visible_on_original=False,
             pdf_bytes=_make_inline_ocg_pdf(
                 b"<< /Type /OCG /Name (CANARY-LAYER-NAME-OFF) >>",
                 b"<< /BaseState /ON /OFF [6 0 R] /Order [6 0 R] >>",
@@ -272,7 +269,6 @@ def build_scenarios() -> list[ScenarioSpec]:
             is_control=False,
             is_cover_exposure_case=False,
             expected_hidden_canaries=("CANARY-BASESTATE-OFF",),
-            expected_visible_on_original=False,
             pdf_bytes=_make_inline_ocg_pdf(
                 b"<< /Type /OCG /Name (HiddenByBaseState) >>",
                 b"<< /BaseState /OFF /Order [6 0 R] >>",
@@ -287,7 +283,6 @@ def build_scenarios() -> list[ScenarioSpec]:
             is_control=False,
             is_cover_exposure_case=False,
             expected_hidden_canaries=("CANARY-FORM-XOBJ-OFF",),
-            expected_visible_on_original=False,
             pdf_bytes=_make_form_xobj_ocg_pdf(
                 b"<< /Type /OCG /Name (HiddenFormLayer) >>",
                 b"<< /BaseState /ON /OFF [6 0 R] /Order [6 0 R] >>",
@@ -302,7 +297,6 @@ def build_scenarios() -> list[ScenarioSpec]:
             is_control=False,
             is_cover_exposure_case=False,
             expected_hidden_canaries=("CANARY-IMG-LAYER-NAME",),
-            expected_visible_on_original=False,
             pdf_bytes=_make_image_xobj_ocg_pdf(
                 b"<< /Type /OCG /Name (CANARY-IMG-LAYER-NAME) >>",
                 b"<< /BaseState /ON /OFF [6 0 R] /Order [6 0 R] >>",
@@ -316,7 +310,6 @@ def build_scenarios() -> list[ScenarioSpec]:
             is_control=False,
             is_cover_exposure_case=False,
             expected_hidden_canaries=("CANARY-ANNOT-OC-OFF",),
-            expected_visible_on_original=False,
             pdf_bytes=_make_annot_ocg_pdf(
                 b"<< /Type /OCG /Name (HiddenAnnotLayer) >>",
                 b"<< /BaseState /ON /OFF [6 0 R] /Order [6 0 R] >>",
@@ -331,7 +324,6 @@ def build_scenarios() -> list[ScenarioSpec]:
             is_control=False,
             is_cover_exposure_case=False,
             expected_hidden_canaries=("CANARY-VIEW-OFF-PRINT-ON",),
-            expected_visible_on_original=False,
             pdf_bytes=_make_inline_ocg_pdf(
                 b"<< /Type /OCG /Name (PrintOnlyLayer) /Usage << /View << /ViewState /OFF >> /Print << /PrintState /ON >> >> >>",
                 b"<< /BaseState /ON /OFF [6 0 R] /AS [<< /Event /View /OCGs [6 0 R] /Category [/View] >> << /Event /Print /OCGs [6 0 R] /Category [/Print] >>] /Order [6 0 R] >>",
@@ -346,7 +338,6 @@ def build_scenarios() -> list[ScenarioSpec]:
             is_control=False,
             is_cover_exposure_case=True,
             expected_hidden_canaries=("CANARY-UNDER-PRINT-OFF-COVER",),
-            expected_visible_on_original=True,
             pdf_bytes=_make_inline_ocg_pdf(
                 b"<< /Type /OCG /Name (ScreenRedactionCover) /Usage << /View << /ViewState /ON >> /Print << /PrintState /OFF >> >> >>",
                 b"<< /BaseState /ON /ON [6 0 R] /AS [<< /Event /View /OCGs [6 0 R] /Category [/View] >> << /Event /Print /OCGs [6 0 R] /Category [/Print] >>] /Order [6 0 R] >>",
@@ -361,7 +352,6 @@ def build_scenarios() -> list[ScenarioSpec]:
             is_control=False,
             is_cover_exposure_case=False,
             expected_hidden_canaries=("CANARY-OCMD-ALLOFF",),
-            expected_visible_on_original=False,
             pdf_bytes=_make_inline_ocg_pdf(
                 b"<< /Type /OCG /Name (TriggerOnLayer) >>",
                 b"<< /BaseState /ON /ON [6 0 R] /Order [6 0 R] >>",
@@ -378,7 +368,6 @@ def build_scenarios() -> list[ScenarioSpec]:
             is_control=False,
             is_cover_exposure_case=False,
             expected_hidden_canaries=("CANARY-OCMD-VE-NOT",),
-            expected_visible_on_original=False,
             pdf_bytes=_make_inline_ocg_pdf(
                 b"<< /Type /OCG /Name (TriggerOnVE) >>",
                 b"<< /BaseState /ON /ON [6 0 R] /Order [6 0 R] >>",
@@ -395,7 +384,6 @@ def build_scenarios() -> list[ScenarioSpec]:
             is_control=False,
             is_cover_exposure_case=False,
             expected_hidden_canaries=("CANARY-LOCKED-OFF", "CANARY-LOCKED-LAYER-NAME"),
-            expected_visible_on_original=False,
             pdf_bytes=_make_inline_ocg_pdf(
                 b"<< /Type /OCG /Name (CANARY-LOCKED-LAYER-NAME) >>",
                 b"<< /BaseState /ON /OFF [6 0 R] /Locked [6 0 R] /Order [6 0 R] >>",
@@ -987,7 +975,7 @@ def render_markdown_report(report: dict[str, Any]) -> str:
     lines = [
         "# Phase 11: PDF Optional Content Groups (OCG / Layers), Usage-Intent (`View` vs. `Print`) Divergence & Flattening Hygiene Study",
         "",
-        f"> Empirical audit of **{total_n}** deterministic synthetic PDF 1.5 scenarios (`{leak_n}` OCG/OCMD/usage-intent vectors + `{s['control_scenarios']}` visual calibration controls) evaluated live across `qpdf`, `gs -sDEVICE=pdfwrite`, `gs -sDEVICE=pdfimage24 -dPrinted=false` (View intent), and default `gs -sDEVICE=pdfimage24` (Print intent) at **{render_dpi} DPI** (`{cal['page_width_px']}×{cal['page_height_px']}` px).",
+        f"> Empirical audit of **{total_n}** deterministic synthetic PDF 1.6 scenarios (`{leak_n}` OCG/OCMD/usage-intent vectors + `{s['control_scenarios']}` visual calibration controls) evaluated live across `qpdf`, `gs -sDEVICE=pdfwrite`, `gs -sDEVICE=pdfimage24 -dPrinted=false` (View intent), and default `gs -sDEVICE=pdfimage24` (Print intent) at **{render_dpi} DPI** (`{cal['page_width_px']}×{cal['page_height_px']}` px).",
         "",
         "## 1. Executive Summary",
         "",
@@ -1068,85 +1056,189 @@ def render_markdown_report(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _strict_json_equal(a: Any, b: Any) -> bool:
+    """Recursive JSON equality that distinguishes bool vs int vs float."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        if a.keys() != b.keys():
+            return False
+        return all(_strict_json_equal(a[k], b[k]) for k in a)
+    if isinstance(a, list):
+        if len(a) != len(b):
+            return False
+        return all(_strict_json_equal(x, y) for x, y in zip(a, b))
+    return a == b
+
+
+def _is_strict_int(v: Any) -> bool:
+    return type(v) is int
+
+
+def _is_str_list(v: Any) -> bool:
+    return type(v) is list and all(type(x) is str for x in v)
+
+
+_ROOT_KEYS = {"schema_version", "study_id", "tool_versions", "calibration", "summary", "scenarios"}
+_TOOL_KEYS = {"qpdf", "gs", "pdftotext", "pdftoppm"}
+_CALIBRATION_KEYS = {
+    "render_dpi",
+    "page_width_px",
+    "page_height_px",
+    "pixel_diff_threshold",
+    "visible_min_diff_pixels",
+    "clean_base_verified",
+    "visible_ocg_control_verified",
+    "clean_base_ink_pixels_by_stage",
+}
+_SCENARIO_KEYS = {
+    "scenario_id",
+    "category",
+    "title",
+    "description",
+    "is_control",
+    "is_cover_exposure_case",
+    "expected_hidden_canaries",
+    "input_bytes",
+    "input_sha256",
+    "stages",
+    "gate_passed",
+    "gate_failures",
+}
+_STAGE_KEYS = {
+    "output_bytes",
+    "base_text_preserved",
+    "visible_control_text_extracted",
+    "canary_tokens_in_pdftotext",
+    "canary_tokens_in_raw_or_streams",
+    "has_ocproperties",
+    "hidden_canary_leaked",
+    "ink_pixels",
+    "diff_pixels_vs_clean",
+    "materialized_visibly",
+    "cover_dropped_visibly",
+}
+
+
 def verify_committed_artifacts(
     json_path: Path = JSON_OUT_PATH,
     md_path: Path = MD_OUT_PATH,
 ) -> dict[str, Any]:
     """Fail-closed verifier validating committed Phase 11 JSON + Markdown artifacts."""
     report = json.loads(json_path.read_text(encoding="utf-8"))
-    if report.get("schema_version") != SCHEMA_VERSION:
-        raise ValueError(f"Unexpected schema_version: {report.get('schema_version')!r}")
-    if report.get("study_id") != STUDY_ID:
-        raise ValueError(f"Unexpected study_id: {report.get('study_id')!r}")
+    if type(report) is not dict or set(report.keys()) != _ROOT_KEYS:
+        raise ValueError("Root report must be a dict with exact Phase 11 keys")
+    if type(report["schema_version"]) is not str or report["schema_version"] != SCHEMA_VERSION:
+        raise ValueError(f"Unexpected schema_version: {report['schema_version']!r}")
+    if type(report["study_id"]) is not str or report["study_id"] != STUDY_ID:
+        raise ValueError(f"Unexpected study_id: {report['study_id']!r}")
 
     specs = build_scenarios()
-    scenarios = report.get("scenarios")
-    if not isinstance(scenarios, list) or len(scenarios) != len(specs):
+    scenarios = report["scenarios"]
+    if type(scenarios) is not list or len(scenarios) != len(specs):
         raise ValueError(f"Expected {len(specs)} scenarios, got {type(scenarios).__name__}")
+    for idx, sc in enumerate(scenarios):
+        if type(sc) is not dict or set(sc.keys()) != _SCENARIO_KEYS:
+            raise ValueError(f"Scenario[{idx}] must be a dict with exact scenario keys")
 
-    tool_versions = report.get("tool_versions")
-    if not isinstance(tool_versions, dict):
-        raise ValueError("Missing tool_versions dict")
-    for required_tool in ("qpdf", "gs", "pdftotext", "pdftoppm"):
-        tv = tool_versions.get(required_tool)
-        if not isinstance(tv, str) or not tv.strip():
+    tool_versions = report["tool_versions"]
+    if type(tool_versions) is not dict or set(tool_versions.keys()) != _TOOL_KEYS:
+        raise ValueError("tool_versions must be a dict with exact required CLI tools")
+    for required_tool in _TOOL_KEYS:
+        tv = tool_versions[required_tool]
+        if type(tv) is not str or not tv.strip():
             raise ValueError(f"Missing/invalid tool_versions[{required_tool!r}]")
 
-    cal = report.get("calibration")
-    if not isinstance(cal, dict):
-        raise ValueError("Missing calibration dict")
-    if cal.get("render_dpi") != RENDER_DPI:
-        raise ValueError(f"Unexpected render_dpi: {cal.get('render_dpi')!r}")
-    for dim_key in ("page_width_px", "page_height_px"):
-        dim_val = cal.get(dim_key)
-        if isinstance(dim_val, bool) or not isinstance(dim_val, int) or dim_val <= 0:
-            raise ValueError(f"Invalid calibration.{dim_key}: {dim_val!r}")
-    if cal.get("pixel_diff_threshold") != PIXEL_DIFF_THRESHOLD:
+    cal = report["calibration"]
+    if type(cal) is not dict or set(cal.keys()) != _CALIBRATION_KEYS:
+        raise ValueError("calibration must be a dict with exact calibration keys")
+    if not _is_strict_int(cal["render_dpi"]) or cal["render_dpi"] != RENDER_DPI:
+        raise ValueError(f"Unexpected render_dpi: {cal['render_dpi']!r}")
+    page_w = cal["page_width_px"]
+    page_h = cal["page_height_px"]
+    if (
+        not _is_strict_int(page_w)
+        or not _is_strict_int(page_h)
+        or page_w != EXPECTED_PAGE_WIDTH_PX
+        or page_h != EXPECTED_PAGE_HEIGHT_PX
+    ):
+        raise ValueError(f"Unexpected calibration geometry: {page_w!r}x{page_h!r}")
+    max_pixels = page_w * page_h
+    if not _is_strict_int(cal["pixel_diff_threshold"]) or cal["pixel_diff_threshold"] != PIXEL_DIFF_THRESHOLD:
         raise ValueError("Unexpected pixel_diff_threshold")
-    if cal.get("visible_min_diff_pixels") != VISIBLE_MIN_DIFF_PIXELS:
+    if not _is_strict_int(cal["visible_min_diff_pixels"]) or cal["visible_min_diff_pixels"] != VISIBLE_MIN_DIFF_PIXELS:
         raise ValueError("Unexpected visible_min_diff_pixels")
-    if cal.get("clean_base_verified") is not True or cal.get("visible_ocg_control_verified") is not True:
+    if cal["clean_base_verified"] is not True or cal["visible_ocg_control_verified"] is not True:
         raise ValueError("Calibration controls must be verified True")
 
-    clean_ink_map = cal.get("clean_base_ink_pixels_by_stage")
-    if not isinstance(clean_ink_map, dict) or set(clean_ink_map.keys()) != set(STAGES):
-        raise ValueError("calibration.clean_base_ink_pixels_by_stage missing stages")
+    clean_ink_map = cal["clean_base_ink_pixels_by_stage"]
+    if type(clean_ink_map) is not dict or set(clean_ink_map.keys()) != set(STAGES):
+        raise ValueError("calibration.clean_base_ink_pixels_by_stage missing/extra stages")
 
-    # Verify clean-base ink map matches scenario 0 exactly
+    # Verify clean-base stages dict & ink map matches scenario 0 exactly
     clean_base_sc = scenarios[0]
+    if type(clean_base_sc["stages"]) is not dict or set(clean_base_sc["stages"].keys()) != set(STAGES):
+        raise ValueError("P11-CTRL-CLEAN-BASE missing/extra stages")
     for st_name in STAGES:
         base_ink = clean_ink_map[st_name]
-        if isinstance(base_ink, bool) or not isinstance(base_ink, int) or base_ink <= 0:
+        if not _is_strict_int(base_ink) or base_ink <= 0 or base_ink > max_pixels:
             raise ValueError(f"Invalid clean_base_ink_pixels_by_stage[{st_name}]: {base_ink!r}")
-        if clean_base_sc["stages"][st_name]["ink_pixels"] != base_ink:
+        base_st = clean_base_sc["stages"][st_name]
+        if type(base_st) is not dict or set(base_st.keys()) != _STAGE_KEYS:
+            raise ValueError(f"P11-CTRL-CLEAN-BASE.{st_name}: invalid stage object")
+        if not _is_strict_int(base_st["ink_pixels"]) or base_st["ink_pixels"] != base_ink:
             raise ValueError(f"clean_base ink mismatch on stage {st_name}")
 
     for idx, (spec, sc) in enumerate(zip(specs, scenarios)):
-        if sc.get("scenario_id") != spec.scenario_id:
-            raise ValueError(f"Scenario[{idx}] id mismatch: {sc.get('scenario_id')!r} != {spec.scenario_id!r}")
-        if sc.get("category") != spec.category or sc.get("title") != spec.title:
-            raise ValueError(f"{spec.scenario_id}: category/title metadata drift")
-        if sc.get("is_control") != spec.is_control or sc.get("is_cover_exposure_case") != spec.is_cover_exposure_case:
+        if type(sc["scenario_id"]) is not str or sc["scenario_id"] != spec.scenario_id:
+            raise ValueError(f"Scenario[{idx}] id mismatch: {sc['scenario_id']!r} != {spec.scenario_id!r}")
+        if (
+            type(sc["category"]) is not str
+            or sc["category"] != spec.category
+            or type(sc["title"]) is not str
+            or sc["title"] != spec.title
+            or type(sc["description"]) is not str
+            or sc["description"] != spec.description
+        ):
+            raise ValueError(f"{spec.scenario_id}: category/title/description metadata drift")
+        if (
+            type(sc["is_control"]) is not bool
+            or sc["is_control"] is not spec.is_control
+            or type(sc["is_cover_exposure_case"]) is not bool
+            or sc["is_cover_exposure_case"] is not spec.is_cover_exposure_case
+        ):
             raise ValueError(f"{spec.scenario_id}: control/cover flags drift")
-        if sc.get("expected_hidden_canaries") != list(spec.expected_hidden_canaries):
+        if not _is_str_list(sc["expected_hidden_canaries"]) or sc["expected_hidden_canaries"] != list(
+            spec.expected_hidden_canaries
+        ):
             raise ValueError(f"{spec.scenario_id}: expected_hidden_canaries drift")
         expected_sha = hashlib.sha256(spec.pdf_bytes).hexdigest()
-        if sc.get("input_bytes") != len(spec.pdf_bytes) or sc.get("input_sha256") != expected_sha:
+        if (
+            not _is_strict_int(sc["input_bytes"])
+            or sc["input_bytes"] != len(spec.pdf_bytes)
+            or type(sc["input_sha256"]) is not str
+            or sc["input_sha256"] != expected_sha
+        ):
             raise ValueError(f"{spec.scenario_id}: input bytes/sha256 drift")
 
-        stages = sc.get("stages")
-        if not isinstance(stages, dict) or set(stages.keys()) != set(STAGES):
+        stages = sc["stages"]
+        if type(stages) is not dict or set(stages.keys()) != set(STAGES):
             raise ValueError(f"{spec.scenario_id}: missing/extra stages")
+        for st_name in STAGES:
+            if type(stages[st_name]) is not dict or set(stages[st_name].keys()) != _STAGE_KEYS:
+                raise ValueError(f"{spec.scenario_id}.{st_name}: stage must be a dict with exact keys")
 
-        orig_diff = stages["original"].get("diff_pixels_vs_clean")
-        if isinstance(orig_diff, bool) or not isinstance(orig_diff, int) or orig_diff < 0:
+        orig_diff = stages["original"]["diff_pixels_vs_clean"]
+        if not _is_strict_int(orig_diff) or orig_diff < 0 or orig_diff > max_pixels:
             raise ValueError(f"{spec.scenario_id}.original: invalid diff_pixels_vs_clean")
 
         for st_name in STAGES:
             st = stages[st_name]
-            out_b = st.get("output_bytes")
-            if isinstance(out_b, bool) or not isinstance(out_b, int) or out_b <= 0:
+            out_b = st["output_bytes"]
+            if not _is_strict_int(out_b) or out_b <= 0:
                 raise ValueError(f"{spec.scenario_id}.{st_name}: invalid output_bytes")
+            if st_name == "original" and out_b != len(spec.pdf_bytes):
+                raise ValueError(f"{spec.scenario_id}.original: output_bytes={out_b} != input_bytes={len(spec.pdf_bytes)}")
             for b_key in (
                 "base_text_preserved",
                 "visible_control_text_extracted",
@@ -1155,17 +1247,21 @@ def verify_committed_artifacts(
                 "materialized_visibly",
                 "cover_dropped_visibly",
             ):
-                if not isinstance(st.get(b_key), bool):
+                if type(st[b_key]) is not bool:
                     raise ValueError(f"{spec.scenario_id}.{st_name}.{b_key} must be bool")
-            ink = st.get("ink_pixels")
-            diff_px = st.get("diff_pixels_vs_clean")
+            if not _is_str_list(st["canary_tokens_in_pdftotext"]) or not _is_str_list(
+                st["canary_tokens_in_raw_or_streams"]
+            ):
+                raise ValueError(f"{spec.scenario_id}.{st_name}: canary token fields must be list[str]")
+            ink = st["ink_pixels"]
+            diff_px = st["diff_pixels_vs_clean"]
             if (
-                isinstance(ink, bool)
-                or not isinstance(ink, int)
+                not _is_strict_int(ink)
                 or ink < 0
-                or isinstance(diff_px, bool)
-                or not isinstance(diff_px, int)
+                or ink > max_pixels
+                or not _is_strict_int(diff_px)
                 or diff_px < 0
+                or diff_px > max_pixels
             ):
                 raise ValueError(f"{spec.scenario_id}.{st_name}: invalid ink_pixels/diff_pixels_vs_clean")
             base_ink = clean_ink_map[st_name]
@@ -1175,7 +1271,7 @@ def verify_committed_artifacts(
             if abs(ink - base_ink) > diff_px:
                 raise ValueError(f"{spec.scenario_id}.{st_name}: |ink - base_ink|={abs(ink - base_ink)} exceeds diff_px={diff_px}")
             expected_leaked = bool(st["canary_tokens_in_pdftotext"] or st["canary_tokens_in_raw_or_streams"])
-            if st["hidden_canary_leaked"] != expected_leaked:
+            if st["hidden_canary_leaked"] is not expected_leaked:
                 raise ValueError(f"{spec.scenario_id}.{st_name}: hidden_canary_leaked inconsistent with canary lists")
             expected_mat_flag = (
                 (not spec.is_control)
@@ -1183,24 +1279,29 @@ def verify_committed_artifacts(
                 and orig_diff == 0
                 and diff_px >= VISIBLE_MIN_DIFF_PIXELS
             )
-            if st["materialized_visibly"] != expected_mat_flag:
+            if st["materialized_visibly"] is not expected_mat_flag:
                 raise ValueError(f"{spec.scenario_id}.{st_name}: materialized_visibly inconsistent with diff_pixels_vs_clean")
             expected_cov_flag = (
                 spec.is_cover_exposure_case
                 and orig_diff >= VISIBLE_MIN_DIFF_PIXELS * 10
                 and diff_px < int(orig_diff * 0.5)
             )
-            if st["cover_dropped_visibly"] != expected_cov_flag:
+            if st["cover_dropped_visibly"] is not expected_cov_flag:
                 raise ValueError(f"{spec.scenario_id}.{st_name}: cover_dropped_visibly inconsistent with diff_pixels_vs_clean")
 
         gate_ok, failures = _evaluate_scenario_gate(spec, stages)
-        if not gate_ok or sc.get("gate_passed") is not True or sc.get("gate_failures") != []:
+        if (
+            not gate_ok
+            or sc["gate_passed"] is not True
+            or not _is_str_list(sc["gate_failures"])
+            or sc["gate_failures"] != []
+        ):
             raise ValueError(f"{spec.scenario_id}: gate invariant failed: {failures}")
 
     recomputed = compute_summary(scenarios)
-    if report.get("summary") != recomputed:
-        raise ValueError("Committed summary does not match recomputed summary")
-    if not recomputed["gate_passed"]:
+    if not _strict_json_equal(report["summary"], recomputed):
+        raise ValueError("Committed summary does not match recomputed summary (strict JSON type equality)")
+    if recomputed["gate_passed"] is not True:
         raise ValueError("Study summary gate_passed is False")
 
     expected_md = render_markdown_report(report)

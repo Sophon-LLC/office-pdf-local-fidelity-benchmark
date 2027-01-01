@@ -1,6 +1,6 @@
 # Phase 11: PDF Optional Content Groups (OCG / Layers), Usage-Intent (`View` vs. `Print`) Divergence & Flattening Hygiene Study
 
-> Empirical audit of **12** deterministic synthetic PDF 1.5 scenarios (`10` OCG/OCMD/usage-intent vectors + `2` visual calibration controls) evaluated live across `qpdf`, `gs -sDEVICE=pdfwrite`, `gs -sDEVICE=pdfimage24 -dPrinted=false` (View intent), and default `gs -sDEVICE=pdfimage24` (Print intent) at **150 DPI** (`1275×1650` px).
+> Empirical audit of **12** deterministic synthetic PDF 1.6 scenarios (`10` OCG/OCMD/usage-intent vectors + `2` visual calibration controls) evaluated live across `qpdf`, `gs -sDEVICE=pdfwrite`, `gs -sDEVICE=pdfimage24 -dPrinted=false` (View intent), and default `gs -sDEVICE=pdfimage24` (Print intent) at **150 DPI** (`1275×1650` px).
 
 ## 1. Executive Summary
 

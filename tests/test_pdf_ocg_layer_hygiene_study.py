@@ -23,7 +23,7 @@ class TestPhase11PdfOcgLayerHygiene(unittest.TestCase):
         self.assertEqual([s.scenario_id for s in specs_a], [s.scenario_id for s in specs_b])
         for a, b in zip(specs_a, specs_b):
             self.assertEqual(a.pdf_bytes, b.pdf_bytes)
-            self.assertTrue(a.pdf_bytes.startswith(b"%PDF-1.5\n"))
+            self.assertTrue(a.pdf_bytes.startswith(b"%PDF-1.6\n"))
 
         if shutil.which("qpdf"):
             with tempfile.TemporaryDirectory() as td:
@@ -65,10 +65,12 @@ class TestPhase11PdfOcgLayerHygiene(unittest.TestCase):
         utf16_hex = b"<FEFF " + tok.encode("utf-16-be").hex().lower().encode("ascii") + b">"
         self.assertTrue(p11._raw_contains_token(tok.encode("utf-16-be"), tok))
         self.assertTrue(p11._raw_contains_token(utf16_hex, tok))
-        # FlateDecode compressed stream
+        # FlateDecode compressed stream (both with and without EOL before endstream — ISO 32000-1 §7.3.8.1)
         comp = zlib.compress(b"BT (CANARY-TEST-OCG) Tj ET")
         stream_blob = b"stream\n" + comp + b"\nendstream"
+        stream_no_eol = b"stream\n" + comp + b"endstream"
         self.assertTrue(p11._raw_contains_token(stream_blob, tok))
+        self.assertTrue(p11._raw_contains_token(stream_no_eol, tok))
         self.assertFalse(p11._raw_contains_token(b"BT (SAFE-PUBLIC-TEXT) Tj ET", tok))
 
         # ISO 32000-1 §7.3.5 PDF Name delimiter boundary: /OCProperties-Custom must NOT match
@@ -110,13 +112,17 @@ class TestPhase11PdfOcgLayerHygiene(unittest.TestCase):
     def test_verify_committed_artifacts_fail_closed_tampering(self) -> None:
         base_report = json.loads(p11.JSON_OUT_PATH.read_text(encoding="utf-8"))
 
-        def assert_rejected(mutated: dict) -> None:
+        def assert_rejected(mutated: dict, recompute: bool = True) -> None:
             with tempfile.TemporaryDirectory() as td:
                 jp = Path(td) / "r.json"
                 mp = Path(td) / "r.md"
-                mutated["summary"] = p11.compute_summary(mutated["scenarios"])
+                if recompute:
+                    mutated["summary"] = p11.compute_summary(mutated["scenarios"])
                 jp.write_text(json.dumps(mutated, indent=2) + "\n", encoding="utf-8")
-                mp.write_text(p11.render_markdown_report(mutated), encoding="utf-8")
+                try:
+                    mp.write_text(p11.render_markdown_report(mutated), encoding="utf-8")
+                except Exception:
+                    mp.write_text("placeholder\n", encoding="utf-8")
                 with self.assertRaises(ValueError):
                     p11.verify_committed_artifacts(jp, mp)
 
@@ -150,7 +156,64 @@ class TestPhase11PdfOcgLayerHygiene(unittest.TestCase):
         t6["scenarios"][0]["stages"]["original"]["ink_pixels"] = True
         assert_rejected(t6)
 
-        # 7. Tamper Markdown drift (unmodified JSON + altered MD)
+        # R1 P1-1 regressions: non-list canary field, tampered description, original.output_bytes mismatch,
+        # out-of-bounds pixels/geometry, extra tool_versions key, non-dict scenario
+        t7 = copy.deepcopy(base_report)
+        t7["scenarios"][3]["stages"]["original"]["canary_tokens_in_raw_or_streams"] = {"CANARY-BASESTATE-OFF": "bogus"}
+        assert_rejected(t7)
+
+        t8 = copy.deepcopy(base_report)
+        t8["scenarios"][0]["stages"]["original"]["canary_tokens_in_pdftotext"] = None
+        assert_rejected(t8)
+
+        t9 = copy.deepcopy(base_report)
+        t9["scenarios"][0]["description"] = "TAMPERED"
+        assert_rejected(t9)
+
+        t10 = copy.deepcopy(base_report)
+        t10["scenarios"][0]["stages"]["original"]["output_bytes"] = 999999
+        assert_rejected(t10)
+
+        t11 = copy.deepcopy(base_report)
+        t11["calibration"]["page_width_px"] = 1
+        t11["calibration"]["page_height_px"] = 1
+        assert_rejected(t11)
+
+        t12 = copy.deepcopy(base_report)
+        t12["scenarios"][4]["stages"]["gs_pdfwrite_default"]["diff_pixels_vs_clean"] = 999999999
+        t12["scenarios"][4]["stages"]["gs_pdfwrite_default"]["ink_pixels"] = 999999999
+        assert_rejected(t12)
+
+        t13 = copy.deepcopy(base_report)
+        t13["tool_versions"]["fake_tool"] = "1.0"
+        assert_rejected(t13)
+
+        t14 = copy.deepcopy(base_report)
+        t14["scenarios"][0] = "not-a-dict"
+        assert_rejected(t14, recompute=False)
+
+        # R1 P1-2 regressions: bool/int/float type-confusion in summary, calibration, and scenario flags
+        t15 = copy.deepcopy(base_report)
+        t15["summary"]["gate_passed"] = 1
+        assert_rejected(t15, recompute=False)
+
+        t16 = copy.deepcopy(base_report)
+        t16["summary"]["pipelines"]["gs_pdfwrite_default"]["materialized_visibly_count"] = True
+        assert_rejected(t16, recompute=False)
+
+        t17 = copy.deepcopy(base_report)
+        t17["summary"]["total_scenarios"] = 12.0
+        assert_rejected(t17, recompute=False)
+
+        t18 = copy.deepcopy(base_report)
+        t18["calibration"]["render_dpi"] = 150.0
+        assert_rejected(t18)
+
+        t19 = copy.deepcopy(base_report)
+        t19["scenarios"][0]["is_control"] = 1
+        assert_rejected(t19)
+
+        # 20. Tamper Markdown drift (unmodified JSON + altered MD)
         with tempfile.TemporaryDirectory() as td:
             jp = Path(td) / "r.json"
             mp = Path(td) / "r.md"
