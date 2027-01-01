@@ -144,33 +144,102 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
         self.assertIn("1. Executive Architecture Overview", vis_vanish)
         self.assertNotIn("SYNTH-OOXML-CANARY-VAN-04", vis_vanish)
 
-        # P1-3: DOCX nested <w:txbxContent> vanish/webHidden/val="off", block-level <w:del> & <w:moveFrom>
+        # R1 P1-3 & R2 P1-3: DOCX nested <w:txbxContent>, <mc:AlternateContent>, vanish/webHidden/val="off", block <w:del>/<w:moveFrom>
         nested_docx_xml = (
-            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
-            '<w:p><w:r><w:t>Outer </w:t><w:drawing><w:txbxContent><w:p>'
+            f'<w:document xmlns:w="{p5.W_NS}" xmlns:mc="{p5.MC_NS}"><w:body>'
+            '<w:p><w:r><w:t>Outer </w:t>'
+            '<mc:AlternateContent>'
+            '<mc:Choice Requires="wps"><w:drawing><w:txbxContent><w:p>'
             '<w:r><w:rPr><w:vanish/></w:rPr><w:t>SECRET-TXBX-VANISH</w:t></w:r>'
             '<w:r><w:rPr><w:webHidden/></w:rPr><w:t>SECRET-WEBHIDDEN</w:t></w:r>'
-            '<w:r><w:rPr><w:vanish w:val="off"/></w:rPr><w:t>VISIBLE-OFF</w:t></w:r>'
-            '</w:p></w:txbxContent></w:drawing></w:r></w:p>'
+            '<w:r><w:rPr><w:vanish w:val="off"/></w:rPr><w:t>VISIBLE-CHOICE</w:t></w:r>'
+            '</w:p><w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>T1</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+            '</w:txbxContent></w:drawing></mc:Choice>'
+            '<mc:Fallback><w:pict><w:txbxContent><w:p><w:r><w:t>VISIBLE-CHOICE</w:t></w:r></w:p>'
+            '<w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>T1</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+            '</w:txbxContent></w:pict></mc:Fallback>'
+            '</mc:AlternateContent>'
+            '</w:r></w:p>'
             '<w:del><w:p><w:r><w:t>SECRET-BLOCK-DEL</w:t></w:r></w:p></w:del>'
             '<w:moveFrom><w:p><w:r><w:t>SECRET-MOVEFROM</w:t></w:r></w:p></w:moveFrom>'
             "</w:body></w:document>"
         )
+        mc_docx = p5._make_cross_platform_zip({"word/document.xml": nested_docx_xml.encode("utf-8")})
+        mc_feats, mc_vis_ok, _ = p5.inspect_ooxml_features(mc_docx, "docx", ("VISIBLE-CHOICE",), ("Outer", "VISIBLE-CHOICE"))
+        self.assertTrue(mc_vis_ok)
+        self.assertEqual(mc_feats["docx_table_count"], 1)  # mc:Fallback table NOT double-counted
+        self.assertEqual(mc_feats["docx_grid_span_values"], [2])
         vis_nested = p5._extract_visible_text("docx", {"word/document.xml": nested_docx_xml})
-        self.assertIn("Outer", vis_nested)
-        self.assertIn("VISIBLE-OFF", vis_nested)
+        self.assertEqual(vis_nested.count("VISIBLE-CHOICE"), 1)  # mc:Fallback text NOT duplicated
         self.assertNotIn("SECRET-TXBX-VANISH", vis_nested)
         self.assertNotIn("SECRET-WEBHIDDEN", vis_nested)
         self.assertNotIn("SECRET-BLOCK-DEL", vis_nested)
         self.assertNotIn("SECRET-MOVEFROM", vis_nested)
-        # Ensure outer text is not duplicated by nested paragraph recursion
-        self.assertEqual(vis_nested.count("VISIBLE-OFF"), 1)
+
+        # R2 P1-3: Non-default OPC-linked xl/comments/comment1.xml MUST be detected; orphan comments MUST be ignored
+        with zipfile.ZipFile(io.BytesIO(blobs["OOXML-ADV-XLSX-COMMENTS"]), "r") as zf:
+            parts = {n: zf.read(n) for n in zf.namelist()}
+        parts["xl/comments/comment1.xml"] = parts.pop("xl/comments1.xml")
+        parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(b"/xl/comments1.xml", b"/xl/comments/comment1.xml")
+        parts["xl/worksheets/_rels/sheet1.xml.rels"] = parts["xl/worksheets/_rels/sheet1.xml.rels"].replace(
+            b"../comments1.xml", b"../comments/comment1.xml"
+        )
+        f_poi, _, _ = p5.inspect_ooxml_features(
+            p5._make_cross_platform_zip(parts), "xlsx", ("SYNTH-OOXML-CANARY-CMT-02",), ("SUM(A1:C1)",)
+        )
+        self.assertTrue(f_poi["xlsx_has_comments_part"])
+        self.assertEqual(p5.classify_run_outcome("worksheet_comments_and_formulas", f_poi), "hidden_data_persisted")
+
+        # Orphan word/comments.xml & docProps/custom.xml not referenced by OPC rels must NOT register True
+        with zipfile.ZipFile(io.BytesIO(blobs["DOCX-03"]), "r") as zf:
+            orphan_parts = {n: zf.read(n) for n in zf.namelist()}
+        orphan_parts["word/comments.xml"] = (
+            f'<w:comments xmlns:w="{p5.W_NS}"><w:comment w:id="0"><w:p><w:r><w:t>Orphan</w:t></w:r></w:p></w:comment></w:comments>'
+        ).encode("utf-8")
+        orphan_parts["docProps/custom.xml"] = (
+            f'<Properties xmlns="{p5.CUSTOM_NS}"><property name="Orphan" pid="2" fmtid="{{D5CDD505-2E9C-101B-9397-08002B2CF9AE}}"/></Properties>'
+        ).encode("utf-8")
+        orphan_feats, _, _ = p5.inspect_ooxml_features(p5._make_cross_platform_zip(orphan_parts), "docx", ("Cell A2",), ("Cell A2",))
+        self.assertFalse(orphan_feats["docx_has_comments_part"])
+        self.assertFalse(orphan_feats["docx_has_custom_props_part"])
+
+        # R2 P1-3: XLSX <rPh> furigana excluded from sharedStrings & inlineStr, and sharedStrings resolved via OPC rels
+        xlsx_rph = {
+            "_rels/.rels": (
+                f'<Relationships xmlns="{p5.REL_NS}">'
+                f'<Relationship Id="rId1" Type="{p5.OFFICE_DOCUMENT_REL_TYPE}" Target="xl/workbook.xml"/>'
+                "</Relationships>"
+            ),
+            "xl/workbook.xml": (
+                f'<workbook xmlns="{p5.S_NS}" xmlns:r="{p5.R_NS}">'
+                '<sheets><sheet name="S1" sheetId="1" r:id="rId1"/></sheets></workbook>'
+            ),
+            "xl/_rels/workbook.xml.rels": (
+                f'<Relationships xmlns="{p5.REL_NS}">'
+                f'<Relationship Id="rId1" Type="{p5.WORKSHEET_REL_TYPE}" Target="worksheets/sheet1.xml"/>'
+                f'<Relationship Id="rId2" Type="{p5.SHARED_STRINGS_REL_TYPE}" Target="customStrings.xml"/>'
+                "</Relationships>"
+            ),
+            "xl/customStrings.xml": (
+                f'<sst xmlns="{p5.S_NS}"><si><t>東京</t><rPh sb="0" eb="2"><t>トウキョウ</t></rPh></si></sst>'
+            ),
+            "xl/worksheets/sheet1.xml": (
+                f'<worksheet xmlns="{p5.S_NS}"><sheetData><row r="1">'
+                '<c r="A1" t="s"><v>0</v></c>'
+                '<c r="B1" t="inlineStr"><is><r><t>大阪</t></r><rPh sb="0" eb="2"><t>オオサカ</t></rPh></is></c>'
+                "</row></sheetData></worksheet>"
+            ),
+        }
+        vis_rph = p5._extract_visible_text("xlsx", xlsx_rph)
+        self.assertEqual(vis_rph, "東京 大阪")
+        self.assertNotIn("トウキョウ", vis_rph)
+        self.assertNotIn("オオサカ", vis_rph)
 
         # P2-2: XML character-entity encoded Unicode Tag codepoints counted consistently with parsed XML
         ent_docx = p5._make_cross_platform_zip({
             "word/document.xml": (
                 '<?xml version="1.0" encoding="UTF-8"?>'
-                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+                f'<w:document xmlns:w="{p5.W_NS}"><w:body>'
                 '<w:p><w:r><w:t>Hi&#xe0053;&#xe0059;</w:t></w:r></w:p><!-- &#xe0054; -->'
                 "</w:body></w:document>"
             ).encode("utf-8"),
@@ -185,7 +254,7 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
         self.assertIn("Rates!B1*10", vis_vh)
         self.assertNotIn("SYNTH-OOXML-CANARY-VH-01", vis_vh)
 
-        # P1-3: XLSX fails closed when workbook.xml or workbook.xml.rels is missing
+        # R1 P1-3: XLSX fails closed when workbook.xml or workbook.xml.rels is missing
         self.assertEqual(
             p5._visible_xlsx_sheet_parts({"xl/worksheets/sheet1.xml": "<worksheet/>"}),
             [],
@@ -198,7 +267,7 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
         self.assertIn("Slide 3: Reproducible Results", vis_hs)
         self.assertNotIn("SYNTH-OOXML-CANARY-SLD-03", vis_hs)
 
-        # P1-3: PPTX uses <p:sldIdLst> order, ignores orphan slide99.xml, and skips sldNum notes placeholders
+        # R1 P1-3: PPTX uses <p:sldIdLst> order, ignores orphan slide99.xml, and skips sldNum notes placeholders
         pptx_edge = p5._make_cross_platform_zip({
             "ppt/presentation.xml": (
                 f'<p:presentation xmlns:p="{p5.P_NS}" xmlns:r="{p5.R_NS}">'
@@ -250,6 +319,9 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
         self.assertEqual(p5._col_letters_to_index("IV"), 256)
         self.assertEqual(p5._col_letters_to_index("IW"), 257)
         self.assertEqual(p5._col_letters_to_index("JA"), 261)
+        self.assertEqual(p5._parse_valid_cell_ref("XFD1"), (16384, 1))
+        self.assertIsNone(p5._parse_valid_cell_ref("A0"))
+        self.assertIsNone(p5._parse_valid_cell_ref("XFE1"))
 
         # Strict JSON equality rejects bool/int/float cross-type coercion
         self.assertTrue(p5._strict_json_equal({"a": [1, True, None]}, {"a": [1, True, None]}))
@@ -280,7 +352,7 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
         self.assertEqual(p5.classify_run_outcome("speaker_notes", notes_exact), "hidden_data_persisted")
         self.assertEqual(p5.classify_run_outcome("speaker_notes", notes_drift), "hidden_persisted_with_geometry_drift")
 
-        # P1-4: height-only and dual-axis drift badges never emit +0 EMU
+        # R1 P1-4: height-only and dual-axis drift badges never emit +0 EMU
         h_badge = p5._format_outcome_badge(
             "geometry_quantization_drift",
             {"pptx_slide_width_delta_emu": 0, "pptx_slide_height_delta_emu": -1200},
@@ -295,6 +367,7 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
             "pptx",
         )
         self.assertEqual(dual_badge, "**PERSISTED + GEOMETRY DRIFT** (`dx=+1588, dy=-600` EMU)")
+        self.assertEqual(p5._md_escape("a\r\nb\rc|d"), "a b c\\|d")
 
     def test_markdown_and_summary_dynamically_reflect_case_mutations(self):
         committed = p5.verify_committed_artifacts()
@@ -355,7 +428,27 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
         self.assertNotIn("collapsing a bare DOCX table into plain text", md)
         self.assertNotIn("including invisible `U+E0000` Unicode Tag smuggling even through 1997 `.doc`", md)
 
-        # P1-4: Mutating ONLY DOCX-02 (without touching unicode_tag or customxml) must ALSO suppress hardcoded Group B prose
+        # R2 P1-1: OPC/visible-text failure on P5-CTRL-DOCX-03-WRAPPED must flip causal invariant to False
+        # and report concrete OPC/visible-text failure rather than "expected preserved, observed preserved"
+        opc_fail_cases = copy.deepcopy(committed["cases"])
+        for c in opc_fail_cases:
+            if c["id"] == "P5-CTRL-DOCX-03-WRAPPED":
+                r = c["pipelines"]["legacy_bin_roundtrip"]
+                r["output_opc_status"] = "broken_internal_rel_target:word/_rels/document.xml.rels->missing.xml"
+                r["visible_text_preserved"] = False
+                r["visible_text_missing"] = ["Trailing paragraph"]
+                r["run_passed"] = False
+                c["case_passed"] = False
+        rep_opc = p5.evaluate_study_summary(opc_fail_cases, committed["environment"])
+        self.assertFalse(rep_opc["summary"]["doc_bare_table_collapsed_control_preserved"])
+        md_opc = p5.render_roundtrip_markdown(rep_opc)
+        self.assertIn("opc=broken_internal_rel_target", md_opc)
+        self.assertIn("missing_visible_text=['Trailing paragraph']", md_opc)
+        self.assertIn("Preserved (**FAIL**)", md_opc)
+        self.assertNotIn("expected `preserved`, observed `preserved`", md_opc)
+        self.assertIn("causal collapse invariant = **`NO`**", md_opc)
+
+        # R1 P1-4: Mutating ONLY DOCX-02 must suppress hardcoded Group B prose
         docx02_mutated = copy.deepcopy(committed["cases"])
         for c in docx02_mutated:
             if c["id"] == "DOCX-02":
@@ -380,6 +473,8 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
         def _check_tampered(mutator, md_override: str | None = None, re_render_md: bool = False):
             data = copy.deepcopy(committed)
             mutator(data)
+            if re_render_md:
+                data["summary"] = p5.evaluate_study_summary(data["cases"], data["environment"])["summary"]
             with tempfile.TemporaryDirectory() as td:
                 jp = Path(td) / "study.json"
                 mp = Path(td) / "study.md"
@@ -398,9 +493,10 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
         _check_tampered(lambda d: d["cases"][0]["pipelines"]["odf_roundtrip"].__setitem__("extra_run", 1))
         _check_tampered(lambda d: d["cases"][0]["pipelines"]["odf_roundtrip"]["features"].__setitem__("extra_feat", 0))
 
-        # Wrong schema version & empty environment value
+        # Wrong schema version, empty or multiline environment value
         _check_tampered(lambda d: d.__setitem__("schema_version", "9.9.9"))
         _check_tampered(lambda d: d["environment"].__setitem__("soffice", "   "))
+        _check_tampered(lambda d: d["environment"].__setitem__("python", "Python 3.15\ninjected"))
 
         # Bool-for-int coercion in summary (1 vs True)
         _check_tampered(lambda d: d["summary"].__setitem__("verification_passed", 1))
@@ -412,7 +508,7 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
         _check_tampered(lambda d: d["cases"][0]["pipelines"]["legacy_bin_roundtrip"].__setitem__("run_passed", False))
         _check_tampered(lambda d: d["cases"][0].__setitem__("case_passed", False))
 
-        # P1-1 regressions: forged target_markers partition, bogus sheet state, impossible PPTX slide indices, etc.
+        # R1 P1-1 regressions
         _check_tampered(
             lambda d: (
                 d["cases"][0]["pipelines"]["odf_roundtrip"]["features"].__setitem__("target_markers_found", ["COMPLETELY-FAKE-MARKER"]),
@@ -441,9 +537,7 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
             re_render_md=True,
         )
         _check_tampered(
-            lambda d: (
-                d["cases"][0]["pipelines"]["legacy_bin_roundtrip"]["features"].__setitem__("docx_grid_span_values", [2]),
-            ),
+            lambda d: d["cases"][0]["pipelines"]["legacy_bin_roundtrip"]["features"].__setitem__("docx_grid_span_values", [2]),
             re_render_md=True,
         )
         _check_tampered(
@@ -458,14 +552,70 @@ class OoxmlRoundtripFidelityStudyTests(unittest.TestCase):
             re_render_md=True,
         )
 
+        # R2 P1-2 regressions: all-hidden slides/sheets contradicting visible_text_preserved, empty/duplicate sheets,
+        # cell-ref col > max_col / row 0, OPC part_count below lower bound, empty docx_external_rel_targets
+        _check_tampered(
+            lambda d: d["cases"][-1]["pipelines"]["ooxml_direct_resave"]["features"].__setitem__(
+                "pptx_hidden_slide_indices", [1, 2, 3]
+            ),
+            re_render_md=True,
+        )
+        _check_tampered(
+            lambda d: d["cases"][2]["pipelines"]["ooxml_direct_resave"]["features"].__setitem__("xlsx_sheets", []),
+            re_render_md=True,
+        )
+        _check_tampered(
+            lambda d: d["cases"][2]["pipelines"]["ooxml_direct_resave"]["features"].__setitem__(
+                "xlsx_sheets", [{"name": "Budget", "state": "hidden"}]
+            ),
+            re_render_md=True,
+        )
+        _check_tampered(
+            lambda d: d["cases"][2]["pipelines"]["ooxml_direct_resave"]["features"].__setitem__(
+                "xlsx_sheets", [{"name": "Budget", "state": "visible"}, {"name": "budget", "state": "hidden"}]
+            ),
+            re_render_md=True,
+        )
+        _check_tampered(
+            lambda d: d["cases"][2]["pipelines"]["legacy_bin_roundtrip"]["features"].__setitem__(
+                "xlsx_formula_error_cells", ["B10", "JA10"]
+            ),
+            re_render_md=True,
+        )
+        _check_tampered(
+            lambda d: d["cases"][2]["pipelines"]["legacy_bin_roundtrip"]["features"].__setitem__(
+                "xlsx_formula_error_cells", ["A0", "B10"]
+            ),
+            re_render_md=True,
+        )
+        _check_tampered(
+            lambda d: d["cases"][4]["pipelines"]["ooxml_direct_resave"]["features"].__setitem__("part_count", 1),
+            re_render_md=True,
+        )
+        _check_tampered(
+            lambda d: d["cases"][0]["pipelines"]["ooxml_direct_resave"]["features"].__setitem__(
+                "docx_external_rel_targets", ["  "]
+            ),
+            re_render_md=True,
+        )
+
         # Tampered input SHA-256 and Markdown byte drift
         _check_tampered(lambda d: d["cases"][0].__setitem__("input_sha256", "0" * 64))
         _check_tampered(lambda d: None, md_override=committed_md + "\n<!-- drift -->\n")
 
+        # R2 P2-2: patching OUT_JSON_PATH / OUT_MD_PATH dynamically redirects main(["--check"])
+        with tempfile.TemporaryDirectory() as td:
+            bad_json = Path(td) / "bad.json"
+            bad_md = Path(td) / "bad.md"
+            bad_json.write_text("{invalid", encoding="utf-8")
+            bad_md.write_text("md", encoding="utf-8")
+            with mock.patch.object(p5, "OUT_JSON_PATH", bad_json), mock.patch.object(p5, "OUT_MD_PATH", bad_md):
+                self.assertEqual(p5.main(["--check"]), 1)
+
         # Mutually exclusive CLI flags --check --no-write
         self.assertEqual(p5.main(["--check", "--no-write"]), 2)
 
-        # P1-2: main(["--check"]) handles PermissionError / BadZipFile / ET.ParseError cleanly with exit 1
+        # R1 P1-2: main(["--check"]) handles PermissionError / BadZipFile / ET.ParseError cleanly with exit 1
         for exc in (PermissionError("denied"), zipfile.BadZipFile("bad zip"), ET.ParseError("bad xml"), RuntimeError("boom")):
             with mock.patch.object(p5, "verify_committed_artifacts", side_effect=exc):
                 self.assertEqual(p5.main(["--check"]), 1)

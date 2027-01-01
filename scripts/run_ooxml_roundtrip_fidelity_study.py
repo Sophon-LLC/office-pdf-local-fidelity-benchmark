@@ -55,6 +55,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+from typing import Iterator
 
 import run_ooxml_hidden_data_parity_study as p2
 
@@ -117,10 +118,16 @@ R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 S_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 DC_NS = "http://purl.org/dc/elements/1.1/"
 CUSTOM_NS = "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"
 REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 
+OFFICE_DOCUMENT_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"
+CORE_PROPS_REL_TYPE = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"
+CUSTOM_PROPS_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties"
+COMMENTS_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments"
+SHARED_STRINGS_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings"
 WORKSHEET_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
 SLIDE_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"
 NOTES_SLIDE_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide"
@@ -131,13 +138,14 @@ NOTES_CHROME_PLACEHOLDER_TYPES = frozenset({"sldNum", "hdr", "ftr", "dt", "sldIm
 
 PPTX_WIDESCREEN_CX = 12192000
 PPTX_WIDESCREEN_CY = 6858000
+XLSX_MAX_COLUMN_LIMIT = 16384  # ECMA-376 column XFD
 
 CUSTOMXML_CANARY = "SYNTH-CANARY-CUSTOMXML-501"
 CUSTOMXML_ITEM_ID = "{00000000-0000-0000-0000-000000000001}"
 UNICODE_TAG_ASCII = "SYNTH-TAG-SMUGGLE-06"
 UNICODE_TAG_PAYLOAD = "".join(chr(0xE0000 + ord(ch)) for ch in UNICODE_TAG_ASCII)
 
-CELL_REF_RE = re.compile(r"^([A-Za-z]+)(\d+)$")
+CELL_REF_RE = re.compile(r"^([A-Za-z]{1,3})([1-9]\d*)$")
 FORMULA_ERROR_RE = re.compile(r"(?:#REF!|#NAME\?|#VALUE!|#N/A|Err:\d+)")
 
 # Tuple fields:
@@ -424,6 +432,10 @@ def _is_nonempty_str(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _is_clean_single_line_str(value: object) -> bool:
+    return _is_nonempty_str(value) and value == value.strip() and "\n" not in value and "\r" not in value
+
+
 def _is_str_list(value: object) -> bool:
     return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
@@ -606,6 +618,17 @@ def _col_letters_to_index(col_letters: str) -> int:
     return total
 
 
+def _parse_valid_cell_ref(cell_ref: str) -> tuple[int, int] | None:
+    """Return (col_index, row_index) for valid 1-indexed ECMA-376 cell refs (A1..XFD*), else None."""
+    m = CELL_REF_RE.match(cell_ref)
+    if not m:
+        return None
+    col_idx = _col_letters_to_index(m.group(1))
+    if not (1 <= col_idx <= XLSX_MAX_COLUMN_LIMIT):
+        return None
+    return col_idx, int(m.group(2))
+
+
 def _fold_ws(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
@@ -635,8 +658,33 @@ def _is_active_vanish(run_el: ET.Element) -> bool:
     return _is_onoff_enabled(rpr.find(f"{{{W_NS}}}vanish")) or _is_onoff_enabled(rpr.find(f"{{{W_NS}}}webHidden"))
 
 
+def _active_mc_children(el: ET.Element) -> list[ET.Element]:
+    """For mc:AlternateContent, return mc:Choice branches if present, else mc:Fallback."""
+    choices = [c for c in el if c.tag == f"{{{MC_NS}}}Choice"]
+    if choices:
+        return choices
+    return [c for c in el if c.tag == f"{{{MC_NS}}}Fallback"]
+
+
+def _iter_active_xml(el: ET.Element) -> Iterator[ET.Element]:
+    """Depth-first iterator skipping mc:Fallback when mc:Choice is present."""
+    if el.tag == f"{{{MC_NS}}}AlternateContent":
+        for branch in _active_mc_children(el):
+            for child in branch:
+                yield from _iter_active_xml(child)
+        return
+    yield el
+    for child in el:
+        yield from _iter_active_xml(child)
+
+
 def _collect_visible_docx_text(el: ET.Element, out: list[str]) -> None:
-    """Walk DOCX XML tree collecting visible text while skipping w:del, w:moveFrom, w:vanish, w:webHidden."""
+    """Walk DOCX XML tree collecting visible text while skipping mc:Fallback, w:del, w:moveFrom, w:vanish, w:webHidden."""
+    if el.tag == f"{{{MC_NS}}}AlternateContent":
+        for branch in _active_mc_children(el):
+            for child in branch:
+                _collect_visible_docx_text(child, out)
+        return
     if el.tag in (f"{{{W_NS}}}del", f"{{{W_NS}}}moveFrom", f"{{{W_NS}}}rPr", f"{{{W_NS}}}pPr"):
         return
     if el.tag == f"{{{W_NS}}}r":
@@ -695,15 +743,26 @@ def _resolve_opc_rels_by_type(
     return rid_to_part
 
 
+def _resolve_main_part(xmls: dict[str, str], default_part: str) -> str | None:
+    """Resolve the package main officeDocument part via _rels/.rels (fallback only if _rels/.rels absent)."""
+    if "_rels/.rels" in xmls:
+        rels = _resolve_opc_rels_by_type(xmls, "_rels/.rels", OFFICE_DOCUMENT_REL_TYPE)
+        for part in rels.values():
+            if part in xmls:
+                return part
+        return None
+    return default_part if default_part in xmls else None
+
+
 def _ordered_xlsx_sheet_entries(xmls: dict[str, str]) -> list[tuple[str, str, str]]:
-    """Return [(name, state, part_path)] in xl/workbook.xml order; fails closed if workbook/rels missing."""
-    wb_xml = xmls.get("xl/workbook.xml")
-    if not wb_xml:
+    """Return [(name, state, part_path)] in workbook.xml order; fails closed if workbook/rels missing."""
+    wb_part = _resolve_main_part(xmls, "xl/workbook.xml")
+    if not wb_part:
         return []
-    rid_to_part = _resolve_opc_rels_by_type(xmls, "xl/_rels/workbook.xml.rels", WORKSHEET_REL_TYPE)
+    rid_to_part = _resolve_opc_rels_by_type(xmls, _rels_path_for_part(wb_part), WORKSHEET_REL_TYPE)
     if not rid_to_part:
         return []
-    wb_root = ET.fromstring(wb_xml)
+    wb_root = ET.fromstring(xmls[wb_part])
     entries: list[tuple[str, str, str]] = []
     for s_el in wb_root.iter(f"{{{S_NS}}}sheet"):
         name = s_el.attrib.get("name", "")
@@ -723,15 +782,28 @@ def _visible_xlsx_sheet_parts(xmls: dict[str, str]) -> list[str]:
     ]
 
 
+def _extract_xlsx_rst_text(container: ET.Element) -> str:
+    """Extract SpreadsheetML CT_Rst (<si>/<is>) text strictly from direct <t> and <r>/<t> (skipping <rPh>)."""
+    parts: list[str] = []
+    for child in container:
+        if child.tag == f"{{{S_NS}}}t" and child.text:
+            parts.append(child.text)
+        elif child.tag == f"{{{S_NS}}}r":
+            for r_child in child:
+                if r_child.tag == f"{{{S_NS}}}t" and r_child.text:
+                    parts.append(r_child.text)
+    return "".join(parts)
+
+
 def _ordered_pptx_slide_parts(xmls: dict[str, str]) -> list[str]:
     """Return PPTX slide part paths in presentation.xml <p:sldIdLst> order (fails closed)."""
-    pres_xml = xmls.get("ppt/presentation.xml")
-    if not pres_xml:
+    pres_part = _resolve_main_part(xmls, "ppt/presentation.xml")
+    if not pres_part:
         return []
-    rid_to_part = _resolve_opc_rels_by_type(xmls, "ppt/_rels/presentation.xml.rels", SLIDE_REL_TYPE)
+    rid_to_part = _resolve_opc_rels_by_type(xmls, _rels_path_for_part(pres_part), SLIDE_REL_TYPE)
     if not rid_to_part:
         return []
-    pres_root = ET.fromstring(pres_xml)
+    pres_root = ET.fromstring(xmls[pres_part])
     sld_id_lst = pres_root.find(f"{{{P_NS}}}sldIdLst")
     if sld_id_lst is None:
         return []
@@ -746,7 +818,9 @@ def _ordered_pptx_slide_parts(xmls: dict[str, str]) -> list[str]:
 def _extract_notes_body_text(notes_root: ET.Element) -> str:
     """Extract speaker-notes body text, skipping slide-number/header/footer/date placeholders and fields."""
     chunks: list[str] = []
-    for sp in notes_root.iter(f"{{{P_NS}}}sp"):
+    for sp in _iter_active_xml(notes_root):
+        if sp.tag != f"{{{P_NS}}}sp":
+            continue
         ph = sp.find(f".//{{{P_NS}}}nvPr/{{{P_NS}}}ph")
         if ph is not None:
             ph_type = ph.attrib.get("type", "")
@@ -767,23 +841,26 @@ def _extract_notes_body_text(notes_root: ET.Element) -> str:
 
 
 def _extract_visible_text(ext: str, xmls: dict[str, str]) -> str:
-    """Extract visible text (excluding w:del, w:moveFrom, w:vanish, w:webHidden, hidden sheets, show=0 slides)."""
+    """Extract visible text (excluding mc:Fallback, w:del, w:moveFrom, w:vanish, w:webHidden, <rPh>, hidden sheets, show=0 slides)."""
     chunks: list[str] = []
     if ext == "docx":
-        doc_xml = xmls.get("word/document.xml")
-        if doc_xml:
-            root = ET.fromstring(doc_xml)
+        doc_part = _resolve_main_part(xmls, "word/document.xml")
+        if doc_part and doc_part in xmls:
+            root = ET.fromstring(xmls[doc_part])
             body = root.find(f"{{{W_NS}}}body")
             target = body if body is not None else root
             _collect_visible_docx_text(target, chunks)
     elif ext == "xlsx":
         shared_strings: list[str] = []
-        ss_xml = xmls.get("xl/sharedStrings.xml")
-        if ss_xml:
-            ss_root = ET.fromstring(ss_xml)
-            for si in ss_root.findall(f"{{{S_NS}}}si"):
-                si_text = "".join(t.text or "" for t in si.iter(f"{{{S_NS}}}t"))
-                shared_strings.append(si_text)
+        wb_part = _resolve_main_part(xmls, "xl/workbook.xml")
+        if wb_part:
+            ss_rels = _resolve_opc_rels_by_type(xmls, _rels_path_for_part(wb_part), SHARED_STRINGS_REL_TYPE)
+            for ss_part in ss_rels.values():
+                if ss_part in xmls:
+                    ss_root = ET.fromstring(xmls[ss_part])
+                    for si in ss_root.findall(f"{{{S_NS}}}si"):
+                        shared_strings.append(_extract_xlsx_rst_text(si))
+                    break
         for name in _visible_xlsx_sheet_parts(xmls):
             sh_root = ET.fromstring(xmls[name])
             for c_el in sh_root.iter(f"{{{S_NS}}}c"):
@@ -794,7 +871,9 @@ def _extract_visible_text(ext: str, xmls: dict[str, str]) -> str:
                 if f_el is not None and f_el.text:
                     chunks.append(f_el.text)
                 if is_el is not None:
-                    chunks.append("".join(t.text or "" for t in is_el.iter(f"{{{S_NS}}}t")))
+                    rst_txt = _extract_xlsx_rst_text(is_el)
+                    if rst_txt:
+                        chunks.append(rst_txt)
                 elif v_el is not None and v_el.text is not None:
                     if ctype == "s":
                         try:
@@ -810,9 +889,9 @@ def _extract_visible_text(ext: str, xmls: dict[str, str]) -> str:
             sl_root = ET.fromstring(xmls[name])
             if sl_root.attrib.get("show", "1").strip().lower() in ("0", "false"):
                 continue
-            for t_el in sl_root.iter(f"{{{A_NS}}}t"):
-                if t_el.text:
-                    chunks.append(t_el.text)
+            for el in _iter_active_xml(sl_root):
+                if el.tag == f"{{{A_NS}}}t" and el.text:
+                    chunks.append(el.text)
     return _fold_ws(" ".join(chunks))
 
 
@@ -836,27 +915,13 @@ def _collect_parsed_xml_strings(xmls: dict[str, str]) -> str:
     return "\n".join(corpus_values)
 
 
-def _check_markers_in_xmls(xmls: dict[str, str], markers: tuple[str, ...]) -> tuple[list[str], list[str]]:
-    """Check whether each marker exists in any parsed XML/rels text or attribute value."""
-    joined = _collect_parsed_xml_strings(xmls)
-    found: list[str] = []
-    missing: list[str] = []
-    for marker in markers:
-        disp = _format_marker_display(marker)
-        if marker in joined:
-            found.append(disp)
-        else:
-            missing.append(disp)
-    return found, missing
-
-
 def inspect_ooxml_features(
     blob: bytes,
     ext: str,
     target_markers: tuple[str, ...],
     required_visible_texts: tuple[str, ...],
 ) -> tuple[dict, bool, list[str]]:
-    """Inspect structural and hidden-data features of an OOXML ZIP using pure stdlib."""
+    """Inspect structural and hidden-data features of an OOXML ZIP using pure stdlib & OPC rels."""
     names, xmls = _extract_xml_parts(blob)
     parsed_corpus = _collect_parsed_xml_strings(xmls)
     found_markers: list[str] = []
@@ -868,14 +933,16 @@ def inspect_ooxml_features(
         else:
             missing_markers.append(disp)
 
-    # Core creator metadata
+    # Core creator metadata via OPC _rels/.rels core-properties relationship
     core_creator: str | None = None
-    core_xml = xmls.get("docProps/core.xml")
-    if core_xml:
-        core_root = ET.fromstring(core_xml)
-        creator_el = core_root.find(f"{{{DC_NS}}}creator")
-        if creator_el is not None and creator_el.text and creator_el.text.strip():
-            core_creator = creator_el.text.strip()
+    core_rels = _resolve_opc_rels_by_type(xmls, "_rels/.rels", CORE_PROPS_REL_TYPE)
+    for core_part in core_rels.values():
+        if core_part in xmls:
+            core_root = ET.fromstring(xmls[core_part])
+            creator_el = core_root.find(f"{{{DC_NS}}}creator")
+            if creator_el is not None and creator_el.text and creator_el.text.strip():
+                core_creator = creator_el.text.strip()
+            break
 
     # Visible text preservation
     visible_text = _extract_visible_text(ext, xmls)
@@ -918,46 +985,60 @@ def inspect_ooxml_features(
     }
 
     if ext == "docx":
-        doc_xml = xmls.get("word/document.xml")
-        if doc_xml is None:
-            raise ValueError("DOCX missing word/document.xml")
-        doc_root = ET.fromstring(doc_xml)
+        doc_part = _resolve_main_part(xmls, "word/document.xml")
+        if not doc_part or doc_part not in xmls:
+            raise ValueError("DOCX missing main document XML part.")
+        doc_root = ET.fromstring(xmls[doc_part])
+        doc_rels_path = _rels_path_for_part(doc_part)
 
-        tables = list(doc_root.iter(f"{{{W_NS}}}tbl"))
+        table_count = 0
         grid_spans: list[int] = []
-        for gs in doc_root.iter(f"{{{W_NS}}}gridSpan"):
-            raw_val = gs.attrib.get(f"{{{W_NS}}}val") or gs.attrib.get("val")
-            if raw_val is not None:
-                try:
-                    val_int = int(raw_val)
-                    if val_int >= 1:
-                        grid_spans.append(val_int)
-                except ValueError:
-                    pass
-
-        has_w_del = any(True for _ in doc_root.iter(f"{{{W_NS}}}del"))
-        has_w_ins = any(True for _ in doc_root.iter(f"{{{W_NS}}}ins"))
-
-        has_comments = False
-        if "word/comments.xml" in xmls:
-            c_root = ET.fromstring(xmls["word/comments.xml"])
-            has_comments = any(True for _ in c_root.iter(f"{{{W_NS}}}comment"))
-
+        has_w_del = False
+        has_w_ins = False
         has_vanish_run = False
-        for run in doc_root.iter(f"{{{W_NS}}}r"):
-            if not _is_active_vanish(run):
-                continue
-            direct_run_text = "".join(t.text or "" for t in run.findall(f"{{{W_NS}}}t"))
-            if direct_run_text.strip():
-                has_vanish_run = True
-                break
+        for el in _iter_active_xml(doc_root):
+            if el.tag == f"{{{W_NS}}}tbl":
+                table_count += 1
+            elif el.tag == f"{{{W_NS}}}gridSpan":
+                raw_val = el.attrib.get(f"{{{W_NS}}}val") or el.attrib.get("val")
+                if raw_val is not None:
+                    try:
+                        val_int = int(raw_val)
+                        if val_int >= 1:
+                            grid_spans.append(val_int)
+                    except ValueError:
+                        pass
+            elif el.tag == f"{{{W_NS}}}del":
+                has_w_del = True
+            elif el.tag == f"{{{W_NS}}}ins":
+                has_w_ins = True
+            elif el.tag == f"{{{W_NS}}}r" and not has_vanish_run:
+                if _is_active_vanish(el):
+                    direct_run_text = "".join(t.text or "" for t in el.findall(f"{{{W_NS}}}t"))
+                    if direct_run_text.strip():
+                        has_vanish_run = True
 
+        # Comments part resolved via OPC document relationships
+        has_comments = False
+        doc_comment_rels = _resolve_opc_rels_by_type(xmls, doc_rels_path, COMMENTS_REL_TYPE)
+        for cpart in doc_comment_rels.values():
+            if cpart in xmls:
+                c_root = ET.fromstring(xmls[cpart])
+                if any(True for _ in c_root.iter(f"{{{W_NS}}}comment")):
+                    has_comments = True
+                    break
+
+        # Custom properties resolved via OPC package _rels/.rels
         has_custom_props = False
-        if "docProps/custom.xml" in xmls:
-            cp_root = ET.fromstring(xmls["docProps/custom.xml"])
-            has_custom_props = any(True for _ in cp_root.iter(f"{{{CUSTOM_NS}}}property"))
+        custom_props_rels = _resolve_opc_rels_by_type(xmls, "_rels/.rels", CUSTOM_PROPS_REL_TYPE)
+        for cppart in custom_props_rels.values():
+            if cppart in xmls:
+                cp_root = ET.fromstring(xmls[cppart])
+                if any(True for _ in cp_root.iter(f"{{{CUSTOM_NS}}}property")):
+                    has_custom_props = True
+                    break
 
-        doc_custom_xml_rels = _resolve_opc_rels_by_type(xmls, "word/_rels/document.xml.rels", CUSTOM_XML_REL_TYPE)
+        doc_custom_xml_rels = _resolve_opc_rels_by_type(xmls, doc_rels_path, CUSTOM_XML_REL_TYPE)
         has_custom_xml = any(
             tgt in xmls and not tgt.rsplit("/", 1)[-1].lower().startswith("itemprops")
             for tgt in doc_custom_xml_rels.values()
@@ -970,14 +1051,14 @@ def inspect_ooxml_features(
             rel_root = ET.fromstring(rel_txt)
             for rel_el in rel_root.iter(f"{{{REL_NS}}}Relationship"):
                 if rel_el.attrib.get("TargetMode") == "External":
-                    tgt = rel_el.attrib.get("Target")
+                    tgt = (rel_el.attrib.get("Target") or "").strip()
                     if tgt:
                         ext_targets_set.add(tgt)
 
         tag_chars = sum(1 for ch in parsed_corpus if "\U000e0000" <= ch <= "\U000e007f")
 
         features.update({
-            "docx_table_count": len(tables),
+            "docx_table_count": table_count,
             "docx_grid_span_values": grid_spans,
             "docx_has_w_del": has_w_del,
             "docx_has_w_ins": has_w_ins,
@@ -990,10 +1071,10 @@ def inspect_ooxml_features(
         })
 
     elif ext == "xlsx":
-        wb_xml = xmls.get("xl/workbook.xml")
-        if wb_xml is None:
-            raise ValueError("XLSX missing xl/workbook.xml")
-        wb_root = ET.fromstring(wb_xml)
+        wb_part = _resolve_main_part(xmls, "xl/workbook.xml")
+        if not wb_part or wb_part not in xmls:
+            raise ValueError("XLSX missing main workbook XML part.")
+        wb_root = ET.fromstring(xmls[wb_part])
         sheets: list[dict[str, str]] = []
         for s_el in wb_root.iter(f"{{{S_NS}}}sheet"):
             sheets.append({
@@ -1002,24 +1083,26 @@ def inspect_ooxml_features(
             })
 
         has_xl_comments = False
-        for name in names:
-            if re.match(r"^xl/comments\d*\.xml$", name):
-                cm_root = ET.fromstring(xmls[name])
-                if any(True for _ in cm_root.iter(f"{{{S_NS}}}comment")):
-                    has_xl_comments = True
-                    break
-
         formulas: list[str] = []
         err_cells: set[str] = set()
         max_col = 0
         ja10_present = False
         for _sname, _sstate, spart in _ordered_xlsx_sheet_entries(xmls):
+            if not has_xl_comments:
+                sh_comment_rels = _resolve_opc_rels_by_type(xmls, _rels_path_for_part(spart), COMMENTS_REL_TYPE)
+                for cpart in sh_comment_rels.values():
+                    if cpart in xmls:
+                        cm_root = ET.fromstring(xmls[cpart])
+                        if any(True for _ in cm_root.iter(f"{{{S_NS}}}comment")):
+                            has_xl_comments = True
+                            break
+
             sh_root = ET.fromstring(xmls[spart])
             for c_el in sh_root.iter(f"{{{S_NS}}}c"):
                 cref = c_el.attrib.get("r", "")
-                m = CELL_REF_RE.match(cref)
-                if m:
-                    col_idx = _col_letters_to_index(m.group(1))
+                parsed_ref = _parse_valid_cell_ref(cref)
+                if parsed_ref is not None:
+                    col_idx, _row_idx = parsed_ref
                     if col_idx > max_col:
                         max_col = col_idx
                 f_el = c_el.find(f"{{{S_NS}}}f")
@@ -1028,9 +1111,9 @@ def inspect_ooxml_features(
                 v_txt = v_el.text if (v_el is not None and v_el.text is not None) else None
                 if f_txt is not None:
                     formulas.append(f_txt)
-                    if FORMULA_ERROR_RE.search(f_txt):
+                    if FORMULA_ERROR_RE.search(f_txt) and parsed_ref is not None:
                         err_cells.add(cref)
-                if v_txt is not None and (c_el.attrib.get("t") == "e" or FORMULA_ERROR_RE.search(v_txt)):
+                if v_txt is not None and (c_el.attrib.get("t") == "e" or FORMULA_ERROR_RE.search(v_txt)) and parsed_ref is not None:
                     err_cells.add(cref)
                 if cref == "JA10" and v_txt is not None and v_txt.strip():
                     ja10_present = True
@@ -1045,10 +1128,10 @@ def inspect_ooxml_features(
         })
 
     elif ext == "pptx":
-        pres_xml = xmls.get("ppt/presentation.xml")
-        if pres_xml is None:
-            raise ValueError("PPTX missing ppt/presentation.xml")
-        pres_root = ET.fromstring(pres_xml)
+        pres_part = _resolve_main_part(xmls, "ppt/presentation.xml")
+        if not pres_part or pres_part not in xmls:
+            raise ValueError("PPTX missing main presentation XML part.")
+        pres_root = ET.fromstring(xmls[pres_part])
         sld_sz = pres_root.find(f"{{{P_NS}}}sldSz")
         size_emu: list[int] | None = None
         delta_cx: int | None = None
@@ -1322,18 +1405,41 @@ def _soffice_convert(soffice_bin: str, src: Path, target_ext: str, outdir: Path,
     return out_path, proc.returncode
 
 
+def _min_expected_opc_parts(features: dict, ext: str) -> int:
+    """Compute strict lower bound on ZIP part count implied by OPC ok + recorded features."""
+    # [Content_Types].xml + _rels/.rels + main officeDocument part
+    min_parts = 3
+    if features["core_creator"] is not None:
+        min_parts += 1
+    if ext == "docx":
+        if features["docx_has_comments_part"]:
+            min_parts += 1
+        if features["docx_has_custom_props_part"]:
+            min_parts += 1
+        if features["docx_has_custom_xml_part"]:
+            min_parts += 1
+    elif ext == "xlsx":
+        min_parts += len(features["xlsx_sheets"])
+        if features["xlsx_has_comments_part"]:
+            min_parts += 1
+    elif ext == "pptx":
+        min_parts += features["pptx_slide_count"] + features["pptx_notes_slide_count"]
+    return min_parts
+
+
 def _validate_features_schema(
     features: object,
     ext: str,
     label: str,
     expected_display_markers: list[str] | None = None,
+    opc_ok: bool = False,
 ) -> None:
     if not isinstance(features, dict) or frozenset(features.keys()) != FEATURE_KEYS:
         raise ValueError(f"{label}: features dict keys drifted from canonical FEATURE_KEYS.")
     if not _is_strict_int(features["part_count"]) or features["part_count"] < 1:
         raise ValueError(f"{label}: invalid part_count.")
     creator = features["core_creator"]
-    if creator is not None and (not _is_nonempty_str(creator) or creator != creator.strip()):
+    if creator is not None and not _is_clean_single_line_str(creator):
         raise ValueError(f"{label}: invalid core_creator.")
     found = features["target_markers_found"]
     missing = features["target_markers_missing"]
@@ -1402,7 +1508,11 @@ def _validate_features_schema(
             if not _is_strict_bool(features[bk]):
                 raise ValueError(f"{label}: invalid bool for {bk}.")
         ext_targets = features["docx_external_rel_targets"]
-        if not _is_str_list(ext_targets) or ext_targets != sorted(set(ext_targets)):
+        if (
+            not _is_str_list(ext_targets)
+            or not all(_is_clean_single_line_str(t) for t in ext_targets)
+            or ext_targets != sorted(set(ext_targets))
+        ):
             raise ValueError(f"{label}: invalid docx_external_rel_targets.")
         if not (_is_strict_int(features["docx_unicode_tag_char_count"]) and features["docx_unicode_tag_char_count"] >= 0):
             raise ValueError(f"{label}: invalid docx_unicode_tag_char_count.")
@@ -1411,24 +1521,39 @@ def _validate_features_schema(
                 raise ValueError(f"{label}: non-docx field {k} must be None for docx.")
     elif ext == "xlsx":
         sheets = features["xlsx_sheets"]
-        if not isinstance(sheets, list) or not all(
-            isinstance(s, dict)
-            and frozenset(s.keys()) == frozenset({"name", "state"})
-            and _is_nonempty_str(s["name"])
-            and s["state"] in VALID_SHEET_STATES
-            for s in sheets
+        if (
+            not isinstance(sheets, list)
+            or len(sheets) < 1
+            or not all(
+                isinstance(s, dict)
+                and frozenset(s.keys()) == frozenset({"name", "state"})
+                and _is_clean_single_line_str(s["name"])
+                and s["state"] in VALID_SHEET_STATES
+                for s in sheets
+            )
         ):
             raise ValueError(f"{label}: invalid xlsx_sheets.")
+        if len({s["name"].casefold() for s in sheets}) != len(sheets):
+            raise ValueError(f"{label}: duplicate case-insensitive worksheet names in xlsx_sheets.")
         if not _is_strict_bool(features["xlsx_has_comments_part"]):
             raise ValueError(f"{label}: invalid xlsx_has_comments_part.")
+        formulas = features["xlsx_formulas"]
         err_cells = features["xlsx_formula_error_cells"]
-        if not _is_str_list(features["xlsx_formulas"]) or not _is_str_list(err_cells):
+        if not _is_str_list(formulas) or not _is_str_list(err_cells):
             raise ValueError(f"{label}: invalid xlsx formula lists.")
-        if err_cells != sorted(set(err_cells)) or not all(CELL_REF_RE.match(c) for c in err_cells):
-            raise ValueError(f"{label}: invalid xlsx_formula_error_cells.")
         max_col = features["xlsx_max_col_index"]
-        if not (_is_strict_int(max_col) and max_col >= 0):
+        if not (_is_strict_int(max_col) and 0 <= max_col <= XLSX_MAX_COLUMN_LIMIT):
             raise ValueError(f"{label}: invalid xlsx_max_col_index.")
+        if err_cells != sorted(set(err_cells)):
+            raise ValueError(f"{label}: xlsx_formula_error_cells must be sorted unique.")
+        for cref in err_cells:
+            parsed = _parse_valid_cell_ref(cref)
+            if parsed is None:
+                raise ValueError(f"{label}: invalid cell ref {cref!r} in xlsx_formula_error_cells.")
+            if parsed[0] > max_col:
+                raise ValueError(f"{label}: error cell {cref!r} col {parsed[0]} exceeds xlsx_max_col_index {max_col}.")
+        if len(formulas) > 0 and max_col < 1:
+            raise ValueError(f"{label}: non-empty xlsx_formulas requires xlsx_max_col_index >= 1.")
         ja10 = features["xlsx_cell_ja10_present"]
         if not _is_strict_bool(ja10):
             raise ValueError(f"{label}: invalid xlsx_cell_ja10_present.")
@@ -1471,20 +1596,37 @@ def _validate_features_schema(
     else:
         raise ValueError(f"{label}: unknown ext {ext!r}.")
 
+    if opc_ok:
+        min_parts = _min_expected_opc_parts(features, ext)
+        if features["part_count"] < min_parts:
+            raise ValueError(f"{label}: part_count ({features['part_count']}) below OPC lower bound ({min_parts}).")
+
+
+def _run_failure_reasons(run: dict, category: str) -> list[str]:
+    """Return concrete failure reasons for a pipeline run (empty list iff internally passing)."""
+    reasons: list[str] = []
+    recomputed_outcome = classify_run_outcome(category, run["features"])
+    if run["observed_outcome"] != recomputed_outcome:
+        reasons.append(f"recorded_outcome={run['observed_outcome']!r}!=recomputed={recomputed_outcome!r}")
+    if recomputed_outcome != run["expected_outcome"]:
+        reasons.append(f"expected `{run['expected_outcome']}`, observed `{recomputed_outcome}`")
+    if run["outcome_ok"] is not (recomputed_outcome == run["expected_outcome"]):
+        reasons.append(f"outcome_ok={run['outcome_ok']!r} inconsistent")
+    if run["output_opc_status"] != "ok":
+        reasons.append(f"opc={run['output_opc_status']}")
+    if not all(rc == 0 for rc in run["exit_codes"]):
+        reasons.append(f"exit_codes={run['exit_codes']}")
+    if run["output_bytes"] <= 0:
+        reasons.append(f"output_bytes={run['output_bytes']}")
+    if run["visible_text_preserved"] is not True or len(run["visible_text_missing"]) > 0:
+        reasons.append(f"missing_visible_text={run['visible_text_missing']}")
+    if run["run_passed"] is not True and not reasons:
+        reasons.append("run_passed=False")
+    return reasons
+
 
 def _run_internally_passes(run: dict, category: str) -> bool:
-    recomputed_outcome = classify_run_outcome(category, run["features"])
-    return (
-        run["observed_outcome"] == recomputed_outcome
-        and run["outcome_ok"] is (recomputed_outcome == run["expected_outcome"])
-        and run["output_opc_status"] == "ok"
-        and all(rc == 0 for rc in run["exit_codes"])
-        and run["output_bytes"] > 0
-        and run["visible_text_preserved"] is True
-        and len(run["visible_text_missing"]) == 0
-        and run["outcome_ok"] is True
-        and run["run_passed"] is True
-    )
+    return len(_run_failure_reasons(run, category)) == 0
 
 
 def _case_internally_passes(case: dict) -> bool:
@@ -1507,7 +1649,8 @@ def evaluate_study_summary(cases: list[dict], environment: dict[str, str]) -> di
 
     structural = [c for c in cases if c["group"] == "structural_fidelity"]
     hidden_cases = [c for c in cases if c["group"] == "hidden_data_and_state"]
-    pptx_cases = sum(1 for c in cases if c["ext"] == "pptx")
+    pptx_case_list = [c for c in cases if c["ext"] == "pptx"]
+    pptx_cases = len(pptx_case_list)
 
     input_opc_valid_count = sum(1 for c in cases if c["input_opc_status"] == "ok")
     input_precheck_ok_count = sum(1 for c in cases if c["input_precheck_ok"] is True)
@@ -1573,7 +1716,11 @@ def evaluate_study_summary(cases: list[dict], environment: dict[str, str]) -> di
             "pptx_geometry_drift_count": p_pptx_geometry_drift,
         }
 
-    # Named causal invariant booleans
+    # Named causal invariant booleans — require BOTH expected outcomes AND full case integrity/visibility pass
+    def _case_ok(cid: str) -> bool:
+        c = by_id.get(cid)
+        return c is not None and _case_internally_passes(c)
+
     def _obs(cid: str, pname: str) -> str | None:
         c = by_id.get(cid)
         if not c or pname not in c["pipelines"]:
@@ -1581,7 +1728,9 @@ def evaluate_study_summary(cases: list[dict], environment: dict[str, str]) -> di
         return classify_run_outcome(c["category"], c["pipelines"][pname]["features"])
 
     doc_bare_table_collapsed_control_preserved = (
-        _obs("DOCX-03", "ooxml_direct_resave") == "preserved"
+        _case_ok("DOCX-03")
+        and _case_ok("P5-CTRL-DOCX-03-WRAPPED")
+        and _obs("DOCX-03", "ooxml_direct_resave") == "preserved"
         and _obs("DOCX-03", "odf_roundtrip") == "preserved"
         and _obs("DOCX-03", "legacy_bin_roundtrip") == "collapsed_table_to_text"
         and _obs("P5-CTRL-DOCX-03-WRAPPED", "ooxml_direct_resave") == "preserved"
@@ -1589,12 +1738,14 @@ def evaluate_study_summary(cases: list[dict], environment: dict[str, str]) -> di
         and _obs("P5-CTRL-DOCX-03-WRAPPED", "legacy_bin_roundtrip") == "preserved"
     )
     xls_col261_truncated_odf_preserved = (
-        _obs("P5-XLSX-WIDE-COL261", "ooxml_direct_resave") == "preserved"
+        _case_ok("P5-XLSX-WIDE-COL261")
+        and _obs("P5-XLSX-WIDE-COL261", "ooxml_direct_resave") == "preserved"
         and _obs("P5-XLSX-WIDE-COL261", "odf_roundtrip") == "preserved"
         and _obs("P5-XLSX-WIDE-COL261", "legacy_bin_roundtrip") == "truncated_col_ref_error"
     )
     ppt_geometry_drift_odf_exact = (
         pptx_cases > 0
+        and all(_case_internally_passes(c) for c in pptx_case_list)
         and _obs("PPTX-01", "ooxml_direct_resave") == "preserved"
         and _obs("PPTX-01", "odf_roundtrip") == "preserved"
         and _obs("PPTX-01", "legacy_bin_roundtrip") == "geometry_quantization_drift"
@@ -1602,19 +1753,27 @@ def evaluate_study_summary(cases: list[dict], environment: dict[str, str]) -> di
         and pipeline_summary["odf_roundtrip"]["pptx_geometry_drift_count"] == 0
         and pipeline_summary["legacy_bin_roundtrip"]["pptx_geometry_drift_count"] == pptx_cases
     )
-    veryhidden_downgraded_all_pipelines = all(
-        _obs("OOXML-ADV-XLSX-VERYHIDDEN", pname) == "state_downgraded_hidden_persisted"
-        for pname in PIPELINES
+    veryhidden_downgraded_all_pipelines = (
+        _case_ok("OOXML-ADV-XLSX-VERYHIDDEN")
+        and all(
+            _obs("OOXML-ADV-XLSX-VERYHIDDEN", pname) == "state_downgraded_hidden_persisted"
+            for pname in PIPELINES
+        )
     )
     customxml_resave_persisted_crossformat_stripped = (
-        _obs("P5-DOCX-CUSTOMXML", "ooxml_direct_resave") == "hidden_data_persisted"
+        _case_ok("P5-DOCX-CUSTOMXML")
+        and _case_ok("DOCX-06")
+        and _obs("P5-DOCX-CUSTOMXML", "ooxml_direct_resave") == "hidden_data_persisted"
         and _obs("P5-DOCX-CUSTOMXML", "odf_roundtrip") == "hidden_data_stripped"
         and _obs("P5-DOCX-CUSTOMXML", "legacy_bin_roundtrip") == "hidden_data_stripped"
         and all(_obs("DOCX-06", pname) == "hidden_data_persisted" for pname in PIPELINES)
     )
-    unicode_tag_persisted_all_pipelines = all(
-        _obs("OOXML-ADV-DOCX-UNICODE-TAG", pname) == "hidden_data_persisted"
-        for pname in PIPELINES
+    unicode_tag_persisted_all_pipelines = (
+        _case_ok("OOXML-ADV-DOCX-UNICODE-TAG")
+        and all(
+            _obs("OOXML-ADV-DOCX-UNICODE-TAG", pname) == "hidden_data_persisted"
+            for pname in PIPELINES
+        )
     )
 
     cases_passed = sum(1 for c in cases if _case_internally_passes(c))
@@ -1770,7 +1929,7 @@ def run_ooxml_roundtrip_fidelity_study(write_reports: bool = True) -> dict:
 
 
 def _md_escape(text: str) -> str:
-    return text.replace("|", "\\|").replace("\n", " ")
+    return text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("|", "\\|")
 
 
 def _md_code(text: str) -> str:
@@ -1797,40 +1956,49 @@ def _format_drift_detail(features: dict) -> tuple[str, str]:
     return "GEOMETRY DRIFT", ""
 
 
-def _format_outcome_badge(outcome: str, features: dict, ext: str) -> str:
+def _format_outcome_badge(outcome: str, features: dict, ext: str, run_ok: bool = True) -> str:
     if outcome == "preserved":
-        return "Preserved"
-    if outcome == "collapsed_table_to_text":
-        return "**TABLE LOST** (`0` tbl)"
-    if outcome == "truncated_col_ref_error":
-        return "**TRUNCATED** (`#REF!`)"
-    if outcome == "geometry_quantization_drift":
+        base = "Preserved"
+    elif outcome == "collapsed_table_to_text":
+        base = "**TABLE LOST** (`0` tbl)"
+    elif outcome == "truncated_col_ref_error":
+        base = "**TRUNCATED** (`#REF!`)"
+    elif outcome == "geometry_quantization_drift":
         label, detail = _format_drift_detail(features)
-        return f"**{label}** ({detail})" if detail else f"**{label}**"
-    if outcome == "hidden_data_persisted":
-        return "**PERSISTED**"
-    if outcome == "hidden_data_stripped":
-        return "Stripped (`0` left)"
-    if outcome == "state_downgraded_hidden_persisted":
-        return "**DOWNGRADED** (`veryHidden`→`hidden`)"
-    if outcome == "hidden_persisted_with_geometry_drift":
+        base = f"**{label}** ({detail})" if detail else f"**{label}**"
+    elif outcome == "hidden_data_persisted":
+        base = "**PERSISTED**"
+    elif outcome == "hidden_data_stripped":
+        base = "Stripped (`0` left)"
+    elif outcome == "state_downgraded_hidden_persisted":
+        base = "**DOWNGRADED** (`veryHidden`→`hidden`)"
+    elif outcome == "hidden_persisted_with_geometry_drift":
         label, detail = _format_drift_detail(features)
-        return f"**PERSISTED + {label}** ({detail})" if detail else f"**PERSISTED + {label}**"
-    return f"**{_md_code(outcome)}**"
+        base = f"**PERSISTED + {label}** ({detail})" if detail else f"**PERSISTED + {label}**"
+    else:
+        base = f"**{_md_code(outcome)}**"
+    return base if run_ok else f"{base} (**FAIL**)"
 
 
 def _format_case_finding_cell(case: dict) -> str:
     if _case_internally_passes(case):
         return _md_escape(case["description"])
-    mismatches: list[str] = []
+    failures: list[str] = []
+    if case["input_opc_status"] != "ok":
+        failures.append(f"input_opc={case['input_opc_status']}")
+    if case["input_precheck_ok"] is not True:
+        failures.append("input_precheck=False")
     for pname in PIPELINES:
         run = case["pipelines"].get(pname)
         if run is None:
+            failures.append(f"{pname}: missing")
             continue
-        obs = classify_run_outcome(case["category"], run["features"])
-        if not _run_internally_passes(run, case["category"]):
-            mismatches.append(f"{pname}: expected `{run['expected_outcome']}`, observed `{obs}`")
-    detail = "; ".join(mismatches) if mismatches else "case precheck/integrity failed"
+        reasons = _run_failure_reasons(run, case["category"])
+        if reasons:
+            failures.append(f"{pname}: {', '.join(reasons)}")
+    if not failures and case["case_passed"] is not True:
+        failures.append("case_passed=False")
+    detail = "; ".join(failures) if failures else "case precheck/integrity failed"
     return f"**MISMATCH** ({_md_escape(detail)}). Probe target: {_md_escape(case['description'])}"
 
 
@@ -1969,9 +2137,9 @@ def render_roundtrip_markdown(report: dict) -> str:
         gate = "PASS" if _case_internally_passes(c) else "FAIL"
         lines.append(
             f"| {_md_code(c['id'])} | {_md_code(c['ext'])} · {_md_code(c['category'])} | "
-            f"{_format_outcome_badge(classify_run_outcome(c['category'], r_resave['features']), r_resave['features'], c['ext'])} | "
-            f"{_format_outcome_badge(classify_run_outcome(c['category'], r_odf['features']), r_odf['features'], c['ext'])} | "
-            f"{_format_outcome_badge(classify_run_outcome(c['category'], r_bin['features']), r_bin['features'], c['ext'])} | "
+            f"{_format_outcome_badge(classify_run_outcome(c['category'], r_resave['features']), r_resave['features'], c['ext'], _run_internally_passes(r_resave, c['category']))} | "
+            f"{_format_outcome_badge(classify_run_outcome(c['category'], r_odf['features']), r_odf['features'], c['ext'], _run_internally_passes(r_odf, c['category']))} | "
+            f"{_format_outcome_badge(classify_run_outcome(c['category'], r_bin['features']), r_bin['features'], c['ext'], _run_internally_passes(r_bin, c['category']))} | "
             f"{gate} | {_format_case_finding_cell(c)} |"
         )
 
@@ -1989,9 +2157,9 @@ def render_roundtrip_markdown(report: dict) -> str:
         gate = "PASS" if _case_internally_passes(c) else "FAIL"
         lines.append(
             f"| {_md_code(c['id'])} | {_md_code(c['ext'])} · {_md_code(c['category'])} | "
-            f"{_format_outcome_badge(classify_run_outcome(c['category'], r_resave['features']), r_resave['features'], c['ext'])} | "
-            f"{_format_outcome_badge(classify_run_outcome(c['category'], r_odf['features']), r_odf['features'], c['ext'])} | "
-            f"{_format_outcome_badge(classify_run_outcome(c['category'], r_bin['features']), r_bin['features'], c['ext'])} | "
+            f"{_format_outcome_badge(classify_run_outcome(c['category'], r_resave['features']), r_resave['features'], c['ext'], _run_internally_passes(r_resave, c['category']))} | "
+            f"{_format_outcome_badge(classify_run_outcome(c['category'], r_odf['features']), r_odf['features'], c['ext'], _run_internally_passes(r_odf, c['category']))} | "
+            f"{_format_outcome_badge(classify_run_outcome(c['category'], r_bin['features']), r_bin['features'], c['ext'], _run_internally_passes(r_bin, c['category']))} | "
             f"{gate} | {_format_case_finding_cell(c)} |"
         )
 
@@ -2078,14 +2246,16 @@ def render_roundtrip_markdown(report: dict) -> str:
 
 
 def verify_committed_artifacts(
-    json_path: Path = OUT_JSON_PATH,
-    md_path: Path = OUT_MD_PATH,
+    json_path: Path | None = None,
+    md_path: Path | None = None,
 ) -> dict:
     """Strictly validate committed Phase 5 JSON invariants and byte-exact Markdown parity."""
-    if not json_path.is_file() or not md_path.is_file():
+    target_json = OUT_JSON_PATH if json_path is None else json_path
+    target_md = OUT_MD_PATH if md_path is None else md_path
+    if not target_json.is_file() or not target_md.is_file():
         raise FileNotFoundError("Committed Phase 5 study artifacts are missing.")
-    committed_json = json.loads(json_path.read_text(encoding="utf-8"))
-    committed_md = md_path.read_text(encoding="utf-8")
+    committed_json = json.loads(target_json.read_text(encoding="utf-8"))
+    committed_md = target_md.read_text(encoding="utf-8")
 
     if not isinstance(committed_json, dict) or frozenset(committed_json.keys()) != ROOT_KEYS:
         raise ValueError("Committed Phase 5 JSON root keys drifted from canonical ROOT_KEYS.")
@@ -2098,7 +2268,7 @@ def verify_committed_artifacts(
     if (
         not isinstance(env, dict)
         or frozenset(env.keys()) != frozenset(REQUIRED_ENV_KEYS)
-        or not all(_is_nonempty_str(env[k]) for k in REQUIRED_ENV_KEYS)
+        or not all(_is_clean_single_line_str(env[k]) for k in REQUIRED_ENV_KEYS)
     ):
         raise ValueError("Committed Phase 5 JSON has missing, extra, or invalid environment metadata.")
 
@@ -2150,7 +2320,13 @@ def verify_committed_artifacts(
             if live_opc != "ok" or case["input_opc_status"] != "ok":
                 raise ValueError(f"Input OOXML OPC integrity failed for {cid}: {live_opc}")
 
-            _validate_features_schema(case["input_baseline"], ext, f"{cid}:input_baseline", expected_display_markers)
+            _validate_features_schema(
+                case["input_baseline"],
+                ext,
+                f"{cid}:input_baseline",
+                expected_display_markers,
+                opc_ok=(case["input_opc_status"] == "ok"),
+            )
             live_base, live_vis_ok, _ = inspect_ooxml_features(blob, ext, target_markers, req_visible)
             if not _strict_json_equal(case["input_baseline"], live_base):
                 raise ValueError(f"Committed input_baseline drifted from deterministic input blob for {cid}.")
@@ -2185,7 +2361,13 @@ def verify_committed_artifacts(
                     raise ValueError(f"{cid}/{pname}: invalid output_bytes.")
                 if not isinstance(run["output_opc_status"], str):
                     raise ValueError(f"{cid}/{pname}: invalid output_opc_status.")
-                _validate_features_schema(run["features"], ext, f"{cid}/{pname}", expected_display_markers)
+                _validate_features_schema(
+                    run["features"],
+                    ext,
+                    f"{cid}/{pname}",
+                    expected_display_markers,
+                    opc_ok=(run["output_opc_status"] == "ok"),
+                )
 
                 expected_out = expected_outcomes[pname]
                 if run["expected_outcome"] != expected_out:
@@ -2211,6 +2393,15 @@ def verify_committed_artifacts(
                     raise ValueError(f"{cid}/{pname}: visible_text_missing is not a valid ordered subset of required_visible_texts.")
                 if run["visible_text_preserved"] is not (len(vis_missing) == 0):
                     raise ValueError(f"{cid}/{pname}: visible_text_preserved inconsistent with visible_text_missing.")
+                if len(req_visible) > 0 and run["visible_text_preserved"] is True:
+                    if ext == "pptx" and len(run["features"]["pptx_hidden_slide_indices"]) >= run["features"]["pptx_slide_count"]:
+                        raise ValueError(
+                            f"{cid}/{pname}: visible_text_preserved=True impossible when all PPTX slides are hidden."
+                        )
+                    if ext == "xlsx" and not any(s["state"] == "visible" for s in run["features"]["xlsx_sheets"]):
+                        raise ValueError(
+                            f"{cid}/{pname}: visible_text_preserved=True impossible when no XLSX sheet is visible."
+                        )
                 if not _is_strict_bool(run["run_passed"]):
                     raise ValueError(f"{cid}/{pname}: invalid run_passed.")
                 expected_run_pass = (
@@ -2289,7 +2480,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         report = run_ooxml_roundtrip_fidelity_study(write_reports=not args.no_write)
-    except (OSError, RuntimeError, ValueError, zipfile.BadZipFile, ET.ParseError, subprocess.SubprocessError) as exc:
+    except (OSError, RuntimeError, ValueError, KeyError, zipfile.BadZipFile, ET.ParseError, subprocess.SubprocessError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1
     s = report["summary"]
