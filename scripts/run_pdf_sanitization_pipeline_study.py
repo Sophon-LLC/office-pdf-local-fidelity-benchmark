@@ -548,7 +548,9 @@ _LIT_STEP_RE = re.compile(rb"[\\()]")
 _HEX_RUN_RE = re.compile(rb"[0-9a-fA-F \t\r\n\x00\x0c]*")
 _HEX_WS_STRIP_RE = re.compile(rb"[ \t\r\n\x00\x0c]+")
 _STREAM_KW_ANY_RE = re.compile(rb"stream[ \t]*(?:\r\n|\n)")
-_PLAIN_SEGMENT_SPLIT_RE = re.compile(rb"stream[ \t]*(?:\r\n|\n)|endstream")
+_PLAIN_SEGMENT_SPLIT_RE = re.compile(
+    rb"stream[ \t]*(?:\r\n|\n)|endstream|(?:^|(?<=[\x00 \t\r\n\x0c()<>[\]{}/%]))(?:BI|EI|BT|ET)(?=$|[\x00 \t\r\n\x0c()<>[\]{}/%])"
+)
 
 
 def _strip_bom_bytes(raw: bytes) -> bytes:
@@ -713,66 +715,106 @@ def _extract_tj_and_string_bytes(data: bytes) -> list[bytes]:
     return list(_iter_tj_and_string_bytes(data))
 
 
+def _has_valid_zlib_header(data: bytes, pos: int) -> bool:
+    """Validate 2-byte RFC 1950 §2.2 zlib header (deflate CM=8, CINFO<=7, FDICT=0, FCHECK % 31 == 0)."""
+    if pos + 2 > len(data):
+        return False
+    cmf = data[pos]
+    flg = data[pos + 1]
+    return (cmf & 0x0F) == 8 and (cmf >> 4) <= 7 and (flg & 0x20) == 0 and ((cmf << 8) + flg) % 31 == 0
+
+
+def _decompress_zlib_bounded(
+    view: memoryview,
+    pos: int,
+    end_limit: int,
+    stream_cap: int,
+) -> tuple[bool, int, bytes, bool]:
+    """Decompress RFC 1950 zlib stream in `view[pos:end_limit]` capped at `stream_cap` output bytes.
+
+    Returns `(ok_eof, end_pos, decompressed_bytes, needs_more_input)`.
+    """
+    if pos >= end_limit or stream_cap <= 0:
+        return False, pos, b"", False
+    dobj = zlib.decompressobj(15)
+    out_chunks: list[bytes] = []
+    out_total = 0
+    cursor = pos
+    first_chunk = True
+    try:
+        while cursor < end_limit and not dobj.eof:
+            step = 64 if first_chunk else 65536
+            first_chunk = False
+            end_c = min(cursor + step, end_limit)
+            piece = dobj.decompress(view[cursor:end_c], stream_cap - out_total)
+            if piece:
+                out_chunks.append(piece)
+                out_total += len(piece)
+            if dobj.unconsumed_tail:
+                return False, end_c, b"", False
+            cursor = end_c
+            if dobj.eof:
+                tail = dobj.flush()
+                if tail and out_total + len(tail) <= stream_cap:
+                    out_chunks.append(tail)
+                stream_end = cursor - len(dobj.unused_data)
+                return True, stream_end, b"".join(out_chunks), False
+            if out_total >= stream_cap:
+                return False, cursor, b"", False
+    except zlib.error:
+        return False, cursor, b"", False
+    return False, cursor, b"", True
+
+
 def _iter_flate_streams(data: bytes, budget: list[int]):
-    """Strictly O(N) self-delimiting RFC 1950 zlib stream extractor independent of `/Length`, `/Filter`, or `endstream`."""
+    """Two-phase O(N) / O(1)-zlib-RAM self-delimiting RFC 1950 Flate extractor immune to probe starvation and straddling skips."""
     n = len(data)
     if n < 10 or budget[0] <= 0:
         return
     view = memoryview(data)
-    failed_probe_budget = max(65536, n * 2)
-    flate_cursor = 0
+    starts = [
+        m.end()
+        for m in _STREAM_KW_ANY_RE.finditer(data)
+        if not (m.start() >= 3 and data[m.start() - 3 : m.start()] == b"end")
+        and m.end() < n
+        and _has_valid_zlib_header(data, m.end())
+    ]
+    if not starts:
+        return
 
-    for m in _STREAM_KW_ANY_RE.finditer(data):
+    # Phase A: disjoint [pos_i, pos_{i+1}) spans (sum <= N bytes, zero probe budget limit, zero flate_cursor skip)
+    overflow_starts: list[int] = []
+    for idx, pos in enumerate(starts):
         if budget[0] <= 0:
             break
-        if m.start() >= 3 and data[m.start() - 3 : m.start()] == b"end":
-            continue
-        pos = m.end()
-        if pos < flate_cursor or pos >= n:
-            continue
+        next_pos = starts[idx + 1] if idx + 1 < len(starts) else n
+        ok, stream_end, decompressed, needs_more = _decompress_zlib_bounded(view, pos, next_pos, budget[0])
+        if ok and stream_end > pos:
+            budget[0] = max(0, budget[0] - len(decompressed))
+            yield pos, stream_end, decompressed
+        elif needs_more and next_pos < n:
+            overflow_starts.append(pos)
 
-        stream_cap = budget[0]
-        dobj = zlib.decompressobj(15)
-        out_chunks: list[bytes] = []
-        out_total = 0
-        cursor = pos
-        first_chunk = True
-        ok = False
-        try:
-            while cursor < n and not dobj.eof:
-                if not first_chunk and failed_probe_budget <= 0:
+    # Phase B: bounded exponential-cap rounds for multi-trigger stored-block streams spanning across inner `stream\n` markers
+    if overflow_starts and budget[0] > 0:
+        overflow_budget = max(262144, n * 4)
+        cap = 1024
+        pending = overflow_starts
+        while pending and overflow_budget > 0 and budget[0] > 0:
+            next_pending: list[int] = []
+            for pos in pending:
+                if overflow_budget <= 0 or budget[0] <= 0:
                     break
-                step = 64 if first_chunk else 65536
-                first_chunk = False
-                end_c = min(cursor + step, n)
-                piece = dobj.decompress(view[cursor:end_c], stream_cap - out_total)
-                if piece:
-                    out_chunks.append(piece)
-                    out_total += len(piece)
-                if dobj.unconsumed_tail:
-                    break
-                cursor = end_c
-                if dobj.eof:
-                    ok = True
-                    break
-                if out_total >= stream_cap:
-                    break
-            if ok:
-                tail = dobj.flush()
-                if tail and out_total + len(tail) <= stream_cap:
-                    out_chunks.append(tail)
-                    out_total += len(tail)
-        except zlib.error:
-            ok = False
-
-        if ok:
-            stream_end = cursor - len(dobj.unused_data)
-            if stream_end > pos:
-                flate_cursor = stream_end
-                budget[0] = max(0, budget[0] - out_total)
-                yield pos, stream_end, b"".join(out_chunks)
-        elif cursor > pos:
-            failed_probe_budget -= cursor - pos
+                end_limit = min(pos + cap, n)
+                ok, stream_end, decompressed, needs_more = _decompress_zlib_bounded(view, pos, end_limit, budget[0])
+                overflow_budget -= max(1, stream_end - pos)
+                if ok and stream_end > pos:
+                    budget[0] = max(0, budget[0] - len(decompressed))
+                    yield pos, stream_end, decompressed
+                elif needs_more and end_limit < n:
+                    next_pending.append(pos)
+            pending = next_pending
+            cap *= 4
 
 
 def _direct_byte_match(data: bytes, canary: str) -> bool:
@@ -816,6 +858,19 @@ def _tokens_match_canary(data: bytes, canary: str) -> bool:
     return False
 
 
+def _tokens_or_segments_match(buf: bytes, canary: str) -> bool:
+    """Scan full buffer first, then isolated stream/BI/EI/BT/ET segments so bracketed inline images cannot swallow TJ/hex."""
+    if not buf:
+        return False
+    if _tokens_match_canary(buf, canary):
+        return True
+    if _PLAIN_SEGMENT_SPLIT_RE.search(buf):
+        for seg in _PLAIN_SEGMENT_SPLIT_RE.split(buf):
+            if seg and _tokens_match_canary(seg, canary):
+                return True
+    return False
+
+
 def _canary_in_bytes(
     data: bytes,
     canary: str,
@@ -832,50 +887,52 @@ def _canary_in_bytes(
 
     budget = _budget if _budget is not None else [max(64 * 1024 * 1024, len(data) * 16)]
 
-    # Zero-skip self-delimiting Flate scan: never skips any stream regardless of `/Subtype`, `/Length`, or `/Filter`
+    # Zero-skip two-phase self-delimiting Flate scan + chained RFC 1950 `/Filter [/FlateDecode ...]` unwrapping
     flate_spans: list[tuple[int, int]] = []
     if scan_flate_streams and budget[0] > 0:
         for start, end, decompressed in _iter_flate_streams(data, budget):
-            flate_spans.append((start, end))
-            if _direct_byte_match(decompressed, canary) or _tokens_match_canary(decompressed, canary):
-                return True
-            if _depth < 8 and budget[0] > 0 and b"stream" in decompressed:
-                if _canary_in_bytes(
-                    decompressed,
-                    canary,
-                    scan_flate_streams=True,
-                    _depth=_depth + 1,
-                    _budget=budget,
-                ):
+            if b"endstream" not in data[start:end]:
+                flate_spans.append((start, end))
+            layer_buf = decompressed
+            for _ in range(8):
+                if _direct_byte_match(layer_buf, canary) or _tokens_or_segments_match(layer_buf, canary):
                     return True
+                if _depth < 8 and budget[0] > 0 and b"stream" in layer_buf:
+                    if _canary_in_bytes(
+                        layer_buf,
+                        canary,
+                        scan_flate_streams=True,
+                        _depth=_depth + 1,
+                        _budget=budget,
+                    ):
+                        return True
+                if budget[0] <= 0 or not _has_valid_zlib_header(layer_buf, 0):
+                    break
+                ok_chain, inner_end, next_layer, _ = _decompress_zlib_bounded(
+                    memoryview(layer_buf), 0, len(layer_buf), budget[0]
+                )
+                if not ok_chain or inner_end <= 0 or layer_buf[inner_end:].strip(b" \t\r\n\x00\x0c"):
+                    break
+                budget[0] = max(0, budget[0] - len(next_layer))
+                layer_buf = next_layer
 
-    # Excise verified Flate binary slices so compressed bytes never pollute top-level token balancing
+    # Excise verified non-straddling Flate binary slices monotonically so compressed bytes never pollute top-level balancing
     if flate_spans:
         parts: list[bytes] = []
         cursor = 0
-        for start, end in flate_spans:
+        for start, end in sorted(flate_spans):
             if start > cursor:
                 parts.append(data[cursor:start])
-            parts.append(b"\n")
-            cursor = end
+            if end > cursor:
+                parts.append(b"\n")
+                cursor = end
         if cursor < len(data):
             parts.append(data[cursor:])
         plain_pdf = b"".join(parts)
     else:
         plain_pdf = data
 
-    # Pass 1: whole Flate-excised buffer (catches canaries straddling literal `stream`/`endstream` text)
-    if _tokens_match_canary(plain_pdf, canary):
-        return True
-
-    # Pass 2: isolated segments split on `stream`/`endstream` so unmatched `(` or `)` in an uncompressed
-    # binary image stream cannot swallow an adjacent uncompressed content stream or dictionary
-    if _PLAIN_SEGMENT_SPLIT_RE.search(plain_pdf):
-        for seg in _PLAIN_SEGMENT_SPLIT_RE.split(plain_pdf):
-            if seg and _tokens_match_canary(seg, canary):
-                return True
-
-    return False
+    return _tokens_or_segments_match(plain_pdf, canary)
 
 
 def _canary_in_pdftotext(extracted: str, canary: str) -> bool:
@@ -928,7 +985,7 @@ def _inspect_pdf_file(
     channels: list[str] = []
     if _canary_in_bytes(raw_bytes, canary, scan_flate_streams=True):
         channels.append("raw_pdf")
-    if _canary_in_bytes(qdf_bytes, canary, scan_flate_streams=False):
+    if _canary_in_bytes(qdf_bytes, canary, scan_flate_streams=True):
         channels.append("qdf_expanded")
     if _canary_in_pdftotext(extracted, canary):
         channels.append("pdftotext")
