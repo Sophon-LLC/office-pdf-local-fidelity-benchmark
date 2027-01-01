@@ -823,8 +823,32 @@ def _parse_top_level_dict_entries(dict_bytes: bytes) -> dict[bytes, bytes]:
     return entries
 
 
+_PDF_OBJ_RE = re.compile(rb"(?<![^\s()<>[\]{}/%])(\d+)\s+(\d+)\s+obj(?=[ \t\r\n\f\x00<(\[/%])")
+
+
+def _find_next_pdf_obj_header(pdf_bytes: bytes, pos: int) -> re.Match[bytes] | None:
+    """Find next `N G obj` header starting at `pos`, ignoring matches inside `% ...` PDF comments."""
+    n = len(pdf_bytes)
+    while pos < n:
+        m = _PDF_OBJ_RE.search(pdf_bytes, pos)
+        if m is None:
+            return None
+        num_start = m.start(1)
+        line_start = max(pdf_bytes.rfind(b"\n", 0, num_start), pdf_bytes.rfind(b"\r", 0, num_start)) + 1
+        scan_from = max(line_start, pos)
+        pct = pdf_bytes.find(b"%", scan_from, num_start)
+        if pct != -1:
+            eol = pct
+            while eol < n and pdf_bytes[eol] not in (ord("\n"), ord("\r")):
+                eol += 1
+            pos = eol + 1 if eol < n else n
+            continue
+        return m
+    return None
+
+
 def _skip_pdf_object_body_to_endobj(data: bytes, pos: int) -> int:
-    """Advance from inside a non-stream PDF object body past strings/comments/dicts to immediately after `endobj`."""
+    """Advance from inside a non-stream PDF object body past strings/comments/dicts/names to immediately after `endobj`."""
     n = len(data)
     while pos < n:
         pos = _skip_pdf_ws_and_comments(data, pos)
@@ -854,25 +878,31 @@ def _skip_pdf_object_body_to_endobj(data: bytes, pos: int) -> int:
                     pos += 1
                 if pos < n:
                     pos += 1
-        elif b in (ord("["), ord("]"), ord("/")):
+        elif b == ord("/"):
+            # Consume full PDF Name token so `/endobj` is never mistaken for `endobj`
+            pos += 1
+            while pos < n and data[pos] not in PDF_DELIMITERS:
+                pos += 1
+        elif b in b"[]{}()>":
             pos += 1
         else:
             start = pos
             while pos < n and data[pos] not in PDF_DELIMITERS:
                 pos += 1
-            if data[start:pos] == b"endobj":
+            if pos == start:
+                pos += 1
+            elif data[start:pos] == b"endobj":
                 return pos
     return n
 
 
 def _collect_indirect_int_objects(pdf_bytes: bytes) -> dict[tuple[int, int], int]:
     """First-pass sequential scanner collecting `N G obj <int> endobj` objects for indirect `/Length` resolution."""
-    obj_re = re.compile(rb"(?:^|[\s()<>[\]{}/%])(\d+)\s+(\d+)\s+obj(?=[ \t\r\n\f\x00<(\[/%])")
     ints: dict[tuple[int, int], int] = {}
     pos = 0
     n = len(pdf_bytes)
     while pos < n:
-        m = obj_re.search(pdf_bytes, pos)
+        m = _find_next_pdf_obj_header(pdf_bytes, pos)
         if m is None:
             break
         obj_num = int(m.group(1).decode("ascii"))
@@ -925,9 +955,10 @@ def _collect_indirect_int_objects(pdf_bytes: bytes) -> dict[tuple[int, int], int
 
 
 def _resolve_stream_length(len_tok: bytes, indirect_ints: dict[tuple[int, int], int]) -> int | None:
-    if len_tok.isdigit():
-        return int(len_tok.decode("ascii"))
-    m = re.fullmatch(rb"(\d+)\s+(\d+)\s+R", len_tok)
+    cleaned = re.sub(rb"%[^\r\n]*", b" ", len_tok).strip()
+    if cleaned.isdigit():
+        return int(cleaned.decode("ascii"))
+    m = re.fullmatch(rb"(\d+)\s+(\d+)\s+R", cleaned)
     if m is not None:
         key = (int(m.group(1).decode("ascii")), int(m.group(2).decode("ascii")))
         return indirect_ints.get(key)
@@ -938,15 +969,14 @@ def extract_pdf_streams(pdf_bytes: bytes) -> list[tuple[dict[bytes, bytes], byte
     """
     Sequentially parse indirect PDF objects and return `(top_level_dict_entries, stream_bytes)`
     for every stream object, resolving both direct and indirect `/Length` integers and
-    skipping literal strings / non-dict objects cleanly to `endobj`.
+    skipping literal strings, comments, names, and non-dict objects cleanly to `endobj`.
     """
     indirect_ints = _collect_indirect_int_objects(pdf_bytes)
-    obj_re = re.compile(rb"(?:^|[\s()<>[\]{}/%])(\d+)\s+(\d+)\s+obj(?=[ \t\r\n\f\x00<(\[/%])")
     streams: list[tuple[dict[bytes, bytes], bytes]] = []
     pos = 0
     n = len(pdf_bytes)
     while pos < n:
-        m = obj_re.search(pdf_bytes, pos)
+        m = _find_next_pdf_obj_header(pdf_bytes, pos)
         if m is None:
             break
         cur = _skip_pdf_ws_and_comments(pdf_bytes, m.end())
@@ -1450,9 +1480,15 @@ def classify_scenario_outcome(spec: dict[str, object], stages: dict[str, dict[st
         and (not st["raw_xobject_xmp_canary"])
     )
 
+    # Full-page rasterization always produces at least one raster Image XObject
+    if gs_img["pdfimages_count"] < 1 or gs_img["raw_image_xobject_count"] < 1:
+        return "stage_execution_or_geometry_failure"
+
     if sid == "P9-CTRL-CLEAN-VISIBLE-IMAGE":
         if all(
-            stages[s]["render_crimson_pixels"] == 0
+            stages[s]["pdfimages_count"] >= 1
+            and stages[s]["raw_image_xobject_count"] >= 1
+            and stages[s]["render_crimson_pixels"] == 0
             and stages[s]["pdfimages_crimson_pixels"] == 0
             and stages[s]["raw_image_stream_crimson_pixels"] == 0
             and (not flags[s][2])
@@ -1463,7 +1499,9 @@ def classify_scenario_outcome(spec: dict[str, object], stages: dict[str, dict[st
 
     if sid == "P9-CTRL-VISIBLE-CRIMSON-IMAGE":
         if all(
-            stages[s]["render_crimson_pixels"] >= VISIBLE_CONTROL_PIXEL_THRESHOLD
+            stages[s]["pdfimages_count"] >= 1
+            and stages[s]["raw_image_xobject_count"] >= 1
+            and stages[s]["render_crimson_pixels"] >= VISIBLE_CONTROL_PIXEL_THRESHOLD
             and stages[s]["pdfimages_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
             and stages[s]["raw_image_stream_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
             and (not flags[s][0])
@@ -1478,7 +1516,14 @@ def classify_scenario_outcome(spec: dict[str, object], stages: dict[str, dict[st
 
     if sid == "P9-META-JPEG-EXIF-XMP-COM":
         if (
-            all3_jpeg_meta(src)
+            all(
+                stages[s]["pdfimages_count"] >= 1
+                and stages[s]["raw_image_xobject_count"] >= 1
+                and stages[s]["pdfimages_crimson_pixels"] == 0
+                and stages[s]["raw_image_stream_crimson_pixels"] == 0
+                for s in ALL_STAGES
+            )
+            and all3_jpeg_meta(src)
             and all3_jpeg_meta(qpdf_s)
             and all3_jpeg_meta(gs_def)
             and (not flags["gs_pdfwrite_reencode_jpeg"][2])
@@ -1490,7 +1535,14 @@ def classify_scenario_outcome(spec: dict[str, object], stages: dict[str, dict[st
 
     if sid == "P9-META-XOBJECT-XMP-STREAM":
         if (
-            src["raw_xobject_xmp_canary"]
+            all(
+                stages[s]["pdfimages_count"] >= 1
+                and stages[s]["raw_image_xobject_count"] >= 1
+                and stages[s]["pdfimages_crimson_pixels"] == 0
+                and stages[s]["raw_image_stream_crimson_pixels"] == 0
+                for s in ALL_STAGES
+            )
+            and src["raw_xobject_xmp_canary"]
             and qpdf_s["raw_xobject_xmp_canary"]
             and all(no_jpeg_meta(stages[s]) for s in ALL_STAGES)
             and (not flags["gs_pdfwrite_default"][2])
@@ -1814,6 +1866,15 @@ def render_markdown_report(report: dict[str, object]) -> str:
     else:
         raster_clause = f"and `gs -sDEVICE=pdfimage24 -dUseCropBox` retains **`{raster_pix}/{pix_total}`**"
 
+    blind_missed_ids = [
+        f"`{sc['id']}`"
+        for sc in scenarios
+        if sc["group"] == "pdfimages_blindspots"
+        and sc["stages"]["source"]["pdfimages_crimson_pixels"] == 0
+        and sc["stages"]["source"]["raw_image_stream_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
+    ]
+    blind_missed_paren = f" ({' and '.join(blind_missed_ids)})" if blind_missed_ids else ""
+
     blind_surviving_ids = [
         f"`{sc['id']}`"
         for sc in scenarios
@@ -1824,9 +1885,10 @@ def render_markdown_report(report: dict[str, object]) -> str:
         )
     ]
     if blind_surviving_ids:
+        survive_verb = "survives" if len(blind_surviving_ids) == 1 else "survive"
         blind_gs_clause = (
             f"and `{s['pdfimages_blindspot_gs_pdfwrite_still_surviving_count']}/{s['group_counts']['pdfimages_blindspots']}` "
-            f"({', '.join(blind_surviving_ids)}) survives even through `gs pdfwrite`!"
+            f"({', '.join(blind_surviving_ids)}) {survive_verb} even through `gs pdfwrite`!"
         )
     else:
         blind_gs_clause = (
@@ -1845,7 +1907,7 @@ def render_markdown_report(report: dict[str, object]) -> str:
         f"- **Zero Visible Crimson Pixels on All Leak Vectors**: `{s['leak_scenarios_zero_visible_crimson_all_stages']}/{s['leak_scenarios_count']}` leak scenarios render `0` visible crimson pixels under `pdftoppm -cropbox -r {RENDER_DPI}` across all 5 stages.",
         f"- **Ghostscript Default JPEG Pass-Through Trap**: Default `gs -sDEVICE=pdfwrite` (`PassThroughJPEGImages=true`) leaks embedded JPEG `COM` + `APP1 XMP` + `APP1 EXIF` on **`{s['jpeg_meta_gs_pdfwrite_default_leaking_count']}/{s['jpeg_meta_total_count']}`** JPEG-metadata scenarios (while stripping PDF-level Image `/Metadata` XMP!). Adding `-dPassThroughJPEGImages=false` drops JPEG metadata leaks to **`{s['jpeg_meta_gs_pdfwrite_reencode_jpeg_leaking_count']}/{s['jpeg_meta_total_count']}`** while keeping `{s['vector_text_preserved_gs_pdfwrite_reencode_jpeg_count']}/{n_sc}` PDFs text-searchable.",
         f"- **Hidden-Pixel Concealment Survival (`{pix_total}` vectors)**: `qpdf` retains **`{s['hidden_pixel_qpdf_surviving_count']}/{pix_total}`**, default `gs pdfwrite` retains **`{s['hidden_pixel_gs_pdfwrite_default_surviving_count']}/{pix_total}`**, hardened `gs -dPassThroughJPEGImages=false` retains **`{s['hidden_pixel_gs_pdfwrite_reencode_jpeg_surviving_count']}/{pix_total}`** (proving JPEG re-encoding alone does NOT crop `W n` clipped-off pixels, `/CropBox` margins, `/SMask` masks, `/ca 0`, white-box covers, off-`/MediaBox` images, or `/OCG` `/OFF` layers), {raster_clause}.",
-        f"- **Poppler `pdfimages` Blind Spots**: `{s['pdfimages_blindspot_source_missed_by_pdfimages_count']}/{s['group_counts']['pdfimages_blindspots']}` vectors (`P9-BLIND-OCG-LAYER-OFF` and `P9-BLIND-ORPHAN-XOBJECT`) report **`0` crimson pixels in `pdfimages`** on the source PDF despite carrying intact `2,048`-pixel RGB payloads detectable via uncompressed PDF stream forensics — {blind_gs_clause}",
+        f"- **Poppler `pdfimages` Blind Spots**: `{s['pdfimages_blindspot_source_missed_by_pdfimages_count']}/{s['group_counts']['pdfimages_blindspots']}` vectors{blind_missed_paren} report **`0` crimson pixels in `pdfimages`** on the source PDF despite carrying intact `2,048`-pixel RGB payloads detectable via uncompressed PDF stream forensics — {blind_gs_clause}",
     ]
     if size_line:
         lines.append(size_line)
@@ -2057,6 +2119,14 @@ def verify_committed_artifacts(
                 raise ValueError(f"{sid}.source.output_bytes must equal source_bytes")
             if st["non_white_render_pixels"] > max_render_px or st["render_crimson_pixels"] > st["non_white_render_pixels"]:
                 raise ValueError(f"{sid}.{st_name}: impossible render pixel bounds")
+            if st["pdfimages_count"] > 4 or st["raw_image_xobject_count"] > 4:
+                raise ValueError(f"{sid}.{st_name}: implausibly high image object count")
+            max_stage_img_px = max_render_px if st_name == "gs_pdfimage24" else (IMG_WIDTH * IMG_HEIGHT)
+            if (
+                st["pdfimages_crimson_pixels"] > max_stage_img_px
+                or st["raw_image_stream_crimson_pixels"] > max_stage_img_px
+            ):
+                raise ValueError(f"{sid}.{st_name}: impossible image crimson pixel count")
             if st["pdfimages_count"] == 0 and (
                 st["pdfimages_crimson_pixels"] > 0
                 or st["pdfimages_all_jpeg_com_canary"]

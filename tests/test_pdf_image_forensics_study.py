@@ -175,6 +175,38 @@ class TestPhase9PdfImageForensics(unittest.TestCase):
         fake_in_str = b"1 0 obj\n(hello\n2 0 obj\n<< /Subtype /Image /Length 3 >>\nstream\n\xdc\x28\x28\nendstream\nendobj\n)\nendobj\n"
         self.assertEqual(p9.extract_pdf_streams(fake_in_str), [])
 
+        # 4. R2 P1-1/P1-2/P2-2 regressions: non-hanging delimiters ({, }, ), >), % comment smuggling,
+        #    /endobj PDF Name token, single-line string-with-% before next obj, and comment inside indirect /Length ref
+        for delim_pdf in (
+            b"1 0 obj\n{ dup mul }\nendobj\n2 0 obj\n<< /Subtype /Image /Length 3 >>\nstream\nABC\nendstream\nendobj\n",
+            b"1 0 obj\n}\nendobj\n2 0 obj\n<< /Subtype /Image /Length 3 >>\nstream\nABC\nendstream\nendobj\n",
+            b"1 0 obj\n)\nendobj\n2 0 obj\n<< /Subtype /Image /Length 3 >>\nstream\nABC\nendstream\nendobj\n",
+            b"1 0 obj\n>\nendobj\n2 0 obj\n<< /Subtype /Image /Length 3 >>\nstream\nABC\nendstream\nendobj\n",
+            b"1 0 obj\n<< /A 1 >> > endobj\n2 0 obj\n<< /Subtype /Image /Length 3 >>\nstream\nABC\nendstream\nendobj\n",
+        ):
+            res_d = p9.extract_pdf_streams(delim_pdf)
+            self.assertEqual(len(res_d), 1)
+            self.assertEqual(res_d[0][1], b"ABC")
+
+        pct_smuggle = b"%PDF-1.4\n% 99 0 obj\n1 0 obj\n<< /Subtype /Image /Length 3 >>\nstream\nABC\nendstream\nendobj\n"
+        self.assertEqual([(d[b"/Subtype"], p) for d, p in p9.extract_pdf_streams(pct_smuggle)], [(b"/Image", b"ABC")])
+
+        name_endobj = (
+            b"1 0 obj\n/endobj (fake\n2 0 obj\n<< /Subtype /Image /Length 3 >>\nstream\nABC\nendstream\nendobj\n)\nendobj\n"
+        )
+        self.assertEqual(p9.extract_pdf_streams(name_endobj), [])
+
+        same_line_pct = (
+            b"1 0 obj (hello%world) endobj 2 0 obj << /Subtype /Image /Length 3 >>\nstream\nXYZ\nendstream\nendobj\n"
+        )
+        self.assertEqual([(d[b"/Subtype"], p) for d, p in p9.extract_pdf_streams(same_line_pct)], [(b"/Image", b"XYZ")])
+
+        comment_in_ref = (
+            b"1 0 obj\n<< /Subtype /Image /Length 2 %comment\n 0 R >>\nstream\n\xdc\x28\x0d\nendstream\nendobj\n"
+            b"2 0 obj\n3\nendobj\n"
+        )
+        self.assertEqual(p9.extract_pdf_streams(comment_in_ref)[0][1], b"\xdc\x28\x0d")
+
     def test_committed_artifacts_strict_parity_and_markdown_dynamism(self) -> None:
         p9.verify_committed_artifacts(p9.OUT_JSON_PATH, p9.OUT_MD_PATH)
         base = json.loads(p9.OUT_JSON_PATH.read_text(encoding="utf-8"))
@@ -206,6 +238,17 @@ class TestPhase9PdfImageForensics(unittest.TestCase):
         self.assertIn("## 3. Scenario-by-Scenario Forensic Matrix (`13` Scenarios)", md2)
         self.assertIn("and `0/2` survive through `gs pdfwrite`.", md2)
         self.assertIn("(not searchable) → `gs_pdfwrite_default`", md2)
+
+        # Dynamic blind-spot missed IDs and plural grammar (R2 P1-3 & P2-1)
+        mut3 = copy.deepcopy(base)
+        ocg3 = next(x for x in mut3["scenarios"] if x["id"] == "P9-BLIND-OCG-LAYER-OFF")
+        ocg3["stages"]["source"]["pdfimages_crimson_pixels"] = 2048
+        orp3 = next(x for x in mut3["scenarios"] if x["id"] == "P9-BLIND-ORPHAN-XOBJECT")
+        orp3["stages"]["gs_pdfwrite_default"]["raw_image_stream_crimson_pixels"] = 2048
+        md3 = p9.render_markdown_report(mut3)
+        self.assertIn("`1/2` vectors (`P9-BLIND-ORPHAN-XOBJECT`) report **`0` crimson pixels in `pdfimages`**", md3)
+        self.assertNotIn("(`P9-BLIND-OCG-LAYER-OFF` and `P9-BLIND-ORPHAN-XOBJECT`)", md3)
+        self.assertIn("and `2/2` (`P9-BLIND-OCG-LAYER-OFF`, `P9-BLIND-ORPHAN-XOBJECT`) survive even through `gs pdfwrite`!", md3)
 
     def test_verify_committed_artifacts_fail_closed_tampering(self) -> None:
         base_json = json.loads(p9.OUT_JSON_PATH.read_text(encoding="utf-8"))
@@ -297,6 +340,40 @@ class TestPhase9PdfImageForensics(unittest.TestCase):
         # 6. Zeroing pdfimages_crimson_pixels on positive visible control
         assert_rejected(
             lambda d: d["scenarios"][1]["stages"]["source"].__setitem__("pdfimages_crimson_pixels", 0),
+            rerender_md=True,
+        )
+        # R2 P1-4 & P2-3 tampering regressions (all must fail even when Markdown is re-rendered!)
+        assert_rejected(
+            lambda d: d["scenarios"][2]["stages"]["source"].__setitem__("pdfimages_crimson_pixels", 999),
+            rerender_md=True,
+        )
+        assert_rejected(
+            lambda d: d["scenarios"][3]["stages"]["source"].__setitem__("pdfimages_crimson_pixels", 999),
+            rerender_md=True,
+        )
+        assert_rejected(
+            lambda d: [
+                (
+                    d["scenarios"][0]["stages"][s].__setitem__("pdfimages_count", 0),
+                    d["scenarios"][0]["stages"][s].__setitem__("raw_image_xobject_count", 0),
+                )
+                for s in p9.ALL_STAGES
+            ],
+            rerender_md=True,
+        )
+        assert_rejected(
+            lambda d: (
+                d["scenarios"][4]["stages"]["gs_pdfimage24"].__setitem__("pdfimages_count", 0),
+                d["scenarios"][4]["stages"]["gs_pdfimage24"].__setitem__("raw_image_xobject_count", 0),
+            ),
+            rerender_md=True,
+        )
+        assert_rejected(
+            lambda d: d["scenarios"][4]["stages"]["source"].__setitem__("pdfimages_crimson_pixels", 999999999),
+            rerender_md=True,
+        )
+        assert_rejected(
+            lambda d: d["scenarios"][4]["stages"]["source"].__setitem__("pdfimages_count", 999),
             rerender_md=True,
         )
 
