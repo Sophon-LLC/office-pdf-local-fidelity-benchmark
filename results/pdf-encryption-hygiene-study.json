@@ -20,7 +20,7 @@
       "restrict_permissions": true,
       "canary_marker": "SYNTH-CANARY-OVERLAY-9942",
       "visible_marker": "Public Summary Line",
-      "description": "Owner-only 40-bit RC4 (`R=2`) with `extract=n`/`modify=n`/`print=n`: `qpdf --decrypt` strips all restrictions with zero password and recovers the fake-redaction canary.",
+      "description": "Owner-only 40-bit RC4 (`R=2`) with `extract=n`/`modify=n`/`print=n`/`annotate=n`: `qpdf --decrypt` strips all restrictions with zero password and recovers the fake-redaction canary.",
       "input_bytes": 686,
       "input_sha256": "c3e5e61f58fa25719d6510d9034d54d9ef2690ea9ca90dc23ff66e6456b243de",
       "input_precheck_ok": true,

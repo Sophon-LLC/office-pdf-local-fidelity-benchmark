@@ -128,7 +128,7 @@ SCENARIO_SPECS = (
         "SYNTH-CANARY-OVERLAY-9942",
         "Public Summary Line",
         "owner_drm_stripped_nopw",
-        "Owner-only 40-bit RC4 (`R=2`) with `extract=n`/`modify=n`/`print=n`: `qpdf --decrypt` strips all restrictions with zero password and recovers the fake-redaction canary.",
+        "Owner-only 40-bit RC4 (`R=2`) with `extract=n`/`modify=n`/`print=n`/`annotate=n`: `qpdf --decrypt` strips all restrictions with zero password and recovers the fake-redaction canary.",
     ),
     (
         "P6-OWNER-RC4-128",
@@ -467,7 +467,8 @@ def _parse_qpdf_show_encryption(stdout_text: str) -> dict[str, object]:
     """Parse `qpdf --show-encryption` output deterministically across qpdf 11.x and 12.x."""
     observed_r: int | None = None
     extract_restricted = False
-    print_restricted = False
+    print_low_restricted = False
+    print_high_restricted = False
     modify_restricted = False
     for raw_line in stdout_text.splitlines():
         line = raw_line.strip()
@@ -476,14 +477,16 @@ def _parse_qpdf_show_encryption(stdout_text: str) -> dict[str, object]:
             observed_r = int(m.group(1))
         elif line == "extract for any purpose: not allowed":
             extract_restricted = True
+        elif line == "print low resolution: not allowed":
+            print_low_restricted = True
         elif line == "print high resolution: not allowed":
-            print_restricted = True
+            print_high_restricted = True
         elif line == "modify anything: not allowed":
             modify_restricted = True
     return {
         "observed_r": observed_r,
         "extract_restricted": extract_restricted,
-        "print_restricted": print_restricted,
+        "print_restricted": print_low_restricted and print_high_restricted,
         "modify_restricted": modify_restricted,
     }
 
@@ -507,7 +510,7 @@ def _build_qpdf_encrypt_cmd(
         bits = "40"
         enc_opts: list[str] = []
         if restrict_permissions:
-            enc_opts.extend(["--extract=n", "--modify=n", "--print=n"])
+            enc_opts.extend(["--extract=n", "--modify=n", "--print=n", "--annotate=n"])
     elif cipher_label == "RC4-128":
         bits = "128"
         enc_opts = ["--use-aes=n"]
@@ -553,7 +556,7 @@ def _pdf_has_marker_via_cli(
         uncomp_proc = _run_cmd(
             [qpdf_bin, "--stream-data=uncompress", "--object-streams=disable", str(pdf_path), str(uncomp_path)]
         )
-        if uncomp_proc.returncode == 0 and uncomp_path.is_file() and marker_bytes in uncomp_path.read_bytes():
+        if uncomp_proc.returncode in (0, 3) and uncomp_path.is_file() and marker_bytes in uncomp_path.read_bytes():
             return True
     finally:
         uncomp_path.unlink(missing_ok=True)
@@ -600,20 +603,43 @@ def classify_scenario_outcome(
     if not metrics["encrypted_qpdf_is_encrypted"] or metrics["observed_r"] != expected_r:
         return "unexpected"
 
-    perms_set_ok = (
-        (not restrict_permissions)
-        or (
+    # Bidirectional permission-flag verification: restricted scenarios must restrict all three;
+    # unrestricted scenarios must leave all three unrestricted.
+    if restrict_permissions:
+        perms_set_ok = (
             metrics["extract_restricted"] is True
             and metrics["print_restricted"] is True
             and metrics["modify_restricted"] is True
         )
-    )
+    else:
+        perms_set_ok = (
+            metrics["extract_restricted"] is False
+            and metrics["print_restricted"] is False
+            and metrics["modify_restricted"] is False
+        )
     if not perms_set_ok:
+        return "unexpected"
+
+    # Raw metadata-exposure flags must match cleartext_metadata across all scenarios.
+    if cleartext_metadata:
+        raw_meta_consistent = (
+            metrics["raw_xmp_plaintext_exposed"] is True
+            and metrics["raw_canary_plaintext_exposed"] is True
+            and metrics["raw_encrypt_metadata_false_flag"] is True
+        )
+    else:
+        raw_meta_consistent = (
+            metrics["raw_xmp_plaintext_exposed"] is False
+            and metrics["raw_canary_plaintext_exposed"] is False
+            and metrics["raw_encrypt_metadata_false_flag"] is False
+        )
+    if not raw_meta_consistent:
         return "unexpected"
 
     if group == "owner_only_drm_bypass":
         if (
-            metrics["qpdf_decrypt_nopw_rc"] == 0
+            metrics["pdfinfo_nopw_rc"] == 0
+            and metrics["qpdf_decrypt_nopw_rc"] == 0
             and metrics["qpdf_decrypt_nopw_still_encrypted"] is False
             and metrics["qpdf_decrypt_nopw_canary_recovered"] is True
             and metrics["qpdf_decrypt_nopw_visible_preserved"] is True
@@ -626,67 +652,10 @@ def classify_scenario_outcome(
             return "owner_drm_stripped_nopw"
         return "unexpected"
 
-    if group == "user_password_and_cleartext_metadata":
-        locked_nopw = (
-            metrics["pdfinfo_nopw_rc"] != 0
-            and metrics["pdftotext_nopw_rc"] != 0
-            and metrics["qpdf_decrypt_nopw_rc"] != 0
-        )
-        unlocked_upw = (
-            metrics["qpdf_decrypt_upw_rc"] == 0
-            and metrics["qpdf_decrypt_upw_still_encrypted"] is False
-            and metrics["qpdf_decrypt_upw_canary_recovered"] is True
-            and metrics["qpdf_decrypt_upw_visible_preserved"] is True
-        )
-        if not (locked_nopw and unlocked_upw):
-            return "unexpected"
-        if (
-            metrics["raw_xmp_plaintext_exposed"] is False
-            and metrics["raw_canary_plaintext_exposed"] is False
-            and metrics["raw_encrypt_metadata_false_flag"] is False
-        ):
-            return "user_locked_metadata_encrypted"
-        if (
-            metrics["raw_xmp_plaintext_exposed"] is True
-            and metrics["raw_canary_plaintext_exposed"] is True
-            and metrics["raw_encrypt_metadata_false_flag"] is True
-        ):
-            return "user_locked_xmp_plaintext_exposed"
-        return "unexpected"
-
-    if scenario_id == "P6-USER-AES-256-DRM-STRIP":
-        if (
-            metrics["pdfinfo_nopw_rc"] != 0
-            and metrics["pdftotext_nopw_rc"] != 0
-            and metrics["qpdf_decrypt_nopw_rc"] != 0
-            and metrics["qpdf_decrypt_upw_rc"] == 0
-            and metrics["qpdf_decrypt_upw_still_encrypted"] is False
-            and metrics["qpdf_decrypt_upw_canary_recovered"] is True
-            and metrics["qpdf_decrypt_upw_visible_preserved"] is True
-        ):
-            return "user_password_stripped_owner_drm"
-        return "unexpected"
-
-    if scenario_id == "P6-GS-SILENT-BLANK-TRAP":
-        if (
-            metrics["pdfinfo_nopw_rc"] != 0
-            and metrics["pdftotext_nopw_rc"] != 0
-            and metrics["qpdf_decrypt_nopw_rc"] != 0
-            and metrics["gs_nopw_rc"] == 0
-            and metrics["gs_nopw_output_exists"] is True
-            and metrics["gs_nopw_still_encrypted"] is False
-            and metrics["gs_nopw_visible_preserved"] is False
-            and metrics["gs_nopw_canary_recovered"] is False
-            and metrics["gs_stop_on_error_nopw_rc"] != 0
-            and metrics["gs_upw_rc"] == 0
-            and metrics["gs_upw_visible_preserved"] is True
-        ):
-            return "gs_silent_blank_trapped_stop_on_error_blocked"
-        return "unexpected"
-
     if group == "decryption_redaction_hygiene":
         if (
-            metrics["qpdf_decrypt_nopw_rc"] == 0
+            metrics["pdfinfo_nopw_rc"] == 0
+            and metrics["qpdf_decrypt_nopw_rc"] == 0
             and metrics["qpdf_decrypt_nopw_still_encrypted"] is False
             and metrics["qpdf_decrypt_nopw_canary_recovered"] is True
             and metrics["qpdf_decrypt_nopw_visible_preserved"] is True
@@ -697,6 +666,40 @@ def classify_scenario_outcome(
             and metrics["gs_nopw_canary_recovered"] is False
         ):
             return "qpdf_leaked_gs_removed_hidden_data"
+        return "unexpected"
+
+    # All remaining scenarios are user_and_owner: enforce full passwordless confidentiality
+    # AND user-password unlock parity across qpdf, Poppler, and Ghostscript.
+    user_locked_and_unlocked_ok = (
+        metrics["pdfinfo_nopw_rc"] != 0
+        and metrics["pdftotext_nopw_rc"] != 0
+        and metrics["qpdf_decrypt_nopw_rc"] != 0
+        and metrics["qpdf_decrypt_upw_rc"] == 0
+        and metrics["qpdf_decrypt_upw_still_encrypted"] is False
+        and metrics["qpdf_decrypt_upw_canary_recovered"] is True
+        and metrics["qpdf_decrypt_upw_visible_preserved"] is True
+        and metrics["gs_nopw_visible_preserved"] is False
+        and metrics["gs_nopw_canary_recovered"] is False
+        and metrics["gs_stop_on_error_nopw_rc"] != 0
+        and metrics["gs_upw_rc"] == 0
+        and metrics["gs_upw_visible_preserved"] is True
+    )
+    if not user_locked_and_unlocked_ok:
+        return "unexpected"
+
+    if group == "user_password_and_cleartext_metadata":
+        return "user_locked_xmp_plaintext_exposed" if cleartext_metadata else "user_locked_metadata_encrypted"
+
+    if scenario_id == "P6-USER-AES-256-DRM-STRIP":
+        return "user_password_stripped_owner_drm"
+
+    if scenario_id == "P6-GS-SILENT-BLANK-TRAP":
+        if (
+            metrics["gs_nopw_rc"] == 0
+            and metrics["gs_nopw_output_exists"] is True
+            and metrics["gs_nopw_still_encrypted"] is False
+        ):
+            return "gs_silent_blank_trapped_stop_on_error_blocked"
         return "unexpected"
 
     return "unexpected"
@@ -792,14 +795,26 @@ def evaluate_study_summary(scenarios: list[dict], environment: dict[str, str]) -
     gs_decrypt_removed_crop_or_form_count = sum(
         1
         for sc in hygiene_group
-        if _scenario_internally_passes(sc) and _obs(sc) == "qpdf_leaked_gs_removed_hidden_data"
+        if sc["input_precheck_ok"] is True
+        and sc["metrics"]["encrypted_qpdf_is_encrypted"] is True
+        and sc["metrics"]["observed_r"] == sc["expected_r"]
+        and sc["metrics"]["gs_nopw_rc"] == 0
+        and sc["metrics"]["gs_nopw_output_exists"] is True
+        and sc["metrics"]["gs_nopw_still_encrypted"] is False
+        and sc["metrics"]["gs_nopw_visible_preserved"] is True
+        and sc["metrics"]["gs_nopw_canary_recovered"] is False
     )
 
     sc_owner_256 = by_id.get("P6-OWNER-AES-256")
     gs_decrypt_still_leaked_blackbox_overlay = (
         sc_owner_256 is not None
-        and _scenario_internally_passes(sc_owner_256)
+        and sc_owner_256["input_precheck_ok"] is True
+        and sc_owner_256["metrics"]["encrypted_qpdf_is_encrypted"] is True
+        and sc_owner_256["metrics"]["observed_r"] == sc_owner_256["expected_r"]
         and sc_owner_256["metrics"]["gs_nopw_rc"] == 0
+        and sc_owner_256["metrics"]["gs_nopw_output_exists"] is True
+        and sc_owner_256["metrics"]["gs_nopw_still_encrypted"] is False
+        and sc_owner_256["metrics"]["gs_nopw_visible_preserved"] is True
         and sc_owner_256["metrics"]["gs_nopw_canary_recovered"] is True
     )
 
@@ -975,10 +990,14 @@ def run_pdf_encryption_hygiene_study(write_reports: bool = True) -> dict:
             gs_nopw_still_enc: bool | None = (
                 _is_qpdf_encrypted(qpdf_bin, gs_nopw_path) if gs_nopw_rc == 0 and gs_nopw_exists else None
             )
-            gs_nopw_visible = _pdf_has_visible_text(gs_nopw_path, visible_marker, pdftotext_bin) if gs_nopw_exists else False
+            gs_nopw_visible = (
+                _pdf_has_visible_text(gs_nopw_path, visible_marker, pdftotext_bin)
+                if gs_nopw_rc == 0 and gs_nopw_exists
+                else False
+            )
             gs_nopw_canary = (
                 _pdf_has_marker_via_cli(gs_nopw_path, canary_marker, qpdf_bin, pdfinfo_bin, pdftotext_bin)
-                if gs_nopw_exists
+                if gs_nopw_rc == 0 and gs_nopw_exists
                 else False
             )
 
@@ -1146,6 +1165,23 @@ def render_encryption_hygiene_markdown(report: dict) -> str:
     group_c = [sc for sc in scenarios if sc["group"] == "user_drm_strip_and_gs_silent_trap"]
     group_d = [sc for sc in scenarios if sc["group"] == "decryption_redaction_hygiene"]
 
+    sc_cm256 = next((sc for sc in group_b if sc["id"] == "P6-USER-AES-256-CLEARMETA"), None)
+    aes256_clearmeta_clause = (
+        " (including AES-256)"
+        if sc_cm256 is not None
+        and _scenario_internally_passes(sc_cm256)
+        and classify_scenario_outcome(
+            sc_cm256["group"],
+            sc_cm256["id"],
+            sc_cm256["expected_r"],
+            sc_cm256["cleartext_metadata"],
+            sc_cm256["restrict_permissions"],
+            sc_cm256["metrics"],
+        )
+        == "user_locked_xmp_plaintext_exposed"
+        else ""
+    )
+
     lines = [
         "# Phase 6 PDF Encryption, Owner-Permission Bypass, Cleartext-Metadata Exposure & Decryption Hygiene Study",
         "",
@@ -1162,7 +1198,7 @@ def render_encryption_hygiene_markdown(report: dict) -> str:
             f"`R=6` AES-256). Under non-empty user-password locks, default `EncryptMetadata=true` kept raw plaintext XMP/canary "
             f"exposure at `0` on **{s['user_encmeta_zero_plaintext_count']}/{s['user_encmeta_scenarios']}** fixtures, whereas "
             f"`--cleartext-metadata` exposed `<x:xmpmeta>` and the metadata canary in raw plaintext bytes on "
-            f"**{s['user_clearmeta_xmp_exposed_count']}/{s['user_clearmeta_scenarios']}** fixtures (including AES-256). "
+            f"**{s['user_clearmeta_xmp_exposed_count']}/{s['user_clearmeta_scenarios']}** fixtures{aes256_clearmeta_clause}. "
             f"Supplying only the **user password** stripped owner restrictions (verified = **{_md_code('YES' if s['user_password_stripped_owner_drm_verified'] else 'NO')}**), "
             f"and default `gs pdfwrite` exited `0` with a blank PDF on a password-locked file unless `-dPDFSTOPONERROR` was set "
             f"(verified = **{_md_code('YES' if s['gs_silent_blank_trap_verified'] else 'NO')}**)."
@@ -1211,13 +1247,33 @@ def render_encryption_hygiene_markdown(report: dict) -> str:
         m = sc["metrics"]
         passed = _scenario_internally_passes(sc)
         mode_lbl = "`--cleartext-metadata`" if sc["cleartext_metadata"] else "`EncryptMetadata=true`"
-        blocked_nopw = m["pdfinfo_nopw_rc"] != 0 and m["pdftotext_nopw_rc"] != 0 and m["qpdf_decrypt_nopw_rc"] != 0
-        upw_ok = m["qpdf_decrypt_upw_rc"] == 0 and m["qpdf_decrypt_upw_still_encrypted"] is False
+        blocked_nopw = (
+            m["pdfinfo_nopw_rc"] != 0
+            and m["pdftotext_nopw_rc"] != 0
+            and m["qpdf_decrypt_nopw_rc"] != 0
+            and m["gs_nopw_visible_preserved"] is False
+            and m["gs_nopw_canary_recovered"] is False
+        )
+        upw_ok = (
+            m["qpdf_decrypt_upw_rc"] == 0
+            and m["qpdf_decrypt_upw_still_encrypted"] is False
+            and m["qpdf_decrypt_upw_canary_recovered"] is True
+            and m["qpdf_decrypt_upw_visible_preserved"] is True
+        )
+        xmp_cell = (
+            "**EXPOSED**"
+            if m["raw_xmp_plaintext_exposed"]
+            else ("Encrypted" if m["encrypted_qpdf_is_encrypted"] else "Not encrypted")
+        )
+        canary_cell = (
+            "**EXPOSED**"
+            if m["raw_canary_plaintext_exposed"]
+            else ("Encrypted" if m["encrypted_qpdf_is_encrypted"] else "Not encrypted")
+        )
         lines.append(
             f"| {_md_code(sc['id'])} | {_md_code(sc['cipher_label'])} (`R={m['observed_r']}`) · {mode_lbl} | "
             f"{_md_code('YES' if blocked_nopw else 'NO')} | "
-            f"{'**EXPOSED**' if m['raw_xmp_plaintext_exposed'] else 'Encrypted'} | "
-            f"{'**EXPOSED**' if m['raw_canary_plaintext_exposed'] else 'Encrypted'} | "
+            f"{xmp_cell} | {canary_cell} | "
             f"{_md_code('OK' if upw_ok else 'FAIL')} | {'PASS' if passed else 'FAIL'} | {_finding_cell(sc)} |"
         )
 
@@ -1259,22 +1315,20 @@ def render_encryption_hygiene_markdown(report: dict) -> str:
         obs = classify_scenario_outcome(sc["group"], sc["id"], sc["expected_r"], sc["cleartext_metadata"], sc["restrict_permissions"], m)
         passed = _scenario_internally_passes(sc)
         leak_cls = "/CropBox hidden margin" if sc["source_fixture_id"] == "PDF-01" else "unflattened /AcroForm"
-        qd_status = (
-            "DRM stripped"
-            if m["qpdf_decrypt_nopw_rc"] == 0 and m["qpdf_decrypt_nopw_still_encrypted"] is False
-            else f"`rc={m['qpdf_decrypt_nopw_rc']}`"
-        )
+        qd_ok = m["qpdf_decrypt_nopw_rc"] == 0 and m["qpdf_decrypt_nopw_still_encrypted"] is False
+        qd_status = "DRM stripped" if qd_ok else f"`rc={m['qpdf_decrypt_nopw_rc']}`"
         qd_canary = (
-            "**LEAKED**"
-            if m["qpdf_decrypt_nopw_canary_recovered"] is True
-            else ("removed" if m["qpdf_decrypt_nopw_canary_recovered"] is False else "n/a")
+            ("**LEAKED**" if m["qpdf_decrypt_nopw_canary_recovered"] is True else "removed")
+            if qd_ok
+            else "n/a"
         )
-        gs_status = (
-            "DRM stripped"
-            if m["gs_nopw_rc"] == 0 and m["gs_nopw_output_exists"] is True and m["gs_nopw_still_encrypted"] is False
-            else f"`rc={m['gs_nopw_rc']}`"
+        gs_ok = m["gs_nopw_rc"] == 0 and m["gs_nopw_output_exists"] is True and m["gs_nopw_still_encrypted"] is False
+        gs_status = "DRM stripped" if gs_ok else f"`rc={m['gs_nopw_rc']}`"
+        gs_canary = (
+            ("**LEAKED**" if m["gs_nopw_canary_recovered"] is True else "removed")
+            if gs_ok
+            else "n/a"
         )
-        gs_canary = "**LEAKED**" if m["gs_nopw_canary_recovered"] is True else "removed"
         qd_col = f"{qd_status} · canary={qd_canary}"
         gs_col = f"{gs_status} · canary={gs_canary}"
         lines.append(
@@ -1331,7 +1385,7 @@ def render_encryption_hygiene_markdown(report: dict) -> str:
 
     takeaways.append(
         "- **Scope boundary**: Results measure local `qpdf`, Poppler (`pdfinfo`/`pdftotext`), and Ghostscript CLI behavior on "
-        "deterministic synthetic PDF 1.7 fixtures with synthetic passwords (not brute-force password cracking, PDF 2.0 public-key "
+        "deterministic synthetic PDF 1.4–1.7 fixtures with synthetic passwords (not brute-force password cracking, PDF 2.0 public-key "
         "certificate encryption, or cloud DRM servers). Direct `pdftotext` exit codes on owner-only `--extract=n` files vary by "
         "OS Poppler packaging patches and are therefore recorded raw rather than gated as a cross-platform invariant."
     )
@@ -1362,7 +1416,7 @@ def render_encryption_hygiene_markdown(report: dict) -> str:
 def _validate_metrics_schema(metrics: object, password_mode: str, label: str) -> None:
     if not isinstance(metrics, dict) or frozenset(metrics.keys()) != METRICS_KEYS:
         raise ValueError(f"{label}: metrics keys drifted from canonical METRICS_KEYS.")
-    if not (_is_strict_int(metrics["encrypted_bytes"]) and metrics["encrypted_bytes"] > 0):
+    if not (_is_strict_int(metrics["encrypted_bytes"]) and metrics["encrypted_bytes"] >= 100):
         raise ValueError(f"{label}: invalid encrypted_bytes.")
     for bk in (
         "encrypted_qpdf_is_encrypted",
@@ -1387,7 +1441,7 @@ def _validate_metrics_schema(metrics: object, password_mode: str, label: str) ->
         raise ValueError(f"{label}: observed_r must be None when encrypted_qpdf_is_encrypted is False.")
 
     for ik in ("pdfinfo_nopw_rc", "pdftotext_nopw_rc", "qpdf_decrypt_nopw_rc", "gs_nopw_rc"):
-        if not (_is_strict_int(metrics[ik]) and metrics[ik] >= 0):
+        if not (_is_strict_int(metrics[ik]) and 0 <= metrics[ik] <= 255):
             raise ValueError(f"{label}: invalid exit code {ik}.")
 
     if metrics["qpdf_decrypt_nopw_rc"] == 0:
@@ -1413,15 +1467,12 @@ def _validate_metrics_schema(metrics: object, password_mode: str, label: str) ->
     else:
         if metrics["gs_nopw_still_encrypted"] is not None:
             raise ValueError(f"{label}: gs_nopw_still_encrypted must be None when gs_nopw failed or produced no output.")
-
-    if not metrics["gs_nopw_output_exists"] and (
-        metrics["gs_nopw_visible_preserved"] or metrics["gs_nopw_canary_recovered"]
-    ):
-        raise ValueError(f"{label}: gs_nopw cannot recover text/canary when gs_nopw_output_exists is False.")
+        if metrics["gs_nopw_visible_preserved"] or metrics["gs_nopw_canary_recovered"]:
+            raise ValueError(f"{label}: gs_nopw cannot recover text/canary when gs_nopw_rc != 0 or output is missing.")
 
     if password_mode == "user_and_owner":
         for ik in ("qpdf_decrypt_upw_rc", "gs_stop_on_error_nopw_rc", "gs_upw_rc"):
-            if not (_is_strict_int(metrics[ik]) and metrics[ik] >= 0):
+            if not (_is_strict_int(metrics[ik]) and 0 <= metrics[ik] <= 255):
                 raise ValueError(f"{label}: invalid user_and_owner exit code {ik}.")
         if not _is_strict_bool(metrics["gs_upw_visible_preserved"]):
             raise ValueError(f"{label}: gs_upw_visible_preserved must be bool for user_and_owner.")
