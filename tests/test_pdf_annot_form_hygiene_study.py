@@ -70,6 +70,9 @@ class TestPhase10PdfAnnotFormHygiene(unittest.TestCase):
         hex_upper = "".join(f"{ord(c):02X}" for c in tok).encode("ascii")
         self.assertTrue(p10._raw_contains_token(b"<" + hex_upper + b">", tok))
         self.assertTrue(p10._raw_contains_token(b"<" + hex_upper.lower() + b">", tok))
+        hex_u16 = "".join(f"{ord(c):04X}" for c in tok).encode("ascii")
+        self.assertTrue(p10._raw_contains_token(b"<FEFF" + hex_u16 + b">", tok))
+        self.assertTrue(p10._raw_contains_token(b"<feff" + hex_u16.lower() + b">", tok))
         self.assertFalse(p10._raw_contains_token(b"clean document bytes", tok))
 
     def test_committed_artifacts_strict_parity_and_markdown_dynamism(self) -> None:
@@ -88,14 +91,42 @@ class TestPhase10PdfAnnotFormHygiene(unittest.TestCase):
         self.assertIn("| `gs_pdfimage24` | `gs -sDEVICE=pdfimage24 -r72` | `1/10` | `0/10` | `1` | `1` | `0/12` |", md)
         self.assertIn("LEAK(txt:0,raw:1) | `FAIL` |", md)
 
-        # Mutate P10-FLAG-NOVIEW-PRINT-F36 so gs_pdfimage24 does NOT materialize -> prose must omit jump claim
+        # Mutate P10-FLAG-NOVIEW-PRINT-F36 so gs_pdfimage24 does NOT materialize,
+        # P10-FLAG-SCREEN-ONLY-F0 so gs_pdfimage24 keeps visible pixels,
+        # and P10-ANNOT-UNAPPLIED-REDACT so gs_pdfwrite_no_annots has 0 leaks -> prose must stay 100% consistent (R1 P1-2)
         mut2 = copy.deepcopy(base)
         f36 = next(x for x in mut2["scenarios"] if x["id"] == "P10-FLAG-NOVIEW-PRINT-F36")
         f36["stages"]["gs_pdfimage24"]["diff_pixels_vs_clean"] = 0
         f36["stages"]["gs_pdfimage24"]["max_pixel_abs_diff"] = 0
+        f0 = next(x for x in mut2["scenarios"] if x["id"] == "P10-FLAG-SCREEN-ONLY-F0")
+        f0["stages"]["gs_pdfimage24"]["diff_pixels_vs_clean"] = 824
+        f0["stages"]["gs_pdfimage24"]["max_pixel_abs_diff"] = 255
+        rd = next(x for x in mut2["scenarios"] if x["id"] == "P10-ANNOT-UNAPPLIED-REDACT")
+        rd["stages"]["gs_pdfwrite_no_annots"]["hidden_canaries_in_pdftotext"] = []
+        rd["stages"]["gs_pdfwrite_no_annots"]["hidden_canaries_in_raw"] = []
         md2 = p10.render_markdown_report(mut2)
         self.assertIn("visual materialization anomalies = **`0`**.", md2)
         self.assertNotIn("burned-in ink pixels", md2)
+        self.assertIn("No visible annotations were dropped by `gs_pdfimage24` (`0`).", md2)
+        self.assertNotIn("exposing unapplied `/Redact`", md2)
+
+        # Black box intact under gs_pdfwrite_no_annots (diff_px unchanged) must not claim box was stripped
+        mut3 = copy.deepcopy(base)
+        rd3 = next(x for x in mut3["scenarios"] if x["id"] == "P10-ANNOT-UNAPPLIED-REDACT")
+        rd3["stages"]["gs_pdfwrite_no_annots"]["diff_pixels_vs_clean"] = rd3["stages"]["source"]["diff_pixels_vs_clean"]
+        md3 = p10.render_markdown_report(mut3)
+        self.assertNotIn("strips the black box off unapplied `/Redact`", md3)
+        self.assertNotIn("exposing unapplied `/Redact`", md3)
+
+        # Zero gs_pdfwrite_default leaks must not list hardcoded leaking vectors
+        mut4 = copy.deepcopy(base)
+        for sc4 in mut4["scenarios"]:
+            sc4["stages"]["gs_pdfwrite_default"]["hidden_canaries_in_pdftotext"] = []
+            sc4["stages"]["gs_pdfwrite_default"]["hidden_canaries_in_raw"] = []
+            sc4["stages"]["gs_pdfwrite_default"]["has_annots_dict"] = False
+        md4 = p10.render_markdown_report(mut4)
+        self.assertIn("retains hidden canary leaks on **`0/10`** leak scenarios.", md4)
+        self.assertNotIn("`P10-FLAG-HIDDEN-F2`", md4.split("## 2.")[0])
 
     def test_verify_committed_artifacts_fail_closed_tampering(self) -> None:
         base_json = json.loads(p10.OUT_JSON_PATH.read_text(encoding="utf-8"))
@@ -137,6 +168,35 @@ class TestPhase10PdfAnnotFormHygiene(unittest.TestCase):
         assert_rejected(lambda d: d["scenarios"][5]["stages"]["qpdf"].__setitem__("has_acroform_dict", True), rerender_md=True)
         assert_rejected(lambda d: d["scenarios"][5]["stages"]["qpdf"].__setitem__("hidden_canaries_in_raw", ["BOGUS"]))
         assert_rejected(lambda d: d["scenarios"][5]["stages"]["qpdf"].__setitem__("any_hidden_canary_leak", False))
+
+        # R1 P1-1 tampering regressions (all must fail even with recomputed summary & re-rendered Markdown!)
+        def assert_rejected_with_recomputed_summary(mutate_fn) -> None:
+            def full_mut(d):
+                mutate_fn(d)
+                d["summary"] = p10.compute_summary(d["scenarios"])
+            assert_rejected(full_mut, rerender_md=True)
+
+        # 1. Forging qpdf / gs_pdfwrite_default / source has_annots_dict = False
+        assert_rejected_with_recomputed_summary(
+            lambda d: d["scenarios"][2]["stages"]["qpdf"].__setitem__("has_annots_dict", False)
+        )
+        assert_rejected_with_recomputed_summary(
+            lambda d: d["scenarios"][7]["stages"]["gs_pdfwrite_default"].__setitem__("has_annots_dict", False)
+        )
+        assert_rejected_with_recomputed_summary(
+            lambda d: d["scenarios"][1]["stages"]["source"].__setitem__("has_annots_dict", False)
+        )
+        # 2. Forging visible_annot_text_extracted = True on raster gs_pdfimage24 or stripped gs_pdfwrite_no_annots
+        assert_rejected_with_recomputed_summary(
+            lambda d: d["scenarios"][2]["stages"]["gs_pdfimage24"].__setitem__("visible_annot_text_extracted", True)
+        )
+        assert_rejected_with_recomputed_summary(
+            lambda d: d["scenarios"][8]["stages"]["gs_pdfwrite_no_annots"].__setitem__("visible_annot_text_extracted", True)
+        )
+        # 3. 0-diff bitmap ink mismatch vs. P10-CTRL-CLEAN-BASE
+        assert_rejected_with_recomputed_summary(
+            lambda d: d["scenarios"][5]["stages"]["source"].__setitem__("non_white_ink_pixels", 400000)
+        )
 
         # Markdown drift
         assert_rejected(lambda d: None, mutate_md=lambda m: m + "\ntampered\n")

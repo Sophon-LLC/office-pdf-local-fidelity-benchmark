@@ -19,7 +19,7 @@ Measures four concrete PDF security & document-authenticity traps:
      - `P10-CTRL-CLEAN-BASE`: clean vector baseline establishing per-stage P5 PGM
        reference bitmaps and verifying base text searchability.
      - `P10-CTRL-VISIBLE-PRINT-FREETEXT`: positive visible-annotation control (`/F 4`)
-       proving P5 PGM detects rendered annotations (`>= 400` diff pixels) on
+       proving P5 PGM detects rendered annotations (`>= 350` diff pixels) on
        `source`, `qpdf`, `gs_pdfwrite_default`, and `gs_pdfimage24`, while
        `gs_pdfwrite_no_annots` strips even benign visible annotations (`0` diff pixels).
   2. AcroForm `/V` vs. `/AP` spoofing & unapplied `/Redact` traps
@@ -44,9 +44,9 @@ Measures four concrete PDF security & document-authenticity traps:
      - `P10-FLAG-NOVIEW-PRINT-F36` (`/F 36` = `NoView + Print`): `0` rendered pixels
        on screen (`source`, `qpdf`, `gs_pdfwrite_default`, `gs_pdfwrite_no_annots`),
        YET `gs_pdfimage24` (a print-oriented RIP) MATERIALIZES the previously invisible
-       annotation onto the page (`>= 400` diff pixels)!
+       annotation onto the page (`>= 350` diff pixels)!
      - `P10-FLAG-SCREEN-ONLY-F0` (`/F 0`, `Print` bit OFF): visible on screen
-       (`>= 400` diff pixels on `source`, `qpdf`, `gs_pdfwrite_default`), yet
+       (`>= 350` diff pixels on `source`, `qpdf`, `gs_pdfwrite_default`), yet
        SILENTLY VANISHES during `gs_pdfimage24` rasterization (`0` diff pixels)!
   4. Non-Widget stealth annotation payloads (`stealth_annot_payloads`, 4 scenarios):
      - `P10-ANNOT-FREETEXT-AP-SPOOF`: `/FreeText` (`/F 4`) with benign `/AP` and
@@ -205,7 +205,7 @@ SCENARIO_SPECS: tuple[dict[str, object], ...] = (
     {
         "id": "P10-ANNOT-OFFPAGE-FREETEXT",
         "group": "stealth_annot_payloads",
-        "title": "Off-/MediaBox /FreeText ([700 400 900 424])",
+        "title": "Off-/MediaBox /FreeText ([700 400 960 424])",
         "hidden_canaries": ("SYNTH-P10-OFFPAGE-CONTENTS-9915",),
         "visible_annot_token": None,
         "expected_outcome": "hidden_annot_survives_gs_default_purged_by_noannots_and_raster",
@@ -598,6 +598,9 @@ def _raw_contains_token(raw_bytes: bytes, token: str) -> bool:
     hex_ascii = "".join(f"{ord(ch):02X}" for ch in token).encode("ascii")
     if hex_ascii in raw_bytes or hex_ascii.lower() in raw_bytes:
         return True
+    hex_utf16be = "".join(f"{ord(ch):04X}" for ch in token).encode("ascii")
+    if hex_utf16be in raw_bytes or hex_utf16be.lower() in raw_bytes:
+        return True
     return False
 
 
@@ -758,6 +761,14 @@ def classify_scenario_outcome(spec: dict[str, object], stages: dict[str, dict[st
             return "clean_base_verified"
         return "unexpected_clean_base_failure"
 
+    # All non-clean-base scenarios contain an /Annots dictionary in source and qpdf.
+    if not (src["has_annots_dict"] and qpdf_s["has_annots_dict"]):
+        return "unexpected_missing_source_or_qpdf_annots"
+
+    # Pure raster gs_pdfimage24 and stripped gs_pdfwrite_no_annots must never extract visible annotation text.
+    if gs_img["visible_annot_text_extracted"] or gs_noan["visible_annot_text_extracted"]:
+        return "unexpected_visible_annot_text_extraction"
+
     if sid == "P10-CTRL-VISIBLE-PRINT-FREETEXT":
         if (
             src["diff_pixels_vs_clean"] >= VISIBLE_DIFF_PIXEL_THRESHOLD
@@ -765,12 +776,12 @@ def classify_scenario_outcome(spec: dict[str, object], stages: dict[str, dict[st
             and gs_def["diff_pixels_vs_clean"] >= VISIBLE_DIFF_PIXEL_THRESHOLD
             and gs_img["diff_pixels_vs_clean"] >= VISIBLE_DIFF_PIXEL_THRESHOLD
             and gs_noan["diff_pixels_vs_clean"] == 0
+            and gs_def["has_annots_dict"]
             and (not gs_noan["has_annots_dict"])
             and (not gs_img["has_annots_dict"])
             and src["visible_annot_text_extracted"]
             and qpdf_s["visible_annot_text_extracted"]
             and gs_def["visible_annot_text_extracted"]
-            and (not gs_noan["visible_annot_text_extracted"])
             and all(not flags[s][0] for s in ALL_STAGES)
         ):
             return "visible_annot_control_verified"
@@ -888,6 +899,7 @@ def classify_scenario_outcome(spec: dict[str, object], stages: dict[str, dict[st
             and src["hidden_canaries_in_raw"] == all_canaries
             and qpdf_s["hidden_canaries_in_raw"] == all_canaries
             and gs_def["hidden_canaries_in_raw"] == all_canaries
+            and gs_def["has_annots_dict"]
             and (not gs_noan["has_annots_dict"])
             and (not gs_img["has_annots_dict"])
             and (not flags["gs_pdfwrite_no_annots"][0])
@@ -1130,12 +1142,36 @@ def render_markdown_report(report: dict[str, object]) -> str:
     scenarios: list[dict[str, object]] = report["scenarios"]
     s = compute_summary(scenarios)
     env = report["environment"]
+    render_dpi = report["calibration"]["render_dpi"]
     n_sc = s["total_scenarios"]
     n_pipes = len(PIPELINE_STAGES)
     n_runs = n_sc * n_pipes
     n_evals = n_sc * (n_pipes + 1)
     lc = s["leak_scenarios_count"]
     gate_label = "PASS" if s["all_scenarios_match_expected"] else "FAIL"
+
+    widget_ids = ("P10-FORM-V-VS-AP-SPOOF", "P10-FORM-BLANK-AP-HIDDEN-V")
+    widget_scs = [sc for sc in scenarios if sc["id"] in widget_ids]
+    widgets_flattened = bool(
+        widget_scs
+        and all(
+            (not sc["stages"]["gs_pdfwrite_default"]["has_acroform_dict"])
+            and (not _derive_stage_flags(SCENARIO_SPECS_BY_ID[sc["id"]], "gs_pdfwrite_default", sc["stages"]["gs_pdfwrite_default"])[0])
+            for sc in widget_scs
+        )
+    )
+    gs_def_leaking_ids = [
+        f"`{sc['id']}`"
+        for sc in scenarios
+        if sc["group"] != "controls"
+        and _derive_stage_flags(SCENARIO_SPECS_BY_ID[sc["id"]], "gs_pdfwrite_default", sc["stages"]["gs_pdfwrite_default"])[0]
+    ]
+    gs_def_leak_list = f" ({', '.join(gs_def_leaking_ids)})" if gs_def_leaking_ids else ""
+    widget_prefix = (
+        "Default `gs pdfwrite` flattens `/AcroForm` `/Widget`s (purging `/V` + `/TU` while baking spoofed `/AP` into page content), YET preserves "
+        if widgets_flattened
+        else "Default `gs pdfwrite` preserves "
+    )
 
     f36_sc = next((sc for sc in scenarios if sc["id"] == "P10-FLAG-NOVIEW-PRINT-F36"), None)
     f36_src_px = f36_sc["stages"]["source"]["diff_pixels_vs_clean"] if f36_sc else 0
@@ -1145,10 +1181,16 @@ def render_markdown_report(report: dict[str, object]) -> str:
         if s["gs_pdfimage24_visual_materialization_count"] > 0
         else ""
     )
+    f0_detail = (
+        f" Meanwhile, screen-only `/F 0` annotations vanish silently (`gs_pdfimage24` visible drops = **`{s['gs_pdfimage24_visible_dropped_count']}`**)."
+        if s["gs_pdfimage24_visible_dropped_count"] > 0
+        else " No visible annotations were dropped by `gs_pdfimage24` (`0`)."
+    )
+
     redact_sc = next((sc for sc in scenarios if sc["id"] == "P10-ANNOT-UNAPPLIED-REDACT"), None)
     redact_src_px = redact_sc["stages"]["source"]["diff_pixels_vs_clean"] if redact_sc else 0
     redact_noan_px = redact_sc["stages"]["gs_pdfwrite_no_annots"]["diff_pixels_vs_clean"] if redact_sc else 0
-    redact_exposed = bool(
+    redact_noan_leak = bool(
         redact_sc is not None
         and _derive_stage_flags(
             SCENARIO_SPECS_BY_ID["P10-ANNOT-UNAPPLIED-REDACT"],
@@ -1156,25 +1198,37 @@ def render_markdown_report(report: dict[str, object]) -> str:
             redact_sc["stages"]["gs_pdfwrite_no_annots"],
         )[0]
     )
+    redact_exposed = bool(
+        redact_noan_leak
+        and redact_noan_px < redact_src_px
+        and redact_noan_px >= VISIBLE_DIFF_PIXEL_THRESHOLD
+    )
     redact_clause = (
         f" AND strips the black box off unapplied `/Redact` (`diff_px` `{redact_src_px:,}` → `{redact_noan_px:,}`), visually exposing the underlying secret text!"
         if redact_exposed
         else "."
     )
 
+    noan_notes: list[str] = []
+    if redact_exposed:
+        noan_notes.append("exposing unapplied `/Redact`")
+    if s["gs_pdfwrite_no_annots_visible_dropped_count"] > 0:
+        noan_notes.append(f"dropping `{s['gs_pdfwrite_no_annots_visible_dropped_count']}` visible overlays")
+    noan_paren = f" ({' + '.join(noan_notes)})" if noan_notes else ""
+
     lines: list[str] = [
         "# Phase 10: PDF Annotation, AcroForm `/V` vs. `/AP` Spoofing, Unapplied `/Redact`, Visibility-Flag (`/F`) Divergence & Flattening Hygiene Study",
         "",
-        f"> **Scope**: 100% deterministic, zero-PII synthetic PDF 1.4 diagnostic corpus (`{n_sc}` scenarios × `{n_pipes}` local CLI sanitization pipelines = `{n_runs}` live pipeline runs + `{n_sc}` sources = `{n_evals}` evaluated PDFs), built strictly with Python 3.10+ standard library and evaluated live with `qpdf`, Poppler (`pdftoppm -gray -r {RENDER_DPI}`, `pdftotext`), and Ghostscript (`gs`). Vendor-neutral diagnostic study — not a commercial ranking.",
+        f"> **Scope**: 100% deterministic, zero-PII synthetic PDF 1.4 diagnostic corpus (`{n_sc}` scenarios × `{n_pipes}` local CLI sanitization pipelines = `{n_runs}` live pipeline runs + `{n_sc}` sources = `{n_evals}` evaluated PDFs), built strictly with Python 3.10+ standard library and evaluated live with `qpdf`, Poppler (`pdftoppm -gray -r {render_dpi}`, `pdftotext`), and Ghostscript (`gs`). Vendor-neutral diagnostic study — not a commercial ranking.",
         "",
         "## 1. Executive Summary & Gate Status",
         "",
         f"- **Gate Status**: **{s['expected_outcome_matches']}/{n_sc}** (`{gate_label}`) scenarios matched expected empirical invariants.",
         f"- **Visual Calibration Controls**: Clean base verified = `{s['clean_base_verified']}`; positive visible `/F 4` `/FreeText` control verified = `{s['visible_annot_control_verified']}`.",
-        f"- **Asymmetric Ghostscript Flattening (`gs -sDEVICE=pdfwrite`)**: Default `gs pdfwrite` flattens `/AcroForm` `/Widget`s (purging `/V` + `/TU` while baking spoofed `/AP` into page content), YET preserves **`{s['gs_pdfwrite_default_annots_surviving_count']}/{lc}`** non-Widget `/Annots` dictionaries and retains hidden canary leaks on **`{s['gs_pdfwrite_default_hidden_canary_leaks']}/{lc}`** leak scenarios (including `/F 2` Hidden, `/F 36` NoView, `/F 0` NoPrint, `/FreeText` `/Contents`+`/RC`, zero-rect `/Text`, off-page `/Contents`, `/Link` `/URI`+`/Contents`, and unapplied `/Redact` underlying text).",
-        f"- **The `NoView + Print` (`/F 36`) Rasterization Trap**: Under `gs -sDEVICE=pdfimage24`, visual materialization anomalies = **`{s['gs_pdfimage24_visual_materialization_count']}`**{f36_detail}. Meanwhile, screen-only `/F 0` annotations vanish silently (`gs_pdfimage24` visible drops = **`{s['gs_pdfimage24_visible_dropped_count']}`**).",
+        f"- **Asymmetric Ghostscript Flattening (`gs -sDEVICE=pdfwrite`)**: {widget_prefix}**`{s['gs_pdfwrite_default_annots_surviving_count']}/{lc}`** non-Widget `/Annots` dictionaries and retains hidden canary leaks on **`{s['gs_pdfwrite_default_hidden_canary_leaks']}/{lc}`** leak scenarios{gs_def_leak_list}.",
+        f"- **The `NoView + Print` (`/F 36`) Rasterization Trap**: Under `gs -sDEVICE=pdfimage24`, visual materialization anomalies = **`{s['gs_pdfimage24_visual_materialization_count']}`**{f36_detail}.{f0_detail}",
         f"- **The `-dShowAnnots=false` Double-Edged Sword**: `gs -dShowAnnots=false -sDEVICE=pdfwrite` strips **`{lc - s['gs_pdfwrite_no_annots_annots_surviving_count']}/{lc}`** `/Annots` dictionaries, keeps `{s['base_text_preserved_gs_pdfwrite_no_annots_count']}/{n_sc}` base documents searchable, and drops hidden canary leaks to **`{s['gs_pdfwrite_no_annots_hidden_canary_leaks']}/{lc}`** — YET silently drops **`{s['gs_pdfwrite_no_annots_visible_dropped_count']}`** visible annotations/fields{redact_clause}",
-        f"- **No Single Pipeline Is Universally Lossless & Leak-Free**: `qpdf` leaks **`{s['qpdf_hidden_canary_leaks']}/{lc}`**, `gs_pdfwrite_default` leaks **`{s['gs_pdfwrite_default_hidden_canary_leaks']}/{lc}`**, `gs_pdfwrite_no_annots` leaks **`{s['gs_pdfwrite_no_annots_hidden_canary_leaks']}/{lc}`** (exposing unapplied `/Redact` + dropping `{s['gs_pdfwrite_no_annots_visible_dropped_count']}` visible overlays), and `gs_pdfimage24` drops hidden canary leaks to **`{s['gs_pdfimage24_hidden_canary_leaks']}/{lc}`** while burning in `{s['gs_pdfimage24_visual_materialization_count']}` `NoView` annotation and sacrificing base text searchability (`{s['base_text_preserved_gs_pdfimage24_count']}/{n_sc}`).",
+        f"- **Pipeline Tradeoff Summary**: `qpdf` leaks **`{s['qpdf_hidden_canary_leaks']}/{lc}`**, `gs_pdfwrite_default` leaks **`{s['gs_pdfwrite_default_hidden_canary_leaks']}/{lc}`**, `gs_pdfwrite_no_annots` leaks **`{s['gs_pdfwrite_no_annots_hidden_canary_leaks']}/{lc}`**{noan_paren}, and `gs_pdfimage24` records **`{s['gs_pdfimage24_hidden_canary_leaks']}/{lc}`** hidden canary leaks with `{s['gs_pdfimage24_visual_materialization_count']}` `NoView` materialization(s) and `{s['base_text_preserved_gs_pdfimage24_count']}/{n_sc}` searchable base documents.",
         "",
         f"## 2. Local CLI Pipeline Scorecard (`{lc}` Leak Scenarios + `{s['group_counts']['controls']}` Controls)",
         "",
@@ -1183,7 +1237,7 @@ def render_markdown_report(report: dict[str, object]) -> str:
         f"| `qpdf` | `qpdf --object-streams=disable` | `{s['qpdf_hidden_canary_leaks']}/{lc}` | `{s['qpdf_annots_surviving_count']}/{lc}` | `{s['qpdf_visual_materialization_count']}` | `{s['qpdf_visible_dropped_count']}` | `{s['base_text_preserved_qpdf_count']}/{n_sc}` |",
         f"| `gs_pdfwrite_default` | `gs -sDEVICE=pdfwrite` | `{s['gs_pdfwrite_default_hidden_canary_leaks']}/{lc}` | `{s['gs_pdfwrite_default_annots_surviving_count']}/{lc}` | `{s['gs_pdfwrite_default_visual_materialization_count']}` | `{s['gs_pdfwrite_default_visible_dropped_count']}` | `{s['base_text_preserved_gs_pdfwrite_default_count']}/{n_sc}` |",
         f"| `gs_pdfwrite_no_annots` | `gs -dShowAnnots=false -sDEVICE=pdfwrite` | `{s['gs_pdfwrite_no_annots_hidden_canary_leaks']}/{lc}` | `{s['gs_pdfwrite_no_annots_annots_surviving_count']}/{lc}` | `{s['gs_pdfwrite_no_annots_visual_materialization_count']}` | `{s['gs_pdfwrite_no_annots_visible_dropped_count']}` | `{s['base_text_preserved_gs_pdfwrite_no_annots_count']}/{n_sc}` |",
-        f"| `gs_pdfimage24` | `gs -sDEVICE=pdfimage24 -r{RENDER_DPI}` | `{s['gs_pdfimage24_hidden_canary_leaks']}/{lc}` | `{s['gs_pdfimage24_annots_surviving_count']}/{lc}` | `{s['gs_pdfimage24_visual_materialization_count']}` | `{s['gs_pdfimage24_visible_dropped_count']}` | `{s['base_text_preserved_gs_pdfimage24_count']}/{n_sc}` |",
+        f"| `gs_pdfimage24` | `gs -sDEVICE=pdfimage24 -r{render_dpi}` | `{s['gs_pdfimage24_hidden_canary_leaks']}/{lc}` | `{s['gs_pdfimage24_annots_surviving_count']}/{lc}` | `{s['gs_pdfimage24_visual_materialization_count']}` | `{s['gs_pdfimage24_visible_dropped_count']}` | `{s['base_text_preserved_gs_pdfimage24_count']}/{n_sc}` |",
         "",
         f"## 3. Scenario-by-Scenario Forensic Matrix (`{n_sc}` Scenarios)",
         "",
@@ -1277,6 +1331,13 @@ def verify_committed_artifacts(
         raise ValueError(f"Expected {EXPECTED_TOTAL_SCENARIOS} scenarios")
 
     expected_blobs = build_scenario_pdf_blobs()
+    clean_base_sc = next((x for x in scenarios if isinstance(x, dict) and x.get("id") == "P10-CTRL-CLEAN-BASE"), None)
+    clean_base_ink: dict[str, int] = {}
+    if clean_base_sc is not None and isinstance(clean_base_sc.get("stages"), dict):
+        for st_name in ALL_STAGES:
+            st_cb = clean_base_sc["stages"].get(st_name)
+            if isinstance(st_cb, dict) and _is_plain_int(st_cb.get("non_white_ink_pixels")):
+                clean_base_ink[st_name] = st_cb["non_white_ink_pixels"]
     seen_ids: list[str] = []
     expected_sc_keys = {
         "id",
@@ -1366,6 +1427,11 @@ def verify_committed_artifacts(
                 raise ValueError(f"{sid}.{st_name}.max_pixel_abs_diff > 255")
             if (st["diff_pixels_vs_clean"] == 0) != (st["max_pixel_abs_diff"] == 0):
                 raise ValueError(f"{sid}.{st_name}: diff_pixels_vs_clean / max_pixel_abs_diff zero mismatch")
+            if st_name in clean_base_ink:
+                if st["diff_pixels_vs_clean"] == 0 and st["non_white_ink_pixels"] != clean_base_ink[st_name]:
+                    raise ValueError(f"{sid}.{st_name}: 0-diff bitmap ink count must match P10-CTRL-CLEAN-BASE")
+                if abs(st["non_white_ink_pixels"] - clean_base_ink[st_name]) > st["diff_pixels_vs_clean"]:
+                    raise ValueError(f"{sid}.{st_name}: ink delta exceeds diff_pixels_vs_clean bound")
             if spec["visible_annot_token"] is None and st["visible_annot_text_extracted"]:
                 raise ValueError(f"{sid}.{st_name}: visible_annot_text_extracted cannot be True when visible_annot_token is None")
 
