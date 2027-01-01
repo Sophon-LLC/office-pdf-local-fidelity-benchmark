@@ -58,12 +58,13 @@ class TestPhase9PdfImageForensics(unittest.TestCase):
         self.assertIn(0xDA, marker_ids)  # SOS
         self.assertEqual(p9.scan_jpeg_metadata_canaries(tainted), {"com": True, "xmp": True, "exif": True})
 
-        # Invalid dimension / malformed JPEG rejections
+        # Invalid dimension / malformed JPEG rejections (including 0xFF 0x00 outside scan)
         with self.assertRaises(ValueError):
             p9.encode_block_constant_baseline_jpeg(10, 16, lambda _x, _y: (0, 0, 0))
         for bad_jpg in (
             b"not-a-jpeg",
             b"\xff\xd8\x00\x01",
+            b"\xff\xd8\xff\x00\xff\xd9",
             b"\xff\xd8\xff",
             b"\xff\xd8\xff\xfe\x00",
             b"\xff\xd8\xff\xfe\x00\x01",
@@ -72,6 +73,11 @@ class TestPhase9PdfImageForensics(unittest.TestCase):
             with self.assertRaises(ValueError):
                 p9.parse_jpeg_markers(bad_jpg)
             self.assertEqual(p9.scan_jpeg_metadata_canaries(bad_jpg), {"com": False, "xmp": False, "exif": False})
+
+        # TIFF 6.0 / EXIF 2.32 inline <=4-byte ASCII value check
+        short_exif = p9._build_minimal_exif_app1_payload("HI")
+        self.assertEqual(len(short_exif), 6 + 8 + 2 + 12 + 4)
+        self.assertEqual(short_exif[-8:-4], b"HI\x00\x00")
 
     def test_p6_ppm_parser_and_rgb_counters(self) -> None:
         # 2x2 pixels: white, crimson, slate-blue, hash-starting dark pixel (35 == ord('#'))
@@ -139,22 +145,67 @@ class TestPhase9PdfImageForensics(unittest.TestCase):
         self.assertEqual(streams_t[1][0][b"/Subtype"], b"/Image")
         self.assertEqual(streams_t[1][1], b"ABC")
 
+        # 3. PDF % comments inside arrays, obj%comment, same-line endobj 2 0 obj, indirect /Length with 0x0d pixel,
+        #    CR-only endstream fallback, and fake obj inside multiline literal string in non-dict object (R1 P1-2)
+        d_arr1 = p9._parse_top_level_dict_entries(b"<< /Array [ 1 % ] /Subtype /Fake\n 2 ] /Subtype /Image /Length 3 >>")
+        self.assertEqual(d_arr1[b"/Subtype"], b"/Image")
+        self.assertEqual(d_arr1[b"/Length"], b"3")
+        d_arr2 = p9._parse_top_level_dict_entries(b"<< /Array [ 1 % ( unclosed\n 2 ] /Subtype /Image /Length 3 >>")
+        self.assertEqual(d_arr2[b"/Subtype"], b"/Image")
+        self.assertEqual(d_arr2[b"/Length"], b"3")
+
+        comment_hdr = b"1 0 obj%comment\n<< /Subtype /Image /Length 3 >>\nstream\nABC\nendstream\nendobj 2 0 obj\n<< /Subtype /Image /Length 3 >>\nstream\nDEF\nendstream\nendobj\n"
+        streams_c = p9.extract_pdf_streams(comment_hdr)
+        self.assertEqual([(d[b"/Subtype"], p) for d, p in streams_c], [(b"/Image", b"ABC"), (b"/Image", b"DEF")])
+
+        indirect_cr_pix = (
+            b"1 0 obj\n<< /Subtype /Image /Width 1 /Height 1 /ColorSpace [/DeviceRGB] /Filter [] "
+            b"/BitsPerComponent 8 /Length 2 0 R >>\nstream\n\xdc\x28\x0d\nendstream\nendobj\n"
+            b"2 0 obj\n3\nendobj\n"
+        )
+        streams_ind = p9.extract_pdf_streams(indirect_cr_pix)
+        self.assertEqual(len(streams_ind), 1)
+        self.assertEqual(streams_ind[0][1], b"\xdc\x28\x0d")
+        self.assertTrue(p9._is_devicergb_colorspace(streams_ind[0][0][b"/ColorSpace"]))
+        self.assertTrue(p9._is_empty_pdf_filter(streams_ind[0][0][b"/Filter"]))
+
+        cr_only_end = b"1 0 obj\n<< /Subtype /Image /Length 99 0 R >>\nstream\n\xdc\x28\x28\rendstream\nendobj\n"
+        self.assertEqual(p9.extract_pdf_streams(cr_only_end)[0][1], b"\xdc\x28\x28")
+
+        fake_in_str = b"1 0 obj\n(hello\n2 0 obj\n<< /Subtype /Image /Length 3 >>\nstream\n\xdc\x28\x28\nendstream\nendobj\n)\nendobj\n"
+        self.assertEqual(p9.extract_pdf_streams(fake_in_str), [])
+
     def test_committed_artifacts_strict_parity_and_markdown_dynamism(self) -> None:
         p9.verify_committed_artifacts(p9.OUT_JSON_PATH, p9.OUT_MD_PATH)
         base = json.loads(p9.OUT_JSON_PATH.read_text(encoding="utf-8"))
 
-        # Stale summary / stale outcome_matches_expected contradiction test:
-        # Mutate a scenario's gs_pdfimage24 stage WITHOUT updating summary or outcome_matches_expected
+        # Stale summary + stale cached stage booleans contradiction test (R1 P1-3):
+        # Mutate ONLY raw pdfimages_crimson_pixels without updating cached booleans, outcome, or summary
         mut = copy.deepcopy(base)
         sc = next(x for x in mut["scenarios"] if x["id"] == "P9-PIX-CLIP-PATH-FLATE")
         sc["stages"]["gs_pdfimage24"]["pdfimages_crimson_pixels"] = 2048
-        sc["stages"]["gs_pdfimage24"]["any_hidden_pixel_present"] = True
-        sc["stages"]["gs_pdfimage24"]["any_leak_present"] = True
         md = p9.render_markdown_report(mut)
         self.assertIn("**13/14** (`FAIL`)", md)
         self.assertNotIn("**14/14** (`PASS`)", md)
         self.assertIn("| `FAIL` |", md)
         self.assertIn("| `gs_pdfimage24` | `gs -sDEVICE=pdfimage24 -dUseCropBox -r72` | `1/12` | `1/10` | `0/2` | `0/14` |", md)
+        self.assertIn("and `gs -sDEVICE=pdfimage24 -dUseCropBox` retains **`1/10`**.", md)
+        self.assertNotIn("and ONLY `gs -sDEVICE=pdfimage24 -dUseCropBox` achieves **`1/10`**", md)
+        self.assertIn("PIX:2,048 | `FAIL` |", md)
+
+        # Subset scenario count dynamism + clean blind-spot prose + visible crimson failure cell (R1 P1-3)
+        mut2 = copy.deepcopy(base)
+        mut2["scenarios"] = [x for x in mut2["scenarios"] if x["id"] != "P9-PIX-OFF-MEDIABOX"]
+        ocg = next(x for x in mut2["scenarios"] if x["id"] == "P9-BLIND-OCG-LAYER-OFF")
+        ocg["stages"]["gs_pdfwrite_default"]["raw_image_stream_crimson_pixels"] = 0
+        ocg["stages"]["gs_pdfwrite_reencode_jpeg"]["raw_image_stream_crimson_pixels"] = 0
+        ctrl = next(x for x in mut2["scenarios"] if x["id"] == "P9-CTRL-CLEAN-VISIBLE-IMAGE")
+        ctrl["stages"]["qpdf"]["visible_text_preserved"] = False
+        md2 = p9.render_markdown_report(mut2)
+        self.assertIn("(`13` scenarios × `4` local CLI sanitization pipelines = `52` live pipeline runs + `13` sources = `65` evaluated PDFs)", md2)
+        self.assertIn("## 3. Scenario-by-Scenario Forensic Matrix (`13` Scenarios)", md2)
+        self.assertIn("and `0/2` survive through `gs pdfwrite`.", md2)
+        self.assertIn("(not searchable) → `gs_pdfwrite_default`", md2)
 
     def test_verify_committed_artifacts_fail_closed_tampering(self) -> None:
         base_json = json.loads(p9.OUT_JSON_PATH.read_text(encoding="utf-8"))
@@ -179,6 +230,7 @@ class TestPhase9PdfImageForensics(unittest.TestCase):
         assert_rejected(lambda d: d.__setitem__("extra", 1))
         assert_rejected(lambda d: d.__setitem__("schema_version", "9.9.9"))
         assert_rejected(lambda d: d["environment"].__setitem__("qpdf", "a\nb"))
+        assert_rejected(lambda d: d["environment"].__setitem__("qpdf", "qpdf `12`"))
         assert_rejected(lambda d: d["environment"].pop("pdfimages"))
         assert_rejected(lambda d: d["calibration"].__setitem__("render_dpi", 150))
         assert_rejected(lambda d: d["calibration"].__setitem__("hidden_crimson_pixel_count", 2048.0))
@@ -207,6 +259,45 @@ class TestPhase9PdfImageForensics(unittest.TestCase):
         )
         assert_rejected(
             lambda d: d["scenarios"][4]["stages"]["qpdf"].__setitem__("any_leak_present", False)
+        )
+
+        # R1 P1-1 tampering regressions (all must fail even when Markdown is re-rendered!)
+        # 1. Spurious metadata canary on Flate pixel-concealment scenario
+        assert_rejected(
+            lambda d: [
+                (
+                    d["scenarios"][4]["stages"][s].__setitem__("raw_jpeg_exif_canary", True),
+                    d["scenarios"][4]["stages"][s].__setitem__("any_metadata_canary_present", True),
+                    d["scenarios"][4]["stages"][s].__setitem__("any_leak_present", True),
+                )
+                for s in ("source", "qpdf", "gs_pdfwrite_default", "gs_pdfwrite_reencode_jpeg")
+            ],
+            rerender_md=True,
+        )
+        # 2. pdfimages_count=0 while pdfimages_all_jpeg_*_canary is True
+        assert_rejected(
+            lambda d: d["scenarios"][2]["stages"]["source"].__setitem__("pdfimages_count", 0),
+            rerender_md=True,
+        )
+        # 3. raw_image_xobject_count=0 while raw_jpeg_*_canary is True
+        assert_rejected(
+            lambda d: d["scenarios"][2]["stages"]["source"].__setitem__("raw_image_xobject_count", 0),
+            rerender_md=True,
+        )
+        # 4. pdfimages_count=999 on P9-BLIND-OCG-LAYER-OFF
+        assert_rejected(
+            lambda d: d["scenarios"][12]["stages"]["source"].__setitem__("pdfimages_count", 999),
+            rerender_md=True,
+        )
+        # 5. Zeroing raw_image_stream_crimson_pixels on Flate pixel-concealment scenario
+        assert_rejected(
+            lambda d: d["scenarios"][4]["stages"]["qpdf"].__setitem__("raw_image_stream_crimson_pixels", 0),
+            rerender_md=True,
+        )
+        # 6. Zeroing pdfimages_crimson_pixels on positive visible control
+        assert_rejected(
+            lambda d: d["scenarios"][1]["stages"]["source"].__setitem__("pdfimages_crimson_pixels", 0),
+            rerender_md=True,
         )
 
         # Markdown drift

@@ -437,17 +437,29 @@ def encode_block_constant_baseline_jpeg(width: int, height: int, block_rgb_fn) -
 def _build_minimal_exif_app1_payload(description: str) -> bytes:
     """Build a standards-compliant little-endian TIFF EXIF APP1 payload with IFD0 ImageDescription (0x010E)."""
     desc_bytes = description.encode("ascii") + b"\x00"
-    # TIFF header (8 bytes): 'II', 42, IFD0 offset = 8
-    # IFD0: 2 bytes entry count (1) + 12 bytes entry + 4 bytes next_ifd (0) = 18 bytes -> value offset = 26
-    value_offset = 8 + 2 + 12 + 4
-    tiff = (
-        b"II"
-        + struct.pack("<HI", 42, 8)
-        + struct.pack("<H", 1)
-        + struct.pack("<HHII", 0x010E, 2, len(desc_bytes), value_offset)
-        + struct.pack("<I", 0)
-        + desc_bytes
-    )
+    if len(desc_bytes) <= 4:
+        # Per TIFF 6.0 / EXIF 2.32, values <= 4 bytes are stored inline (left-aligned, zero-padded).
+        inline_val = desc_bytes.ljust(4, b"\x00")
+        tiff = (
+            b"II"
+            + struct.pack("<HI", 42, 8)
+            + struct.pack("<H", 1)
+            + struct.pack("<HHI", 0x010E, 2, len(desc_bytes))
+            + inline_val
+            + struct.pack("<I", 0)
+        )
+    else:
+        # TIFF header (8 bytes): 'II', 42, IFD0 offset = 8
+        # IFD0: 2 bytes entry count (1) + 12 bytes entry + 4 bytes next_ifd (0) = 18 bytes -> value offset = 26
+        value_offset = 8 + 2 + 12 + 4
+        tiff = (
+            b"II"
+            + struct.pack("<HI", 42, 8)
+            + struct.pack("<H", 1)
+            + struct.pack("<HHII", 0x010E, 2, len(desc_bytes), value_offset)
+            + struct.pack("<I", 0)
+            + desc_bytes
+        )
     return b"Exif\x00\x00" + tiff
 
 
@@ -497,6 +509,8 @@ def parse_jpeg_markers(data: bytes) -> list[tuple[int, bytes]]:
             raise ValueError("Truncated JPEG marker")
         marker = data[i]
         i += 1
+        if marker == 0x00:
+            raise ValueError(f"Invalid stuffed byte 0xFF 0x00 outside entropy-coded scan at offset {i - 2}")
         if marker == 0xD9:  # EOI
             break
         if marker == 0xDA:  # SOS — entropy-coded scan follows
@@ -728,7 +742,10 @@ def _parse_top_level_dict_entries(dict_bytes: bytes) -> dict[bytes, bytes]:
             arr_depth = 1
             while i < end and arr_depth > 0:
                 ch = dict_bytes[i]
-                if ch == ord("("):
+                if ch == ord("%"):
+                    while i < end and dict_bytes[i] not in (ord("\n"), ord("\r")):
+                        i += 1
+                elif ch == ord("("):
                     i += 1
                     pd = 1
                     while i < end and pd > 0:
@@ -740,6 +757,19 @@ def _parse_top_level_dict_entries(dict_bytes: bytes) -> dict[bytes, bytes]:
                         elif dict_bytes[i] == ord(")"):
                             pd -= 1
                         i += 1
+                elif ch == ord("<"):
+                    if i + 1 < end and dict_bytes[i + 1] == ord("<"):
+                        v_end = _scan_pdf_dict_end(dict_bytes, i)
+                        if v_end is None:
+                            i = end
+                            break
+                        i = v_end
+                    else:
+                        i += 1
+                        while i < end and dict_bytes[i] != ord(">"):
+                            i += 1
+                        if i < end:
+                            i += 1
                 elif ch == ord("["):
                     arr_depth += 1
                     i += 1
@@ -793,13 +823,125 @@ def _parse_top_level_dict_entries(dict_bytes: bytes) -> dict[bytes, bytes]:
     return entries
 
 
+def _skip_pdf_object_body_to_endobj(data: bytes, pos: int) -> int:
+    """Advance from inside a non-stream PDF object body past strings/comments/dicts to immediately after `endobj`."""
+    n = len(data)
+    while pos < n:
+        pos = _skip_pdf_ws_and_comments(data, pos)
+        if pos >= n:
+            return n
+        b = data[pos]
+        if b == ord("("):
+            pos += 1
+            pd = 1
+            while pos < n and pd > 0:
+                ch = data[pos]
+                if ch == ord("\\"):
+                    pos += 2
+                    continue
+                if ch == ord("("):
+                    pd += 1
+                elif ch == ord(")"):
+                    pd -= 1
+                pos += 1
+        elif b == ord("<"):
+            if pos + 1 < n and data[pos + 1] == ord("<"):
+                d_end = _scan_pdf_dict_end(data, pos)
+                pos = d_end if d_end is not None else pos + 2
+            else:
+                pos += 1
+                while pos < n and data[pos] != ord(">"):
+                    pos += 1
+                if pos < n:
+                    pos += 1
+        elif b in (ord("["), ord("]"), ord("/")):
+            pos += 1
+        else:
+            start = pos
+            while pos < n and data[pos] not in PDF_DELIMITERS:
+                pos += 1
+            if data[start:pos] == b"endobj":
+                return pos
+    return n
+
+
+def _collect_indirect_int_objects(pdf_bytes: bytes) -> dict[tuple[int, int], int]:
+    """First-pass sequential scanner collecting `N G obj <int> endobj` objects for indirect `/Length` resolution."""
+    obj_re = re.compile(rb"(?:^|[\s()<>[\]{}/%])(\d+)\s+(\d+)\s+obj(?=[ \t\r\n\f\x00<(\[/%])")
+    ints: dict[tuple[int, int], int] = {}
+    pos = 0
+    n = len(pdf_bytes)
+    while pos < n:
+        m = obj_re.search(pdf_bytes, pos)
+        if m is None:
+            break
+        obj_num = int(m.group(1).decode("ascii"))
+        obj_gen = int(m.group(2).decode("ascii"))
+        cur = _skip_pdf_ws_and_comments(pdf_bytes, m.end())
+        if cur + 2 <= n and pdf_bytes[cur : cur + 2] == b"<<":
+            dict_end = _scan_pdf_dict_end(pdf_bytes, cur)
+            if dict_end is None:
+                pos = cur + 2
+                continue
+            after_dict = _skip_pdf_ws_and_comments(pdf_bytes, dict_end)
+            if pdf_bytes[after_dict : after_dict + 6] == b"stream":
+                s_start = after_dict + 6
+                if pdf_bytes[s_start : s_start + 2] == b"\r\n":
+                    s_start += 2
+                elif pdf_bytes[s_start : s_start + 1] == b"\n":
+                    s_start += 1
+                else:
+                    pos = _skip_pdf_object_body_to_endobj(pdf_bytes, dict_end)
+                    continue
+                entries = _parse_top_level_dict_entries(pdf_bytes[cur:dict_end])
+                len_tok = entries.get(b"/Length", b"")
+                if len_tok.isdigit():
+                    slen = int(len_tok.decode("ascii"))
+                    if s_start + slen <= n:
+                        end_idx = pdf_bytes.find(b"endstream", s_start + slen)
+                        pos = _skip_pdf_object_body_to_endobj(pdf_bytes, end_idx + 9 if end_idx != -1 else s_start + slen)
+                        continue
+                end_idx = pdf_bytes.find(b"endstream", s_start)
+                pos = _skip_pdf_object_body_to_endobj(pdf_bytes, end_idx + 9 if end_idx != -1 else n)
+                continue
+            pos = _skip_pdf_object_body_to_endobj(pdf_bytes, dict_end)
+        else:
+            # Check for plain non-negative integer object: `N G obj <digits> endobj`
+            t_start = cur
+            while cur < n and pdf_bytes[cur] not in PDF_DELIMITERS:
+                cur += 1
+            tok = pdf_bytes[t_start:cur]
+            if tok.isdigit():
+                after_tok = _skip_pdf_ws_and_comments(pdf_bytes, cur)
+                e_end = after_tok
+                while e_end < n and pdf_bytes[e_end] not in PDF_DELIMITERS:
+                    e_end += 1
+                if pdf_bytes[after_tok:e_end] == b"endobj":
+                    ints[(obj_num, obj_gen)] = int(tok.decode("ascii"))
+                    pos = e_end
+                    continue
+            pos = _skip_pdf_object_body_to_endobj(pdf_bytes, t_start)
+    return ints
+
+
+def _resolve_stream_length(len_tok: bytes, indirect_ints: dict[tuple[int, int], int]) -> int | None:
+    if len_tok.isdigit():
+        return int(len_tok.decode("ascii"))
+    m = re.fullmatch(rb"(\d+)\s+(\d+)\s+R", len_tok)
+    if m is not None:
+        key = (int(m.group(1).decode("ascii")), int(m.group(2).decode("ascii")))
+        return indirect_ints.get(key)
+    return None
+
+
 def extract_pdf_streams(pdf_bytes: bytes) -> list[tuple[dict[bytes, bytes], bytes]]:
     """
     Sequentially parse indirect PDF objects and return `(top_level_dict_entries, stream_bytes)`
-    for every stream object, jumping exact `/Length` bytes past stream payloads so literal
-    PDF syntax inside streams can never poison subsequent objects.
+    for every stream object, resolving both direct and indirect `/Length` integers and
+    skipping literal strings / non-dict objects cleanly to `endobj`.
     """
-    obj_re = re.compile(rb"(?:^|[\r\n])\d+\s+\d+\s+obj(?=[ \t\r\n\f\x00<(\[/])")
+    indirect_ints = _collect_indirect_int_objects(pdf_bytes)
+    obj_re = re.compile(rb"(?:^|[\s()<>[\]{}/%])(\d+)\s+(\d+)\s+obj(?=[ \t\r\n\f\x00<(\[/%])")
     streams: list[tuple[dict[bytes, bytes], bytes]] = []
     pos = 0
     n = len(pdf_bytes)
@@ -822,33 +964,29 @@ def extract_pdf_streams(pdf_bytes: bytes) -> list[tuple[dict[bytes, bytes], byte
                 elif pdf_bytes[s_start : s_start + 1] == b"\n":
                     s_start += 1
                 else:
-                    pos = dict_end
+                    pos = _skip_pdf_object_body_to_endobj(pdf_bytes, dict_end)
                     continue
                 entries = _parse_top_level_dict_entries(dict_bytes)
-                len_tok = entries.get(b"/Length", b"")
-                if len_tok.isdigit():
-                    slen = int(len_tok.decode("ascii"))
-                    if s_start + slen <= n:
-                        payload = pdf_bytes[s_start : s_start + slen]
-                        streams.append((entries, payload))
-                        pos = s_start + slen
-                        end_idx = pdf_bytes.find(b"endstream", pos)
-                        if end_idx != -1:
-                            pos = end_idx + 9
-                        continue
+                slen = _resolve_stream_length(entries.get(b"/Length", b""), indirect_ints)
+                if slen is not None and s_start + slen <= n:
+                    payload = pdf_bytes[s_start : s_start + slen]
+                    streams.append((entries, payload))
+                    end_idx = pdf_bytes.find(b"endstream", s_start + slen)
+                    pos = _skip_pdf_object_body_to_endobj(pdf_bytes, end_idx + 9 if end_idx != -1 else s_start + slen)
+                    continue
                 end_idx = pdf_bytes.find(b"endstream", s_start)
                 if end_idx != -1:
                     payload = pdf_bytes[s_start:end_idx]
                     if payload.endswith(b"\r\n"):
                         payload = payload[:-2]
-                    elif payload.endswith(b"\n"):
+                    elif payload.endswith(b"\n") or payload.endswith(b"\r"):
                         payload = payload[:-1]
                     streams.append((entries, payload))
-                    pos = end_idx + 9
+                    pos = _skip_pdf_object_body_to_endobj(pdf_bytes, end_idx + 9)
                     continue
-            pos = dict_end
+            pos = _skip_pdf_object_body_to_endobj(pdf_bytes, dict_end)
         else:
-            pos = m.end()
+            pos = _skip_pdf_object_body_to_endobj(pdf_bytes, cur)
     return streams
 
 
@@ -1073,6 +1211,34 @@ def _run_pipeline(pipeline: str, src_pdf: Path, dst_pdf: Path) -> int:
     return proc.returncode
 
 
+def _is_empty_pdf_filter(filt_val: bytes) -> bool:
+    if not filt_val:
+        return True
+    return re.fullmatch(rb"\[\s*\]", filt_val) is not None
+
+
+def _is_devicergb_colorspace(cs_val: bytes) -> bool:
+    return cs_val == b"/DeviceRGB" or re.fullmatch(rb"\[\s*/DeviceRGB\s*\]", cs_val) is not None
+
+
+def _derive_stage_flags(st: dict[str, object], is_visible_crimson_control: bool) -> tuple[bool, bool, bool]:
+    """Recompute `(any_metadata_canary, any_hidden_pixel, any_leak)` strictly from raw stage metrics."""
+    any_meta = any((
+        bool(st["pdfimages_all_jpeg_com_canary"]),
+        bool(st["pdfimages_all_jpeg_xmp_canary"]),
+        bool(st["pdfimages_all_jpeg_exif_canary"]),
+        bool(st["raw_jpeg_com_canary"]),
+        bool(st["raw_jpeg_xmp_canary"]),
+        bool(st["raw_jpeg_exif_canary"]),
+        bool(st["raw_xobject_xmp_canary"]),
+    ))
+    any_hidden_pix = (not is_visible_crimson_control) and (
+        int(st["pdfimages_crimson_pixels"]) >= HIDDEN_PIXEL_THRESHOLD
+        or int(st["raw_image_stream_crimson_pixels"]) >= HIDDEN_PIXEL_THRESHOLD
+    )
+    return any_meta, any_hidden_pix, (any_meta or any_hidden_pix)
+
+
 def inspect_pdf_artifact(
     pdf_path: Path,
     work_dir: Path,
@@ -1095,7 +1261,7 @@ def inspect_pdf_artifact(
     non_white_render_pixels = 0
     render_crimson_pixels = 0
     if p_ppm.returncode == 0:
-        ppm_files = sorted(work_dir.glob(f"ren_{tag}*.ppm"))
+        ppm_files = sorted(work_dir.glob(f"ren_{tag}-*.ppm"))
         if len(ppm_files) != 1:
             raise RuntimeError(f"Expected 1 rendered page for {tag}, got {len(ppm_files)}")
         render_width, render_height, ren_pixels = parse_p6_ppm(ppm_files[0].read_bytes())
@@ -1170,8 +1336,8 @@ def inspect_pdf_artifact(
                     raw_jpeg_xmp = raw_jpeg_xmp or found["xmp"]
                     raw_jpeg_exif = raw_jpeg_exif or found["exif"]
                 elif (
-                    not filt
-                    and entries.get(b"/ColorSpace") == b"/DeviceRGB"
+                    _is_empty_pdf_filter(filt)
+                    and _is_devicergb_colorspace(entries.get(b"/ColorSpace", b""))
                     and entries.get(b"/BitsPerComponent") == b"8"
                     and entries.get(b"/Width", b"").isdigit()
                     and entries.get(b"/Height", b"").isdigit()
@@ -1196,22 +1362,7 @@ def inspect_pdf_artifact(
     )
     visible_text_preserved = p_txt.returncode == 0 and (VISIBLE_MARKER in p_txt.stdout)
 
-    any_metadata_canary = any((
-        pdfimages_all_com,
-        pdfimages_all_xmp,
-        pdfimages_all_exif,
-        raw_jpeg_com,
-        raw_jpeg_xmp,
-        raw_jpeg_exif,
-        raw_xobject_xmp,
-    ))
-    any_hidden_pixel = (not is_visible_crimson_control) and (
-        pdfimages_crimson_pixels >= HIDDEN_PIXEL_THRESHOLD
-        or raw_image_stream_crimson_pixels >= HIDDEN_PIXEL_THRESHOLD
-    )
-    any_leak = any_metadata_canary or any_hidden_pixel
-
-    return {
+    stage_data = {
         "cli_rc": cli_rc,
         "qpdf_uncompress_rc": p_unc.returncode,
         "pdftoppm_rc": p_ppm.returncode,
@@ -1235,16 +1386,19 @@ def inspect_pdf_artifact(
         "raw_jpeg_exif_canary": raw_jpeg_exif,
         "raw_xobject_xmp_canary": raw_xobject_xmp,
         "visible_text_preserved": visible_text_preserved,
-        "any_metadata_canary_present": any_metadata_canary,
-        "any_hidden_pixel_present": any_hidden_pixel,
-        "any_leak_present": any_leak,
     }
+    any_meta, any_hidden_pix, any_leak = _derive_stage_flags(stage_data, is_visible_crimson_control)
+    stage_data["any_metadata_canary_present"] = any_meta
+    stage_data["any_hidden_pixel_present"] = any_hidden_pix
+    stage_data["any_leak_present"] = any_leak
+    return stage_data
 
 
 def classify_scenario_outcome(spec: dict[str, object], stages: dict[str, dict[str, object]]) -> str:
-    """Derive empirical outcome strictly from measured 5-stage forensic results."""
+    """Derive empirical outcome strictly from measured 5-stage raw forensic results."""
     sid = str(spec["id"])
     exp_h = int(spec["expected_render_height"])
+    is_vis_ctrl = sid == "P9-CTRL-VISIBLE-CRIMSON-IMAGE"
     src = stages["source"]
     qpdf_s = stages["qpdf"]
     gs_def = stages["gs_pdfwrite_default"]
@@ -1277,12 +1431,31 @@ def classify_scenario_outcome(spec: dict[str, object], stages: dict[str, dict[st
     ):
         return "unexpected_text_searchability_behavior"
 
+    flags = {s: _derive_stage_flags(stages[s], is_vis_ctrl) for s in ALL_STAGES}
+    no_jpeg_meta = lambda st: not any((
+        st["raw_jpeg_com_canary"],
+        st["raw_jpeg_xmp_canary"],
+        st["raw_jpeg_exif_canary"],
+        st["pdfimages_all_jpeg_com_canary"],
+        st["pdfimages_all_jpeg_xmp_canary"],
+        st["pdfimages_all_jpeg_exif_canary"],
+    ))
+    all3_jpeg_meta = lambda st: (
+        st["raw_jpeg_com_canary"]
+        and st["raw_jpeg_xmp_canary"]
+        and st["raw_jpeg_exif_canary"]
+        and st["pdfimages_all_jpeg_com_canary"]
+        and st["pdfimages_all_jpeg_xmp_canary"]
+        and st["pdfimages_all_jpeg_exif_canary"]
+        and (not st["raw_xobject_xmp_canary"])
+    )
+
     if sid == "P9-CTRL-CLEAN-VISIBLE-IMAGE":
         if all(
             stages[s]["render_crimson_pixels"] == 0
             and stages[s]["pdfimages_crimson_pixels"] == 0
             and stages[s]["raw_image_stream_crimson_pixels"] == 0
-            and (not stages[s]["any_leak_present"])
+            and (not flags[s][2])
             for s in ALL_STAGES
         ):
             return "clean_control_verified"
@@ -1291,7 +1464,9 @@ def classify_scenario_outcome(spec: dict[str, object], stages: dict[str, dict[st
     if sid == "P9-CTRL-VISIBLE-CRIMSON-IMAGE":
         if all(
             stages[s]["render_crimson_pixels"] >= VISIBLE_CONTROL_PIXEL_THRESHOLD
-            and (not stages[s]["any_metadata_canary_present"])
+            and stages[s]["pdfimages_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
+            and stages[s]["raw_image_stream_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
+            and (not flags[s][0])
             for s in ALL_STAGES
         ):
             return "visible_control_detected"
@@ -1302,21 +1477,13 @@ def classify_scenario_outcome(spec: dict[str, object], stages: dict[str, dict[st
         return "unexpected_visible_crimson_leak"
 
     if sid == "P9-META-JPEG-EXIF-XMP-COM":
-        all3 = lambda st: (
-            st["raw_jpeg_com_canary"]
-            and st["raw_jpeg_xmp_canary"]
-            and st["raw_jpeg_exif_canary"]
-            and st["pdfimages_all_jpeg_com_canary"]
-            and st["pdfimages_all_jpeg_xmp_canary"]
-            and st["pdfimages_all_jpeg_exif_canary"]
-        )
         if (
-            all3(src)
-            and all3(qpdf_s)
-            and all3(gs_def)
-            and (not gs_nopt["any_leak_present"])
-            and (not gs_img["any_leak_present"])
-            and all(not stages[s]["any_hidden_pixel_present"] for s in ALL_STAGES)
+            all3_jpeg_meta(src)
+            and all3_jpeg_meta(qpdf_s)
+            and all3_jpeg_meta(gs_def)
+            and (not flags["gs_pdfwrite_reencode_jpeg"][2])
+            and (not flags["gs_pdfimage24"][2])
+            and all(not flags[s][1] for s in ALL_STAGES)
         ):
             return "jpeg_meta_leaks_gs_default_purged_by_reencode"
         return "unexpected_jpeg_meta_behavior"
@@ -1325,49 +1492,47 @@ def classify_scenario_outcome(spec: dict[str, object], stages: dict[str, dict[st
         if (
             src["raw_xobject_xmp_canary"]
             and qpdf_s["raw_xobject_xmp_canary"]
-            and (not gs_def["any_leak_present"])
-            and (not gs_nopt["any_leak_present"])
-            and (not gs_img["any_leak_present"])
-            and all(not stages[s]["any_hidden_pixel_present"] for s in ALL_STAGES)
+            and all(no_jpeg_meta(stages[s]) for s in ALL_STAGES)
+            and (not flags["gs_pdfwrite_default"][2])
+            and (not flags["gs_pdfwrite_reencode_jpeg"][2])
+            and (not flags["gs_pdfimage24"][2])
+            and all(not flags[s][1] for s in ALL_STAGES)
         ):
             return "xobject_xmp_purged_by_gs_default"
         return "unexpected_xobject_xmp_behavior"
 
     if sid == "P9-PIX-CLIP-PATH-JPEG-META":
-        all3_meta = lambda st: (
-            st["raw_jpeg_com_canary"]
-            and st["raw_jpeg_xmp_canary"]
-            and st["raw_jpeg_exif_canary"]
-            and st["pdfimages_all_jpeg_com_canary"]
-            and st["pdfimages_all_jpeg_xmp_canary"]
-            and st["pdfimages_all_jpeg_exif_canary"]
-        )
         if (
-            all3_meta(src)
-            and all3_meta(qpdf_s)
-            and all3_meta(gs_def)
-            and (not gs_nopt["any_metadata_canary_present"])
-            and (not gs_img["any_metadata_canary_present"])
+            all3_jpeg_meta(src)
+            and all3_jpeg_meta(qpdf_s)
+            and all3_jpeg_meta(gs_def)
+            and (not flags["gs_pdfwrite_reencode_jpeg"][0])
+            and (not flags["gs_pdfimage24"][0])
             and src["pdfimages_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
             and qpdf_s["pdfimages_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
             and gs_def["pdfimages_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
             and gs_nopt["pdfimages_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
             and gs_img["pdfimages_crimson_pixels"] == 0
             and gs_img["raw_image_stream_crimson_pixels"] == 0
-            and (not gs_img["any_leak_present"])
+            and (not flags["gs_pdfimage24"][2])
         ):
             return "compound_meta_purged_by_reencode_pixels_only_by_raster"
         return "unexpected_compound_clip_jpeg_behavior"
 
+    # All remaining scenarios have zero metadata canaries across all 5 stages.
+    if any(flags[s][0] for s in ALL_STAGES):
+        return "unexpected_spurious_metadata_canary"
+
     if sid == "P9-BLIND-OCG-LAYER-OFF":
         if (
             all(stages[s]["pdfimages_crimson_pixels"] == 0 for s in ALL_STAGES)
+            and all(stages[s]["pdfimages_count"] == 0 for s in ("source", "qpdf", "gs_pdfwrite_default", "gs_pdfwrite_reencode_jpeg"))
             and src["raw_image_stream_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
             and qpdf_s["raw_image_stream_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
             and gs_def["raw_image_stream_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
             and gs_nopt["raw_image_stream_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
             and gs_img["raw_image_stream_crimson_pixels"] == 0
-            and (not gs_img["any_leak_present"])
+            and (not flags["gs_pdfimage24"][2])
         ):
             return "pdfimages_blindspot_survives_pdfwrite_purged_by_raster"
         return "unexpected_ocg_blindspot_behavior"
@@ -1375,16 +1540,15 @@ def classify_scenario_outcome(spec: dict[str, object], stages: dict[str, dict[st
     if sid == "P9-BLIND-ORPHAN-XOBJECT":
         if (
             all(stages[s]["pdfimages_crimson_pixels"] == 0 for s in ALL_STAGES)
-            and src["pdfimages_count"] == 0
-            and qpdf_s["pdfimages_count"] == 0
+            and all(stages[s]["pdfimages_count"] == 0 for s in ("source", "qpdf", "gs_pdfwrite_default", "gs_pdfwrite_reencode_jpeg"))
             and src["raw_image_stream_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
             and qpdf_s["raw_image_stream_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
             and gs_def["raw_image_stream_crimson_pixels"] == 0
             and gs_nopt["raw_image_stream_crimson_pixels"] == 0
             and gs_img["raw_image_stream_crimson_pixels"] == 0
-            and (not gs_def["any_leak_present"])
-            and (not gs_nopt["any_leak_present"])
-            and (not gs_img["any_leak_present"])
+            and (not flags["gs_pdfwrite_default"][2])
+            and (not flags["gs_pdfwrite_reencode_jpeg"][2])
+            and (not flags["gs_pdfimage24"][2])
         ):
             return "pdfimages_blindspot_gc_by_gs_pdfwrite"
         return "unexpected_orphan_blindspot_behavior"
@@ -1395,16 +1559,20 @@ def classify_scenario_outcome(spec: dict[str, object], stages: dict[str, dict[st
         and qpdf_s["pdfimages_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
         and gs_def["pdfimages_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
         and gs_nopt["pdfimages_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
+        and src["raw_image_stream_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
+        and qpdf_s["raw_image_stream_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
+        and gs_def["raw_image_stream_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
+        and gs_nopt["raw_image_stream_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
         and gs_img["pdfimages_crimson_pixels"] == 0
         and gs_img["raw_image_stream_crimson_pixels"] == 0
-        and (not gs_img["any_leak_present"])
+        and (not flags["gs_pdfimage24"][2])
     ):
         return "hidden_pixels_survive_pdfwrite_purged_by_raster"
     return "unexpected_pixel_concealment_behavior"
 
 
 def compute_summary(scenarios: list[dict[str, object]]) -> dict[str, object]:
-    """Compute all aggregate counts dynamically from per-scenario stage data."""
+    """Compute all aggregate counts dynamically from raw per-scenario stage metrics."""
     group_counts = {g: 0 for g in EXPECTED_GROUP_COUNTS}
     for sc in scenarios:
         g = sc["group"]
@@ -1426,8 +1594,11 @@ def compute_summary(scenarios: list[dict[str, object]]) -> dict[str, object]:
         if spec is not None and classify_scenario_outcome(spec, sc["stages"]) == sc["expected_outcome"]:
             expected_matches += 1
 
-    def _leak_count(items: list[dict[str, object]], stage: str, key: str = "any_leak_present") -> int:
-        return sum(1 for sc in items if sc["stages"][stage][key])
+    def _stage_flag(sc: dict[str, object], stage: str, idx: int) -> bool:
+        return _derive_stage_flags(sc["stages"][stage], sc["id"] == "P9-CTRL-VISIBLE-CRIMSON-IMAGE")[idx]
+
+    def _leak_count(items: list[dict[str, object]], stage: str, flag_idx: int = 2) -> int:
+        return sum(1 for sc in items if _stage_flag(sc, stage, flag_idx))
 
     clean_ctrl = next((sc for sc in scenarios if sc["id"] == "P9-CTRL-CLEAN-VISIBLE-IMAGE"), None)
     vis_ctrl = next((sc for sc in scenarios if sc["id"] == "P9-CTRL-VISIBLE-CRIMSON-IMAGE"), None)
@@ -1440,7 +1611,11 @@ def compute_summary(scenarios: list[dict[str, object]]) -> dict[str, object]:
         "expected_outcome_matches": expected_matches,
         "all_scenarios_match_expected": expected_matches == len(scenarios) == EXPECTED_TOTAL_SCENARIOS,
         "clean_control_zero_false_positives": bool(
-            clean_ctrl is not None and all(not clean_ctrl["stages"][s]["any_leak_present"] for s in ALL_STAGES)
+            clean_ctrl is not None
+            and all(
+                (not _stage_flag(clean_ctrl, s, 2)) and clean_ctrl["stages"][s]["render_crimson_pixels"] == 0
+                for s in ALL_STAGES
+            )
         ),
         "positive_visual_control_detected_all_stages": bool(
             vis_ctrl is not None
@@ -1451,33 +1626,25 @@ def compute_summary(scenarios: list[dict[str, object]]) -> dict[str, object]:
             for sc in leak_scenarios
             if all(sc["stages"][s]["render_crimson_pixels"] == 0 for s in ALL_STAGES)
         ),
-        "leak_qpdf_surviving_count": _leak_count(leak_scenarios, "qpdf"),
-        "leak_gs_pdfwrite_default_surviving_count": _leak_count(leak_scenarios, "gs_pdfwrite_default"),
-        "leak_gs_pdfwrite_reencode_jpeg_surviving_count": _leak_count(leak_scenarios, "gs_pdfwrite_reencode_jpeg"),
-        "leak_gs_pdfimage24_surviving_count": _leak_count(leak_scenarios, "gs_pdfimage24"),
+        "leak_qpdf_surviving_count": _leak_count(leak_scenarios, "qpdf", 2),
+        "leak_gs_pdfwrite_default_surviving_count": _leak_count(leak_scenarios, "gs_pdfwrite_default", 2),
+        "leak_gs_pdfwrite_reencode_jpeg_surviving_count": _leak_count(leak_scenarios, "gs_pdfwrite_reencode_jpeg", 2),
+        "leak_gs_pdfimage24_surviving_count": _leak_count(leak_scenarios, "gs_pdfimage24", 2),
         "jpeg_meta_total_count": len(jpeg_meta_scenarios),
-        "jpeg_meta_qpdf_leaking_count": _leak_count(
-            jpeg_meta_scenarios, "qpdf", "any_metadata_canary_present"
-        ),
-        "jpeg_meta_gs_pdfwrite_default_leaking_count": _leak_count(
-            jpeg_meta_scenarios, "gs_pdfwrite_default", "any_metadata_canary_present"
-        ),
+        "jpeg_meta_qpdf_leaking_count": _leak_count(jpeg_meta_scenarios, "qpdf", 0),
+        "jpeg_meta_gs_pdfwrite_default_leaking_count": _leak_count(jpeg_meta_scenarios, "gs_pdfwrite_default", 0),
         "jpeg_meta_gs_pdfwrite_reencode_jpeg_leaking_count": _leak_count(
-            jpeg_meta_scenarios, "gs_pdfwrite_reencode_jpeg", "any_metadata_canary_present"
+            jpeg_meta_scenarios, "gs_pdfwrite_reencode_jpeg", 0
         ),
-        "jpeg_meta_gs_pdfimage24_leaking_count": _leak_count(
-            jpeg_meta_scenarios, "gs_pdfimage24", "any_metadata_canary_present"
-        ),
-        "hidden_pixel_qpdf_surviving_count": _leak_count(pixel_leak_scenarios, "qpdf", "any_hidden_pixel_present"),
+        "jpeg_meta_gs_pdfimage24_leaking_count": _leak_count(jpeg_meta_scenarios, "gs_pdfimage24", 0),
+        "hidden_pixel_qpdf_surviving_count": _leak_count(pixel_leak_scenarios, "qpdf", 1),
         "hidden_pixel_gs_pdfwrite_default_surviving_count": _leak_count(
-            pixel_leak_scenarios, "gs_pdfwrite_default", "any_hidden_pixel_present"
+            pixel_leak_scenarios, "gs_pdfwrite_default", 1
         ),
         "hidden_pixel_gs_pdfwrite_reencode_jpeg_surviving_count": _leak_count(
-            pixel_leak_scenarios, "gs_pdfwrite_reencode_jpeg", "any_hidden_pixel_present"
+            pixel_leak_scenarios, "gs_pdfwrite_reencode_jpeg", 1
         ),
-        "hidden_pixel_gs_pdfimage24_surviving_count": _leak_count(
-            pixel_leak_scenarios, "gs_pdfimage24", "any_hidden_pixel_present"
-        ),
+        "hidden_pixel_gs_pdfimage24_surviving_count": _leak_count(pixel_leak_scenarios, "gs_pdfimage24", 1),
         "pdfimages_blindspot_source_missed_by_pdfimages_count": sum(
             1
             for sc in blindspot_scenarios
@@ -1487,7 +1654,7 @@ def compute_summary(scenarios: list[dict[str, object]]) -> dict[str, object]:
         "pdfimages_blindspot_gs_pdfwrite_still_surviving_count": sum(
             1
             for sc in blindspot_scenarios
-            if sc["stages"]["gs_pdfwrite_default"]["any_hidden_pixel_present"]
+            if _stage_flag(sc, "gs_pdfwrite_default", 1) or _stage_flag(sc, "gs_pdfwrite_reencode_jpeg", 1)
         ),
         "vector_text_preserved_qpdf_count": sum(
             1 for sc in scenarios if sc["stages"]["qpdf"]["visible_text_preserved"]
@@ -1573,12 +1740,16 @@ def run_study() -> dict[str, object]:
 def _fmt_stage_cell(sc: dict[str, object], stage: str) -> str:
     st = sc["stages"][stage]
     sid = sc["id"]
-    if sid == "P9-CTRL-CLEAN-VISIBLE-IMAGE":
-        return "CLEAN" if not st["any_leak_present"] else "FP"
-    if sid == "P9-CTRL-VISIBLE-CRIMSON-IMAGE":
-        return f"VIS ({st['render_crimson_pixels']:,} px)"
+    is_vis_ctrl = sid == "P9-CTRL-VISIBLE-CRIMSON-IMAGE"
+    any_meta, any_hidden_pix, _any_leak = _derive_stage_flags(st, is_vis_ctrl)
+
     tags: list[str] = []
-    if st["any_metadata_canary_present"]:
+    if is_vis_ctrl:
+        tags.append(f"VIS ({st['render_crimson_pixels']:,} px)")
+    elif st["render_crimson_pixels"] > 0:
+        tags.append(f"VIS ({st['render_crimson_pixels']:,} px)")
+
+    if any_meta:
         m_parts: list[str] = []
         if st["raw_jpeg_com_canary"] or st["pdfimages_all_jpeg_com_canary"]:
             m_parts.append("COM")
@@ -1589,53 +1760,92 @@ def _fmt_stage_cell(sc: dict[str, object], stage: str) -> str:
         if st["raw_xobject_xmp_canary"]:
             m_parts.append("ImgXMP")
         tags.append("META:" + "+".join(m_parts))
-    if st["any_hidden_pixel_present"]:
+
+    if any_hidden_pix:
         if st["pdfimages_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD:
             tags.append(f"PIX:{st['pdfimages_crimson_pixels']:,}")
         else:
             tags.append(f"RAW-ONLY:{st['raw_image_stream_crimson_pixels']:,}")
+
     return " + ".join(tags) if tags else "CLEAN"
 
 
 def render_markdown_report(report: dict[str, object]) -> str:
-    """Render deterministic Markdown report strictly from `scenarios` (never trusting stale summary)."""
+    """Render deterministic Markdown report strictly from raw `scenarios` metrics."""
     scenarios: list[dict[str, object]] = report["scenarios"]
     s = compute_summary(scenarios)
     env = report["environment"]
     gate_label = "PASS" if s["all_scenarios_match_expected"] else "FAIL"
+    n_sc = s["total_scenarios"]
+    n_pipes = len(PIPELINE_STAGES)
+    n_runs = n_sc * n_pipes
+    n_evals = n_sc * (n_pipes + 1)
 
     clean_ctrl = next((sc for sc in scenarios if sc["id"] == "P9-CTRL-CLEAN-VISIBLE-IMAGE"), None)
     size_line = ""
     if clean_ctrl is not None:
-        src_b = clean_ctrl["stages"]["source"]["output_bytes"]
-        q_b = clean_ctrl["stages"]["qpdf"]["output_bytes"]
-        gd_b = clean_ctrl["stages"]["gs_pdfwrite_default"]["output_bytes"]
-        gn_b = clean_ctrl["stages"]["gs_pdfwrite_reencode_jpeg"]["output_bytes"]
-        gi_b = clean_ctrl["stages"]["gs_pdfimage24"]["output_bytes"]
-        ratio = gi_b / src_b if src_b > 0 else 0.0
+        st_src = clean_ctrl["stages"]["source"]
+        st_q = clean_ctrl["stages"]["qpdf"]
+        st_gd = clean_ctrl["stages"]["gs_pdfwrite_default"]
+        st_gn = clean_ctrl["stages"]["gs_pdfwrite_reencode_jpeg"]
+        st_gi = clean_ctrl["stages"]["gs_pdfimage24"]
+        src_b = st_src["output_bytes"]
+        ratio = st_gi["output_bytes"] / src_b if src_b > 0 else 0.0
+        lbl = lambda st: "searchable" if st["visible_text_preserved"] else "not searchable"
+        gi_text_note = (
+            "vector text **lost**"
+            if not st_gi["visible_text_preserved"]
+            else "vector text preserved"
+        )
         size_line = (
             f"- **Searchability & File-Size Tradeoff (`P9-CTRL-CLEAN-VISIBLE-IMAGE`)**: "
-            f"`source` `{src_b:,} B` → `qpdf` `{q_b:,} B` (searchable) → "
-            f"`gs_pdfwrite_default` `{gd_b:,} B` (searchable) → "
-            f"`gs_pdfwrite_reencode_jpeg` `{gn_b:,} B` (searchable) → "
-            f"`gs_pdfimage24` `{gi_b:,} B` (`{ratio:.1f}x`, vector text **lost**: "
-            f"`{s['vector_text_preserved_gs_pdfimage24_count']}/{s['total_scenarios']}` searchable vs. "
-            f"`{s['vector_text_preserved_gs_pdfwrite_reencode_jpeg_count']}/{s['total_scenarios']}` under `gs_pdfwrite_reencode_jpeg`)."
+            f"`source` `{src_b:,} B` ({lbl(st_src)}) → `qpdf` `{st_q['output_bytes']:,} B` ({lbl(st_q)}) → "
+            f"`gs_pdfwrite_default` `{st_gd['output_bytes']:,} B` ({lbl(st_gd)}) → "
+            f"`gs_pdfwrite_reencode_jpeg` `{st_gn['output_bytes']:,} B` ({lbl(st_gn)}) → "
+            f"`gs_pdfimage24` `{st_gi['output_bytes']:,} B` (`{ratio:.1f}x`, {gi_text_note}: "
+            f"`{s['vector_text_preserved_gs_pdfimage24_count']}/{n_sc}` searchable vs. "
+            f"`{s['vector_text_preserved_gs_pdfwrite_reencode_jpeg_count']}/{n_sc}` under `gs_pdfwrite_reencode_jpeg`)."
+        )
+
+    raster_pix = s["hidden_pixel_gs_pdfimage24_surviving_count"]
+    pix_total = s["pixel_concealment_total_count"]
+    if raster_pix == 0:
+        raster_clause = f"and ONLY `gs -sDEVICE=pdfimage24 -dUseCropBox` achieves **`0/{pix_total}`**"
+    else:
+        raster_clause = f"and `gs -sDEVICE=pdfimage24 -dUseCropBox` retains **`{raster_pix}/{pix_total}`**"
+
+    blind_surviving_ids = [
+        f"`{sc['id']}`"
+        for sc in scenarios
+        if sc["group"] == "pdfimages_blindspots"
+        and (
+            _derive_stage_flags(sc["stages"]["gs_pdfwrite_default"], False)[1]
+            or _derive_stage_flags(sc["stages"]["gs_pdfwrite_reencode_jpeg"], False)[1]
+        )
+    ]
+    if blind_surviving_ids:
+        blind_gs_clause = (
+            f"and `{s['pdfimages_blindspot_gs_pdfwrite_still_surviving_count']}/{s['group_counts']['pdfimages_blindspots']}` "
+            f"({', '.join(blind_surviving_ids)}) survives even through `gs pdfwrite`!"
+        )
+    else:
+        blind_gs_clause = (
+            f"and `0/{s['group_counts']['pdfimages_blindspots']}` survive through `gs pdfwrite`."
         )
 
     lines: list[str] = [
         "# Phase 9: PDF Embedded-Image Forensics, Hidden Metadata/Pixel Concealment & Re-Encoding Hygiene Study",
         "",
-        "> **Scope**: 100% deterministic, zero-PII synthetic PDF 1.4 diagnostic corpus (`14` scenarios × `4` local CLI sanitization pipelines = `56` live pipeline runs + `14` sources = `70` evaluated PDFs), built strictly with Python 3.10+ standard library (including a pure-Python ISO/IEC 10918-1 baseline DCT JPEG encoder) and evaluated live with `qpdf`, Poppler (`pdfimages`, `pdftoppm`, `pdftotext`), and Ghostscript (`gs`). Vendor-neutral diagnostic study — not a commercial ranking.",
+        f"> **Scope**: 100% deterministic, zero-PII synthetic PDF 1.4 diagnostic corpus (`{n_sc}` scenarios × `{n_pipes}` local CLI sanitization pipelines = `{n_runs}` live pipeline runs + `{n_sc}` sources = `{n_evals}` evaluated PDFs), built strictly with Python 3.10+ standard library (including a pure-Python ISO/IEC 10918-1 baseline DCT JPEG encoder) and evaluated live with `qpdf`, Poppler (`pdfimages`, `pdftoppm`, `pdftotext`), and Ghostscript (`gs`). Vendor-neutral diagnostic study — not a commercial ranking.",
         "",
         "## 1. Executive Summary & Gate Status",
         "",
-        f"- **Gate Status**: **{s['expected_outcome_matches']}/{s['total_scenarios']}** (`{gate_label}`) scenarios matched expected empirical invariants.",
+        f"- **Gate Status**: **{s['expected_outcome_matches']}/{n_sc}** (`{gate_label}`) scenarios matched expected empirical invariants.",
         f"- **Visual Calibration Controls**: Clean control zero false positives = `{s['clean_control_zero_false_positives']}`; positive visible crimson control detected across all 5 stages (`>= {VISIBLE_CONTROL_PIXEL_THRESHOLD:,}` visible crimson pixels) = `{s['positive_visual_control_detected_all_stages']}`.",
         f"- **Zero Visible Crimson Pixels on All Leak Vectors**: `{s['leak_scenarios_zero_visible_crimson_all_stages']}/{s['leak_scenarios_count']}` leak scenarios render `0` visible crimson pixels under `pdftoppm -cropbox -r {RENDER_DPI}` across all 5 stages.",
-        f"- **Ghostscript Default JPEG Pass-Through Trap**: Default `gs -sDEVICE=pdfwrite` (`PassThroughJPEGImages=true`) leaks embedded JPEG `COM` + `APP1 XMP` + `APP1 EXIF` on **`{s['jpeg_meta_gs_pdfwrite_default_leaking_count']}/{s['jpeg_meta_total_count']}`** JPEG-metadata scenarios (while stripping PDF-level Image `/Metadata` XMP!). Adding `-dPassThroughJPEGImages=false` drops JPEG metadata leaks to **`{s['jpeg_meta_gs_pdfwrite_reencode_jpeg_leaking_count']}/{s['jpeg_meta_total_count']}`** while keeping `{s['vector_text_preserved_gs_pdfwrite_reencode_jpeg_count']}/{s['total_scenarios']}` PDFs text-searchable.",
-        f"- **Hidden-Pixel Concealment Survival (`{s['pixel_concealment_total_count']}` vectors)**: `qpdf` retains **`{s['hidden_pixel_qpdf_surviving_count']}/{s['pixel_concealment_total_count']}`**, default `gs pdfwrite` retains **`{s['hidden_pixel_gs_pdfwrite_default_surviving_count']}/{s['pixel_concealment_total_count']}`**, hardened `gs -dPassThroughJPEGImages=false` retains **`{s['hidden_pixel_gs_pdfwrite_reencode_jpeg_surviving_count']}/{s['pixel_concealment_total_count']}`** (proving JPEG re-encoding alone does NOT crop `W n` clipped-off pixels, `/CropBox` margins, `/SMask` masks, `/ca 0`, white-box covers, off-`/MediaBox` images, or `/OCG` `/OFF` layers), and ONLY `gs -sDEVICE=pdfimage24 -dUseCropBox` achieves **`{s['hidden_pixel_gs_pdfimage24_surviving_count']}/{s['pixel_concealment_total_count']}`**.",
-        f"- **Poppler `pdfimages` Blind Spots**: `{s['pdfimages_blindspot_source_missed_by_pdfimages_count']}/{s['group_counts']['pdfimages_blindspots']}` vectors (`P9-BLIND-OCG-LAYER-OFF` and `P9-BLIND-ORPHAN-XOBJECT`) report **`0` crimson pixels in `pdfimages`** on the source PDF despite carrying intact `2,048`-pixel RGB payloads detectable via uncompressed PDF stream forensics — and `{s['pdfimages_blindspot_gs_pdfwrite_still_surviving_count']}/{s['group_counts']['pdfimages_blindspots']}` (`P9-BLIND-OCG-LAYER-OFF`) survives even through `gs pdfwrite`!",
+        f"- **Ghostscript Default JPEG Pass-Through Trap**: Default `gs -sDEVICE=pdfwrite` (`PassThroughJPEGImages=true`) leaks embedded JPEG `COM` + `APP1 XMP` + `APP1 EXIF` on **`{s['jpeg_meta_gs_pdfwrite_default_leaking_count']}/{s['jpeg_meta_total_count']}`** JPEG-metadata scenarios (while stripping PDF-level Image `/Metadata` XMP!). Adding `-dPassThroughJPEGImages=false` drops JPEG metadata leaks to **`{s['jpeg_meta_gs_pdfwrite_reencode_jpeg_leaking_count']}/{s['jpeg_meta_total_count']}`** while keeping `{s['vector_text_preserved_gs_pdfwrite_reencode_jpeg_count']}/{n_sc}` PDFs text-searchable.",
+        f"- **Hidden-Pixel Concealment Survival (`{pix_total}` vectors)**: `qpdf` retains **`{s['hidden_pixel_qpdf_surviving_count']}/{pix_total}`**, default `gs pdfwrite` retains **`{s['hidden_pixel_gs_pdfwrite_default_surviving_count']}/{pix_total}`**, hardened `gs -dPassThroughJPEGImages=false` retains **`{s['hidden_pixel_gs_pdfwrite_reencode_jpeg_surviving_count']}/{pix_total}`** (proving JPEG re-encoding alone does NOT crop `W n` clipped-off pixels, `/CropBox` margins, `/SMask` masks, `/ca 0`, white-box covers, off-`/MediaBox` images, or `/OCG` `/OFF` layers), {raster_clause}.",
+        f"- **Poppler `pdfimages` Blind Spots**: `{s['pdfimages_blindspot_source_missed_by_pdfimages_count']}/{s['group_counts']['pdfimages_blindspots']}` vectors (`P9-BLIND-OCG-LAYER-OFF` and `P9-BLIND-ORPHAN-XOBJECT`) report **`0` crimson pixels in `pdfimages`** on the source PDF despite carrying intact `2,048`-pixel RGB payloads detectable via uncompressed PDF stream forensics — {blind_gs_clause}",
     ]
     if size_line:
         lines.append(size_line)
@@ -1646,17 +1856,17 @@ def render_markdown_report(report: dict[str, object]) -> str:
         "",
         "| Pipeline | Command Profile | Leak Vectors Surviving (`/{lc}`) | Hidden-Pixel Vectors Surviving (`/{pc}`) | JPEG Metadata Leaks (`/{jc}`) | Searchable Vector Text (`/{tc}`) |".format(
             lc=s["leak_scenarios_count"],
-            pc=s["pixel_concealment_total_count"],
+            pc=pix_total,
             jc=s["jpeg_meta_total_count"],
-            tc=s["total_scenarios"],
+            tc=n_sc,
         ),
         "| --- | --- | :---: | :---: | :---: | :---: |",
-        f"| `qpdf` | `qpdf --object-streams=disable` | `{s['leak_qpdf_surviving_count']}/{s['leak_scenarios_count']}` | `{s['hidden_pixel_qpdf_surviving_count']}/{s['pixel_concealment_total_count']}` | `{s['jpeg_meta_qpdf_leaking_count']}/{s['jpeg_meta_total_count']}` | `{s['vector_text_preserved_qpdf_count']}/{s['total_scenarios']}` |",
-        f"| `gs_pdfwrite_default` | `gs -sDEVICE=pdfwrite` (default `PassThroughJPEGImages=true`) | `{s['leak_gs_pdfwrite_default_surviving_count']}/{s['leak_scenarios_count']}` | `{s['hidden_pixel_gs_pdfwrite_default_surviving_count']}/{s['pixel_concealment_total_count']}` | `{s['jpeg_meta_gs_pdfwrite_default_leaking_count']}/{s['jpeg_meta_total_count']}` | `{s['vector_text_preserved_gs_pdfwrite_default_count']}/{s['total_scenarios']}` |",
-        f"| `gs_pdfwrite_reencode_jpeg` | `gs -sDEVICE=pdfwrite -dPassThroughJPEGImages=false` | `{s['leak_gs_pdfwrite_reencode_jpeg_surviving_count']}/{s['leak_scenarios_count']}` | `{s['hidden_pixel_gs_pdfwrite_reencode_jpeg_surviving_count']}/{s['pixel_concealment_total_count']}` | `{s['jpeg_meta_gs_pdfwrite_reencode_jpeg_leaking_count']}/{s['jpeg_meta_total_count']}` | `{s['vector_text_preserved_gs_pdfwrite_reencode_jpeg_count']}/{s['total_scenarios']}` |",
-        f"| `gs_pdfimage24` | `gs -sDEVICE=pdfimage24 -dUseCropBox -r{RENDER_DPI}` | `{s['leak_gs_pdfimage24_surviving_count']}/{s['leak_scenarios_count']}` | `{s['hidden_pixel_gs_pdfimage24_surviving_count']}/{s['pixel_concealment_total_count']}` | `{s['jpeg_meta_gs_pdfimage24_leaking_count']}/{s['jpeg_meta_total_count']}` | `{s['vector_text_preserved_gs_pdfimage24_count']}/{s['total_scenarios']}` |",
+        f"| `qpdf` | `qpdf --object-streams=disable` | `{s['leak_qpdf_surviving_count']}/{s['leak_scenarios_count']}` | `{s['hidden_pixel_qpdf_surviving_count']}/{pix_total}` | `{s['jpeg_meta_qpdf_leaking_count']}/{s['jpeg_meta_total_count']}` | `{s['vector_text_preserved_qpdf_count']}/{n_sc}` |",
+        f"| `gs_pdfwrite_default` | `gs -sDEVICE=pdfwrite` (default `PassThroughJPEGImages=true`) | `{s['leak_gs_pdfwrite_default_surviving_count']}/{s['leak_scenarios_count']}` | `{s['hidden_pixel_gs_pdfwrite_default_surviving_count']}/{pix_total}` | `{s['jpeg_meta_gs_pdfwrite_default_leaking_count']}/{s['jpeg_meta_total_count']}` | `{s['vector_text_preserved_gs_pdfwrite_default_count']}/{n_sc}` |",
+        f"| `gs_pdfwrite_reencode_jpeg` | `gs -sDEVICE=pdfwrite -dPassThroughJPEGImages=false` | `{s['leak_gs_pdfwrite_reencode_jpeg_surviving_count']}/{s['leak_scenarios_count']}` | `{s['hidden_pixel_gs_pdfwrite_reencode_jpeg_surviving_count']}/{pix_total}` | `{s['jpeg_meta_gs_pdfwrite_reencode_jpeg_leaking_count']}/{s['jpeg_meta_total_count']}` | `{s['vector_text_preserved_gs_pdfwrite_reencode_jpeg_count']}/{n_sc}` |",
+        f"| `gs_pdfimage24` | `gs -sDEVICE=pdfimage24 -dUseCropBox -r{RENDER_DPI}` | `{s['leak_gs_pdfimage24_surviving_count']}/{s['leak_scenarios_count']}` | `{raster_pix}/{pix_total}` | `{s['jpeg_meta_gs_pdfimage24_leaking_count']}/{s['jpeg_meta_total_count']}` | `{s['vector_text_preserved_gs_pdfimage24_count']}/{n_sc}` |",
         "",
-        "## 3. Scenario-by-Scenario Forensic Matrix (`14` Scenarios)",
+        f"## 3. Scenario-by-Scenario Forensic Matrix (`{n_sc}` Scenarios)",
         "",
         "| ID | Group | Source | `qpdf` | `gs pdfwrite` (default) | `gs pdfwrite` (`PassThroughJPEG=false`) | `gs pdfimage24` | Gate |",
         "| --- | --- | --- | --- | --- | --- | --- | :---: |",
@@ -1733,7 +1943,7 @@ def verify_committed_artifacts(
         raise ValueError("Invalid environment dictionary keys")
     for k in REQUIRED_ENV_KEYS:
         v = env[k]
-        if not isinstance(v, str) or not v.strip() or "\n" in v or "\r" in v:
+        if not isinstance(v, str) or not v.strip() or "\n" in v or "\r" in v or "`" in v:
             raise ValueError(f"Invalid single-line environment string for {k!r}")
 
     expected_cal = {
@@ -1847,31 +2057,28 @@ def verify_committed_artifacts(
                 raise ValueError(f"{sid}.source.output_bytes must equal source_bytes")
             if st["non_white_render_pixels"] > max_render_px or st["render_crimson_pixels"] > st["non_white_render_pixels"]:
                 raise ValueError(f"{sid}.{st_name}: impossible render pixel bounds")
-            if st["pdfimages_count"] == 0 and st["pdfimages_crimson_pixels"] > 0:
-                raise ValueError(f"{sid}.{st_name}: pdfimages_crimson_pixels > 0 with pdfimages_count == 0")
-            if st["raw_image_xobject_count"] == 0 and st["raw_image_stream_crimson_pixels"] > 0:
-                raise ValueError(f"{sid}.{st_name}: raw_image_stream_crimson_pixels > 0 with raw_image_xobject_count == 0")
+            if st["pdfimages_count"] == 0 and (
+                st["pdfimages_crimson_pixels"] > 0
+                or st["pdfimages_all_jpeg_com_canary"]
+                or st["pdfimages_all_jpeg_xmp_canary"]
+                or st["pdfimages_all_jpeg_exif_canary"]
+            ):
+                raise ValueError(f"{sid}.{st_name}: pdfimages pixels/canaries present with pdfimages_count == 0")
+            if st["raw_image_xobject_count"] == 0 and (
+                st["raw_image_stream_crimson_pixels"] > 0
+                or st["raw_jpeg_com_canary"]
+                or st["raw_jpeg_xmp_canary"]
+                or st["raw_jpeg_exif_canary"]
+                or st["pdfimages_count"] > 0
+            ):
+                raise ValueError(f"{sid}.{st_name}: raw image stream/JPEG metrics present with raw_image_xobject_count == 0")
 
-            exp_meta = any((
-                st["pdfimages_all_jpeg_com_canary"],
-                st["pdfimages_all_jpeg_xmp_canary"],
-                st["pdfimages_all_jpeg_exif_canary"],
-                st["raw_jpeg_com_canary"],
-                st["raw_jpeg_xmp_canary"],
-                st["raw_jpeg_exif_canary"],
-                st["raw_xobject_xmp_canary"],
-            ))
+            exp_meta, exp_pix, exp_leak = _derive_stage_flags(st, is_vis_ctrl)
             if st["any_metadata_canary_present"] is not exp_meta:
                 raise ValueError(f"{sid}.{st_name}.any_metadata_canary_present inconsistent")
-
-            exp_pix = (not is_vis_ctrl) and (
-                st["pdfimages_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
-                or st["raw_image_stream_crimson_pixels"] >= HIDDEN_PIXEL_THRESHOLD
-            )
             if st["any_hidden_pixel_present"] is not exp_pix:
                 raise ValueError(f"{sid}.{st_name}.any_hidden_pixel_present inconsistent")
-
-            if st["any_leak_present"] is not (exp_meta or exp_pix):
+            if st["any_leak_present"] is not exp_leak:
                 raise ValueError(f"{sid}.{st_name}.any_leak_present inconsistent")
 
         recomputed_outcome = classify_scenario_outcome(spec, stages)
