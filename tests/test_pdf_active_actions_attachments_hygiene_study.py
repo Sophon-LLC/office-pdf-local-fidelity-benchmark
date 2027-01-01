@@ -64,6 +64,22 @@ class TestPhase13PdfActiveActionsAttachmentsHygiene(unittest.TestCase):
             b"1 0 obj\n<< /A << /JS (app.alert\\('X'\\)) /S /JavaScript >> "
             b"/Pages 2 0 R /Type /Catalog >>\nendobj\n"
         )
+        rewritten_single_line = (
+            b"1 0 obj << /Type /Catalog /Pages 2 0 R /A << /S /JavaScript /JS (ok) >> >> endobj\n"
+        )
+        rewritten_indirect = (
+            b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /A 9 0 R >>\nendobj\n"
+            b"9 0 obj\n<< /S /JavaScript /JS (indirect) >>\nendobj\n"
+        )
+        non_js_a_plus_names_js = (
+            b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /A << /S /URI /URI (https://example.invalid) >> "
+            b"/Names << /JavaScript << /Names [(init) << /S /JavaScript /JS (x) >>] >> >> >>\nendobj\n"
+        )
+        non_js_indirect_a_plus_aa = (
+            b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /A 9 0 R "
+            b"/AA << /WC << /S /JavaScript /JS (x) >> >> >>\nendobj\n"
+            b"9 0 obj\n<< /S /URI /URI (https://example.invalid) >>\nendobj\n"
+        )
         orig_openaction = (
             b"1 0 obj\n<< /OpenAction << /S /JavaScript /JS (x) >> "
             b"/Pages 2 0 R /Type /Catalog >>\nendobj\n"
@@ -72,6 +88,10 @@ class TestPhase13PdfActiveActionsAttachmentsHygiene(unittest.TestCase):
             b"6 0 obj\n<< /Type /Annot /A << /S /JavaScript /JS (x) >> >>\nendobj\n"
         )
         self.assertTrue(p13._detect_catalog_action_rewritten_as_a(rewritten))
+        self.assertTrue(p13._detect_catalog_action_rewritten_as_a(rewritten_single_line))
+        self.assertTrue(p13._detect_catalog_action_rewritten_as_a(rewritten_indirect))
+        self.assertFalse(p13._detect_catalog_action_rewritten_as_a(non_js_a_plus_names_js))
+        self.assertFalse(p13._detect_catalog_action_rewritten_as_a(non_js_indirect_a_plus_aa))
         self.assertFalse(p13._detect_catalog_action_rewritten_as_a(orig_openaction))
         self.assertFalse(p13._detect_catalog_action_rewritten_as_a(non_catalog))
 
@@ -121,6 +141,18 @@ class TestPhase13PdfActiveActionsAttachmentsHygiene(unittest.TestCase):
         md2 = p13.render_markdown_report(mut2)
         self.assertIn("Purges All Active Threats & Attachments", md2)
         self.assertNotIn("Still Leaks Catalog Actions & Embedded Files", md2)
+        self.assertNotIn("only full rasterization", md2)
+
+        mut2b = copy.deepcopy(mut2)
+        for sc in mut2b["scenarios"]:
+            sc["stages"]["gs_pdfwrite_default"]["hidden_canary_leaked"] = False
+            sc["stages"]["gs_pdfwrite_default"]["canary_tokens_in_raw_or_streams"] = []
+            sc["stages"]["gs_pdfwrite_default"]["catalog_action_rewritten_as_a"] = False
+            sc["stages"]["gs_pdfwrite_default"]["pdfdetach_embedded_file_count"] = 0
+        mut2b["summary"] = p13.compute_summary(mut2b["scenarios"])
+        md2b = p13.render_markdown_report(mut2b)
+        self.assertIn("Default Ghostscript `pdfwrite` Purges All Active Threats & Attachments", md2b)
+        self.assertNotIn("Default Ghostscript `pdfwrite` Preserves", md2b)
 
         mut3 = copy.deepcopy(report)
         mut3["scenarios"] = [sc for sc in mut3["scenarios"] if sc["scenario_id"] != "P13-EMBED-CATALOG-AF"]
@@ -156,10 +188,15 @@ class TestPhase13PdfActiveActionsAttachmentsHygiene(unittest.TestCase):
         t2["scenarios"][1]["stages"]["qpdf"]["diff_pixels_vs_clean"] = 50000
         assert_rejected(t2)
 
-        # 3. Triangle inequality |ink - base_ink| > diff_px
+        # 3. Triangle inequality |ink - base_ink| > diff_px + blank-page tampering on visible control
         t3 = copy.deepcopy(base_report)
         t3["scenarios"][1]["stages"]["qpdf"]["ink_pixels"] += 10000
         assert_rejected(t3)
+        t3b = copy.deepcopy(base_report)
+        base_qpdf_ink = t3b["calibration"]["clean_base_ink_pixels_by_stage"]["qpdf"]
+        t3b["scenarios"][1]["stages"]["qpdf"]["ink_pixels"] = 0
+        t3b["scenarios"][1]["stages"]["qpdf"]["diff_pixels_vs_clean"] = base_qpdf_ink
+        assert_rejected(t3b)
 
         # 4. Non-list canary field & duplicate canary token
         t4 = copy.deepcopy(base_report)

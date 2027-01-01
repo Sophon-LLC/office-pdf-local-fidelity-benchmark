@@ -56,11 +56,8 @@ _HEX_TOKEN_RE = re.compile(rb"<([0-9A-Fa-f \t\r\n\x0c]+)>")
 _STREAM_START_RE = re.compile(rb"stream\r?\n")
 _ENDSTREAM_RE = re.compile(rb"(?:\r?\n)?endstream")
 _PDFDETACH_COUNT_RE = re.compile(r"^(\d+)\s+embedded\s+files?\b", re.IGNORECASE)
-_CATALOG_OBJ_RE = re.compile(rb"(?:^|\r?\n)\d+\s+0\s+obj\b(.*?)\r?\nendobj\b", re.DOTALL)
-_TYPE_CATALOG_RE = re.compile(rb"/Type\s*/Catalog\b")
-_OPENACTION_KEY_RE = re.compile(rb"/OpenAction\b")
-_CATALOG_A_KEY_RE = re.compile(rb"/A(?:\s*<<|\s+\d+\s+0\s+R\b)")
-_S_JS_RE = re.compile(rb"/S\s*/JavaScript\b")
+_OBJ_RE = re.compile(rb"(?:^|[\r\n])\s*(\d+)\s+0\s+obj\b(.*?)\sendobj\b", re.DOTALL)
+_INDIRECT_REF_RE = re.compile(rb"^\s*(\d+)\s+0\s+R\b")
 
 
 @dataclass(frozen=True)
@@ -381,13 +378,158 @@ def parse_pdfdetach_count(stdout: str) -> int:
     return int(m.group(1))
 
 
+def _skip_pdf_literal_string(blob: bytes, pos: int) -> int:
+    """Advance past a balanced PDF literal string starting at '('."""
+    depth = 1
+    i = pos + 1
+    n = len(blob)
+    while i < n and depth > 0:
+        b = blob[i]
+        if b == 0x5C:  # backslash escape
+            i += 2
+            continue
+        if b == 0x28:  # '('
+            depth += 1
+        elif b == 0x29:  # ')'
+            depth -= 1
+        i += 1
+    return i
+
+
+def _extract_balanced_dict(blob: bytes, start: int) -> tuple[bytes, int] | None:
+    """Extract a balanced << ... >> PDF dictionary starting at `start`."""
+    if blob[start : start + 2] != b"<<":
+        return None
+    depth = 0
+    i = start
+    n = len(blob)
+    while i < n:
+        if blob[i] == 0x28:  # '('
+            i = _skip_pdf_literal_string(blob, i)
+            continue
+        if blob[i : i + 2] == b"<<":
+            depth += 1
+            i += 2
+            continue
+        if blob[i : i + 2] == b">>":
+            depth -= 1
+            i += 2
+            if depth == 0:
+                return blob[start:i], i
+            continue
+        i += 1
+    return None
+
+
+def _top_level_dict_entries(dict_bytes: bytes) -> dict[bytes, bytes]:
+    """Return top-level /Name -> raw value slices for a balanced << ... >> dictionary."""
+    entries: dict[bytes, bytes] = {}
+    if not (dict_bytes.startswith(b"<<") and dict_bytes.endswith(b">>")):
+        return entries
+    i = 2
+    end = len(dict_bytes) - 2
+    ws = b" \t\r\n\x0c\x00"
+    delim = ws + b"<>[]()/% "
+
+    def _skip_ws_and_comments(pos: int) -> int:
+        while pos < end:
+            if dict_bytes[pos] in ws:
+                pos += 1
+            elif dict_bytes[pos] == 0x25:  # '%' comment
+                while pos < end and dict_bytes[pos] not in b"\r\n":
+                    pos += 1
+            else:
+                break
+        return pos
+
+    def _scan_value(pos: int) -> tuple[bytes, int]:
+        pos = _skip_ws_and_comments(pos)
+        if pos >= end:
+            return b"", pos
+        if dict_bytes[pos : pos + 2] == b"<<":
+            res = _extract_balanced_dict(dict_bytes, pos)
+            if res is not None:
+                return res
+            return dict_bytes[pos:end], end
+        if dict_bytes[pos] == 0x28:  # '('
+            nxt = _skip_pdf_literal_string(dict_bytes, pos)
+            return dict_bytes[pos:nxt], nxt
+        if dict_bytes[pos] == 0x5B:  # '['
+            depth = 1
+            j = pos + 1
+            while j < end and depth > 0:
+                if dict_bytes[j] == 0x28:
+                    j = _skip_pdf_literal_string(dict_bytes, j)
+                    continue
+                if dict_bytes[j] == 0x5B:
+                    depth += 1
+                elif dict_bytes[j] == 0x5D:
+                    depth -= 1
+                j += 1
+            return dict_bytes[pos:j], j
+        if dict_bytes[pos] == 0x3C:  # '<hex>'
+            j = dict_bytes.find(b">", pos + 1, end)
+            nxt = end if j == -1 else j + 1
+            return dict_bytes[pos:nxt], nxt
+        # Indirect ref `N G R` or scalar token
+        m_ref = _INDIRECT_REF_RE.match(dict_bytes[pos:end])
+        if m_ref:
+            nxt = pos + m_ref.end()
+            return dict_bytes[pos:nxt], nxt
+        j = pos + 1 if dict_bytes[pos] == 0x2F else pos
+        while j < end and dict_bytes[j] not in delim:
+            j += 1
+        return dict_bytes[pos:j], j
+
+    while i < end:
+        i = _skip_ws_and_comments(i)
+        if i >= end or dict_bytes[i] != 0x2F:  # '/'
+            break
+        k_start = i
+        i += 1
+        while i < end and dict_bytes[i] not in delim:
+            i += 1
+        key = dict_bytes[k_start:i]
+        val, i = _scan_value(i)
+        entries[key] = val
+    return entries
+
+
 def _detect_catalog_action_rewritten_as_a(uncompressed_pdf: bytes) -> bool:
-    """Return True if a /Type /Catalog object carries non-standard /A << ... /S /JavaScript >> without /OpenAction."""
-    for m in _CATALOG_OBJ_RE.finditer(uncompressed_pdf):
-        body = m.group(1)
-        if _TYPE_CATALOG_RE.search(body) and not _OPENACTION_KEY_RE.search(body):
-            if _CATALOG_A_KEY_RE.search(body) and _S_JS_RE.search(body):
-                return True
+    """Return True if a /Type /Catalog object carries non-standard top-level /A -> /S /JavaScript without /OpenAction."""
+    obj_map: dict[int, bytes] = {}
+    for m in _OBJ_RE.finditer(uncompressed_pdf):
+        obj_map[int(m.group(1))] = m.group(2)
+
+    for body in obj_map.values():
+        dict_start = body.find(b"<<")
+        if dict_start == -1:
+            continue
+        extracted = _extract_balanced_dict(body, dict_start)
+        if extracted is None:
+            continue
+        catalog_dict, _ = extracted
+        entries = _top_level_dict_entries(catalog_dict)
+        if entries.get(b"/Type") != b"/Catalog":
+            continue
+        if b"/OpenAction" in entries or b"/A" not in entries:
+            continue
+        a_val = entries[b"/A"].strip()
+        action_dict: bytes | None = None
+        if a_val.startswith(b"<<"):
+            action_dict = a_val
+        else:
+            ref_m = _INDIRECT_REF_RE.match(a_val)
+            if ref_m:
+                target_body = obj_map.get(int(ref_m.group(1)))
+                if target_body is not None:
+                    t_start = target_body.find(b"<<")
+                    if t_start != -1:
+                        t_ext = _extract_balanced_dict(target_body, t_start)
+                        if t_ext is not None:
+                            action_dict = t_ext[0]
+        if action_dict is not None and _top_level_dict_entries(action_dict).get(b"/S") == b"/JavaScript":
+            return True
     return False
 
 
@@ -612,7 +754,11 @@ def compute_summary(scenarios_data: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _evaluate_scenario_gate(spec: ScenarioSpec, stages: dict[str, dict[str, Any]]) -> tuple[bool, list[str]]:
+def _evaluate_scenario_gate(
+    spec: ScenarioSpec,
+    stages: dict[str, dict[str, Any]],
+    clean_base_ink: dict[str, int] | None = None,
+) -> tuple[bool, list[str]]:
     """Verify empirical invariants for a single Phase 13 scenario across all 5 stages."""
     failures: list[str] = []
     sid = spec.scenario_id
@@ -648,6 +794,10 @@ def _evaluate_scenario_gate(spec: ScenarioSpec, stages: dict[str, dict[str, Any]
                 failures.append(f"{sid}.{st_name}: visible_control_text_extracted expected {expected_txt}")
             if st["diff_pixels_vs_clean"] < VISIBLE_MIN_DIFF_PIXELS:
                 failures.append(f"{sid}.{st_name}: visible control diff_pixels_vs_clean too low")
+            if clean_base_ink is not None and st["ink_pixels"] <= clean_base_ink[st_name]:
+                failures.append(
+                    f"{sid}.{st_name}: visible control ink_pixels ({st['ink_pixels']}) must exceed clean base ({clean_base_ink[st_name]})"
+                )
             if (
                 st["hidden_canary_leaked"]
                 or st["pdfdetach_embedded_file_count"] != 0
@@ -807,7 +957,7 @@ def run_study() -> dict[str, Any]:
                     "diff_pixels_vs_clean": diff_px,
                 }
 
-            gate_ok, failures = _evaluate_scenario_gate(spec, stages_out)
+            gate_ok, failures = _evaluate_scenario_gate(spec, stages_out, clean_base_ink)
             scenarios_out.append(
                 {
                     "scenario_id": sid,
@@ -872,17 +1022,27 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         f"- **Visual Stealth & Calibration**: Clean base verified = `{cal['clean_base_verified']}`; positive visible control verified = `{cal['visible_control_verified']}`; stealth vectors rendering with `0` changed pixels = **`{p_qpdf['zero_diff_stealth_count']}/{leak_n}`** (`qpdf`), **`{p_gs_def['zero_diff_stealth_count']}/{leak_n}`** (`gs_pdfwrite_default`), **`{p_gs_noann['zero_diff_stealth_count']}/{leak_n}`** (`gs_pdfwrite_no_annots`), and **`{p_gs_img['zero_diff_stealth_count']}/{leak_n}`** (`gs_pdfimage24`).",
     ]
 
-    summary_bullets.append(
-        f"- **Default Ghostscript `pdfwrite` Preserves `{p_gs_def['hidden_canary_leak_count']}/{leak_n}` Active Threats & Attachments**: Default `gs -sDEVICE=pdfwrite` strips `{leak_n - p_gs_def['hidden_canary_leak_count']}/{leak_n}` vectors, yet retains **`{p_gs_def['hidden_canary_leak_count']}/{leak_n}`** ({_fmt_ids(p_gs_def['hidden_canary_leaking_ids'])}), leaving `{p_gs_def['pdfdetach_detectable_count']}` extractable attachment scenario(s) (`pdfdetach`) and `{p_gs_def['catalog_action_rewrite_count']}` Catalog `/OpenAction` → `/A` rewrite(s) ({_fmt_ids(p_gs_def['catalog_action_rewrite_ids'])})."
-    )
+    if p_gs_def["hidden_canary_leak_count"] > 0:
+        summary_bullets.append(
+            f"- **Default Ghostscript `pdfwrite` Preserves `{p_gs_def['hidden_canary_leak_count']}/{leak_n}` Active Threats & Attachments**: Default `gs -sDEVICE=pdfwrite` strips `{leak_n - p_gs_def['hidden_canary_leak_count']}/{leak_n}` vectors, yet retains **`{p_gs_def['hidden_canary_leak_count']}/{leak_n}`** ({_fmt_ids(p_gs_def['hidden_canary_leaking_ids'])}), leaving `{p_gs_def['pdfdetach_detectable_count']}` extractable attachment scenario(s) (`pdfdetach`) and `{p_gs_def['catalog_action_rewrite_count']}` Catalog `/OpenAction` → `/A` rewrite(s) ({_fmt_ids(p_gs_def['catalog_action_rewrite_ids'])})."
+        )
+    else:
+        summary_bullets.append(
+            f"- **Default Ghostscript `pdfwrite` Purges All Active Threats & Attachments**: Default `gs -sDEVICE=pdfwrite` strips `{leak_n}/{leak_n}` vectors (`0/{leak_n}` surviving), leaving `{p_gs_def['pdfdetach_detectable_count']}` extractable attachment scenario(s) and `{p_gs_def['catalog_action_rewrite_count']}` Catalog `/A` rewrite(s)."
+        )
 
     noann_heading = (
         "`-dShowAnnots=false` Still Leaks Catalog Actions & Embedded Files"
         if p_gs_noann["hidden_canary_leak_count"] > 0
         else "`-dShowAnnots=false` Purges All Active Threats & Attachments"
     )
+    img_clause = (
+        f"only full rasterization (`gs_pdfimage24`) reaches **`{p_gs_img['hidden_canary_leak_count']}/{leak_n}`** leaks at the cost of text searchability (`{p_gs_img['base_text_searchable_count']}/{total_n}`)"
+        if p_gs_noann["hidden_canary_leak_count"] > p_gs_img["hidden_canary_leak_count"]
+        else f"full rasterization (`gs_pdfimage24`) likewise yields **`{p_gs_img['hidden_canary_leak_count']}/{leak_n}`** leaks at the cost of text searchability (`{p_gs_img['base_text_searchable_count']}/{total_n}`)"
+    )
     summary_bullets.append(
-        f"- **{noann_heading}**: Adding `-dShowAnnots=false` drops leaks from `{p_gs_def['hidden_canary_leak_count']}/{leak_n}` to **`{p_gs_noann['hidden_canary_leak_count']}/{leak_n}`** ({_fmt_ids(p_gs_noann['hidden_canary_leaking_ids'])}) while keeping `{p_gs_noann['base_text_searchable_count']}/{total_n}` documents searchable; only full rasterization (`gs_pdfimage24`) reaches **`{p_gs_img['hidden_canary_leak_count']}/{leak_n}`** leaks at the cost of text searchability (`{p_gs_img['base_text_searchable_count']}/{total_n}`)."
+        f"- **{noann_heading}**: Adding `-dShowAnnots=false` drops leaks from `{p_gs_def['hidden_canary_leak_count']}/{leak_n}` to **`{p_gs_noann['hidden_canary_leak_count']}/{leak_n}`** ({_fmt_ids(p_gs_noann['hidden_canary_leaking_ids'])}) while keeping `{p_gs_noann['base_text_searchable_count']}/{total_n}` documents searchable; {img_clause}."
     )
 
     af_sc = scenarios_by_id.get("P13-EMBED-CATALOG-AF")
@@ -1197,7 +1357,7 @@ def verify_committed_artifacts(
             if st["catalog_action_rewritten_as_a"] and not expected_leaked:
                 raise ValueError(f"{spec.scenario_id}.{st_name}: catalog_action_rewritten_as_a requires leaked canary")
 
-        gate_ok, failures = _evaluate_scenario_gate(spec, stages)
+        gate_ok, failures = _evaluate_scenario_gate(spec, stages, clean_ink_map)
         if (
             not gate_ok
             or sc["gate_passed"] is not True
