@@ -46,9 +46,10 @@ class TestPhase8PdfTextVisualDivergence(unittest.TestCase):
         pgm_cr = b"P5\r# cr comment\r3\v2\f255#c1\n#c2\r\n" + raw_pixels
         self.assertEqual(p8.parse_p5_pgm(pgm_cr), (3, 2, raw_pixels))
 
-        # Pixel byte starting with '#' (0x23 == 35) immediately after single newline must NOT be eaten as a comment
+        # Pixel byte starting with '#' (0x23 == 35) immediately after single newline or single inline comment
         hash_pixels = bytes([35, 35, 255, 0])
         self.assertEqual(p8.parse_p5_pgm(b"P5\n2 2\n255\n" + hash_pixels), (2, 2, hash_pixels))
+        self.assertEqual(p8.parse_p5_pgm(b"P5\n2 2\n255#comment\n" + hash_pixels), (2, 2, hash_pixels))
 
         # Bitmap diff helpers
         self.assertEqual(p8.compare_gray_bitmaps(raw_pixels, raw_pixels), (0, 0))
@@ -72,12 +73,45 @@ class TestPhase8PdfTextVisualDivergence(unittest.TestCase):
                 p8.parse_p5_pgm(bad)
 
     def test_extract_non_xmp_streams_helper(self) -> None:
+        # 1. Standard XMP dict (/Type /Metadata /Subtype /XML) skipped; content stream containing literal x:xmpmeta kept
         sample = (
-            b"1 0 obj\n<< /Length 25 >>\nstream\n<x:xmpmeta>meta</x:xmpmeta>\nendstream\nendobj\n"
-            b"2 0 obj\n<< /Length 5 >>\nstream\nHELLO\nendstream\nendobj\n"
+            b"1 0 obj\n<< /Type /Metadata /Subtype /XML /Length 25 >>\nstream\n<x:xmpmeta>meta</x:xmpmeta>\nendstream\nendobj\n"
+            b"2 0 obj\n<< /Length 14 >>\nstream\nBT (x:xmpmeta)\nendstream\nendobj\n"
             b"3 0 obj\n<< /Length 4 >>\nstream\r\n\x00\x01\x02\x03\r\nendstream\nendobj\n"
         )
-        self.assertEqual(p8.extract_non_xmp_streams(sample), [b"HELLO", b"\x00\x01\x02\x03"])
+        self.assertEqual(p8.extract_non_xmp_streams(sample), [b"BT (x:xmpmeta)", b"\x00\x01\x02\x03"])
+
+        # 2. Prior non-stream object with (/Length 1) must not poison subsequent stream
+        prior_poison = (
+            b"1 0 obj\n<< /Type /Catalog /Info << /Title (/Length 1) >> >>\nendobj\n"
+            b"2 0 obj\n<< /Length 12 >>\nstream\nHELLO WORLD!\nendstream\nendobj\n"
+        )
+        self.assertEqual(p8.extract_non_xmp_streams(prior_poison), [b"HELLO WORLD!"])
+
+        # 3. Nested sub-dict /Length must be ignored in favor of top-level /Length
+        nested_dict = (
+            b"1 0 obj\n<< /Type /XObject /Subtype /Form /Resources << /Custom << /Length 2 >> >> /Length 12 >>\n"
+            b"stream\nHELLO WORLD!\nendstream\nendobj\n"
+        )
+        self.assertEqual(p8.extract_non_xmp_streams(nested_dict), [b"HELLO WORLD!"])
+
+        # 4. Stream payload containing fake PDF dict/stream syntax must not corrupt next stream or emit phantoms
+        embedded_syntax = (
+            b"1 0 obj\n<< /Length 34 >>\nstream\nBT (<< /Length 3 >>\nstream\nABC) Tj\nendstream\nendobj\n"
+            b"2 0 obj\n<< /Length 12 >>\nstream\nSECRET_DATA!\nendstream\nendobj\n"
+        )
+        self.assertEqual(
+            p8.extract_non_xmp_streams(embedded_syntax),
+            [b"BT (<< /Length 3 >>\nstream\nABC) Tj", b"SECRET_DATA!"],
+        )
+
+        # 5. Indirect /Length N 0 R and oversized declared /Length safely fall back to endstream without overflow
+        indirect_and_overflow = (
+            b"1 0 obj\n<< /Length 3 0 R >>\nstream\nACTUAL\nendstream\nendobj\n"
+            b"2 0 obj\n<< /Length 999 >>\nstream\nHELLO\nendstream\nendobj\n"
+            b"3 0 obj\n6\nendobj\n"
+        )
+        self.assertEqual(p8.extract_non_xmp_streams(indirect_and_overflow), [b"ACTUAL", b"HELLO"])
 
     def test_md_code_backtick_escaping(self) -> None:
         self.assertEqual(p8._md_code("plain"), "`plain`")
@@ -163,6 +197,26 @@ class TestPhase8PdfTextVisualDivergence(unittest.TestCase):
         sc4["stages"]["gs_pdfimage24"]["qpdf_uncompress_rc"] = 2
         self.assertEqual(p8.classify_scenario_outcome(sc4["id"], sc4["stages"]), "unexpected")
 
+        # 5. Stale summary contradiction check: mutate a scenario WITHOUT updating mut5["summary"]
+        mut5 = copy.deepcopy(base)
+        sc5 = next(sc for sc in mut5["scenarios"] if sc["id"] == "P8-INV-WHITE-ON-WHITE")
+        sc5["stages"]["gs_pdfimage24"]["canary_in_raw_uncompressed"] = True
+        sc5["stages"]["gs_pdfimage24"]["non_xmp_streams_match_clean_baseline"] = False
+        md5 = p8.render_markdown_report(mut5)
+        self.assertIn("`11/12` (`FAIL`)", md5)
+        self.assertNotIn("`12/12` (`PASS`)", md5)
+        self.assertIn("Gate status: **11/12**", md5)
+
+        # 6. Dynamic outline byte-delta span check (no hardcoded +8.8 KiB!)
+        mut6 = copy.deepcopy(base)
+        for sid in ("P8-INV-WHITE-ON-WHITE", "P8-INV-ZERO-OPACITY", "P8-INV-WHITE-RECT-COVER"):
+            sc = next(x for x in mut6["scenarios"] if x["id"] == sid)
+            sc["stages"]["gs_no_output_fonts"]["primary_stream_bytes_delta_vs_clean"] = 1536
+        md6 = p8.render_markdown_report(mut6)
+        self.assertIn("+1,536 B (~1.5 KiB)", md6)
+        self.assertNotIn("8.8 KiB", md6)
+        self.assertNotIn("8.6 KiB", md6)
+
     def test_verify_committed_artifacts_fail_closed_tampering(self) -> None:
         base_json = json.loads(p8.OUT_JSON_PATH.read_text(encoding="utf-8"))
         base_md = p8.OUT_MD_PATH.read_text(encoding="utf-8")
@@ -195,7 +249,7 @@ class TestPhase8PdfTextVisualDivergence(unittest.TestCase):
         assert_rejected(lambda d: d["control_baseline"].__setitem__("source_non_white_ink_pixels", 999))
         assert_rejected(lambda d: d["control_baseline"].__setitem__("gs_pdfimage24_primary_stream_bytes", 1000))
 
-        # Pixel-ink vs. pixel-diff mathematical invariant tampering (even with re-rendered MD!)
+        # Pixel-ink vs. pixel-diff lower & upper mathematical bounds (even with re-rendered MD!)
         assert_rejected(
             lambda d: d["scenarios"][2]["stages"]["source"].__setitem__("non_white_ink_pixels", 484704),
             rerender_md=True,
@@ -204,6 +258,32 @@ class TestPhase8PdfTextVisualDivergence(unittest.TestCase):
             lambda d: d["scenarios"][1]["stages"]["source"].__setitem__("non_white_ink_pixels", 200),
             rerender_md=True,
         )
+        assert_rejected(
+            lambda d: d["scenarios"][1]["stages"]["source"].__setitem__("diff_pixels_vs_clean", 50000),
+            rerender_md=True,
+        )
+
+        # Negative implied stream length & non-zero gs_pdfimage24 raster stream delta
+        assert_rejected(
+            lambda d: d["scenarios"][9]["stages"]["gs_no_output_fonts"].__setitem__("primary_stream_bytes_delta_vs_clean", -5_000_000),
+            rerender_md=True,
+        )
+        assert_rejected(
+            lambda d: d["scenarios"][1]["stages"]["gs_pdfimage24"].__setitem__("primary_stream_bytes_delta_vs_clean", -5_000_000),
+            rerender_md=True,
+        )
+        assert_rejected(
+            lambda d: d["scenarios"][1]["stages"]["gs_pdfimage24"].__setitem__("primary_stream_bytes_delta_vs_clean", 12),
+            rerender_md=True,
+        )
+
+        # Strict JSON type checking in summary (int-for-bool, bool-for-int, float-for-int — even against unmodified MD!)
+        assert_rejected(lambda d: d["summary"].__setitem__("all_scenarios_match_expected", 1))
+        assert_rejected(lambda d: d["summary"].__setitem__("positive_visual_control_detected_all_stages", 1))
+        assert_rejected(lambda d: d["summary"]["group_counts"].__setitem__("visual_diff_controls", 2.0))
+        assert_rejected(lambda d: d["summary"].__setitem__("stealth_raw_only_missed_by_pdftotext_count", True), rerender_md=True)
+        assert_rejected(lambda d: d["summary"].__setitem__("stealth_gs_pdfimage24_raw_surviving_count", False), rerender_md=True)
+        assert_rejected(lambda d: d["summary"].__setitem__("total_scenarios", 12.0), rerender_md=True)
 
         # Scenario metadata & ordering tampering
         assert_rejected(lambda d: d["scenarios"].reverse())

@@ -28,9 +28,9 @@ Measures four concrete document-security & AI-ingestion integrity questions:
        (zero-opacity transparent text), and `1 1 1 rg ... re f` (opaque white-rectangle
        cover drawn over black text): all 3 render with 0 changed pixels, survive `qpdf`
        and `gs pdfwrite`, AND STILL RETAIN RECOVERABLE HIDDEN VECTOR BÉZIER GLYPH
-       OUTLINES (`+8.8 KiB` non-clean page stream) under `gs -dNoOutputFonts` even
-       though `pdftotext` and raw ASCII string searches return 0! Truly purged only
-       by `gs pdfimage24` (bit-exact clean RGB raster stream).
+       OUTLINES (`+8,812–8,839 B`, `~8.6 KiB` non-clean page stream) under
+       `gs -dNoOutputFonts` even though `pdftotext` and raw ASCII string searches
+       return 0! Truly purged only by `gs pdfimage24` (bit-exact clean RGB raster stream).
   3. Geometric & clipping invisible text culled by `gs pdfwrite`
      (`geometry_and_clip_culled_by_gs`, 3 scenarios):
      - `0 0 0 0 re W n` (zero-area clipping path)
@@ -321,6 +321,21 @@ def _is_strict_bool(value: object) -> bool:
     return isinstance(value, bool)
 
 
+def _strict_json_equal(left: object, right: object) -> bool:
+    """Deep equality requiring exact Python types (rejects True==1, False==0, 2.0==2)."""
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        if left.keys() != right.keys():
+            return False
+        return all(_strict_json_equal(left[k], right[k]) for k in left)
+    if isinstance(left, list):
+        if len(left) != len(right):
+            return False
+        return all(_strict_json_equal(a, b) for a, b in zip(left, right))
+    return left == right
+
+
 def _is_clean_single_line_str(value: object) -> bool:
     return (
         isinstance(value, str)
@@ -529,6 +544,7 @@ def parse_p5_pgm(data: bytes) -> tuple[int, int, bytes]:
         raise ValueError(f"Invalid PGM dimensions: {width}x{height}.")
     if maxval != 255:
         raise ValueError(f"Unsupported PGM maxval {maxval}; expected 255.")
+    expected_len = width * height
     # Per Netpbm P5 spec, comments may appear before the single whitespace byte terminating maxval.
     # A comment itself ends at CR/LF, which acts as the whitespace delimiter unless followed by another comment.
     delim_pos: int | None = None
@@ -541,6 +557,8 @@ def parse_p5_pgm(data: bytes) -> tuple[int, int, bytes]:
             i += 1
         delim_pos = i
         i += 1
+        if n - (delim_pos + 1) == expected_len:
+            break
         if i < n and data[i] == ord("#"):
             continue
         break
@@ -550,7 +568,6 @@ def parse_p5_pgm(data: bytes) -> tuple[int, int, bytes]:
         payload = data[i + 1 :]
     else:
         payload = data[delim_pos + 1 :]
-    expected_len = width * height
     if len(payload) != expected_len:
         raise ValueError(f"PGM payload length mismatch: got {len(payload)}, expected {expected_len}.")
     return width, height, payload
@@ -578,24 +595,250 @@ def count_non_white_pixels(pixels: bytes) -> int:
     return len(pixels) - pixels.count(255)
 
 
-def extract_non_xmp_streams(uncompressed_pdf: bytes) -> list[bytes]:
-    """Extract all non-XMP PDF stream payloads in object order from a qpdf-uncompressed PDF."""
-    streams: list[bytes] = []
-    for match in re.finditer(rb"<<(.*?)>>\s*stream(?:\r\n|\n)", uncompressed_pdf, re.DOTALL):
-        dict_body = match.group(1)
-        start = match.end()
-        length_match = re.search(rb"/Length\s+(\d+)(?!\s+\d+\s+R)", dict_body)
-        if length_match:
-            length = int(length_match.group(1))
-            body = uncompressed_pdf[start : start + length]
+_PDF_WS = b" \t\r\n\f\x00"
+_PDF_DELIM = b"()<>[]{}/%"
+
+
+def _skip_pdf_ws_and_comments(data: bytes, pos: int) -> int:
+    n = len(data)
+    while pos < n:
+        b = data[pos]
+        if b in _PDF_WS:
+            pos += 1
+        elif b == ord("%"):
+            while pos < n and data[pos] not in b"\r\n":
+                pos += 1
         else:
-            end = uncompressed_pdf.find(b"endstream", start)
-            if end == -1:
-                continue
-            body = uncompressed_pdf[start:end].rstrip(b"\r\n")
-        if b"x:xmpmeta" in body:
+            break
+    return pos
+
+
+def _scan_balanced_pdf_dict(data: bytes, start: int) -> tuple[bytes, int] | None:
+    """Scan a balanced PDF dictionary starting at `<<`, respecting nested dicts, strings, and comments."""
+    n = len(data)
+    if start + 1 >= n or data[start : start + 2] != b"<<":
+        return None
+    depth = 0
+    pos = start
+    while pos < n:
+        b = data[pos]
+        if b == ord("%"):
+            while pos < n and data[pos] not in b"\r\n":
+                pos += 1
+        elif b == ord("("):
+            # Literal string with backslash escapes and balanced parentheses
+            paren_depth = 1
+            pos += 1
+            while pos < n and paren_depth > 0:
+                ch = data[pos]
+                if ch == ord("\\"):
+                    pos += 2
+                    continue
+                if ch == ord("("):
+                    paren_depth += 1
+                elif ch == ord(")"):
+                    paren_depth -= 1
+                pos += 1
+        elif data[pos : pos + 2] == b"<<":
+            depth += 1
+            pos += 2
+        elif data[pos : pos + 2] == b">>":
+            depth -= 1
+            pos += 2
+            if depth == 0:
+                return data[start + 2 : pos - 2], pos
+        elif b == ord("<"):
+            # Hex string `<...>`
+            pos += 1
+            while pos < n and data[pos] != ord(">"):
+                pos += 1
+            if pos < n:
+                pos += 1
+        else:
+            pos += 1
+    return None
+
+
+def _parse_top_level_dict_entries(dict_inner: bytes) -> dict[bytes, bytes]:
+    """Parse top-level `/Key value` pairs from the inner bytes of a PDF dictionary, skipping nested structures."""
+    entries: dict[bytes, bytes] = {}
+    n = len(dict_inner)
+    pos = 0
+
+    def _read_value(p: int) -> tuple[bytes, int]:
+        p = _skip_pdf_ws_and_comments(dict_inner, p)
+        if p >= n:
+            return b"", p
+        if dict_inner[p : p + 2] == b"<<":
+            scanned = _scan_balanced_pdf_dict(dict_inner, p)
+            if scanned is not None:
+                return dict_inner[p : scanned[1]], scanned[1]
+            return dict_inner[p:], n
+        if dict_inner[p] == ord("["):
+            arr_start = p
+            arr_depth = 1
+            p += 1
+            while p < n and arr_depth > 0:
+                ch = dict_inner[p]
+                if ch == ord("%"):
+                    while p < n and dict_inner[p] not in b"\r\n":
+                        p += 1
+                elif ch == ord("("):
+                    pd = 1
+                    p += 1
+                    while p < n and pd > 0:
+                        if dict_inner[p] == ord("\\"):
+                            p += 2
+                            continue
+                        if dict_inner[p] == ord("("):
+                            pd += 1
+                        elif dict_inner[p] == ord(")"):
+                            pd -= 1
+                        p += 1
+                elif ch == ord("["):
+                    arr_depth += 1
+                    p += 1
+                elif ch == ord("]"):
+                    arr_depth -= 1
+                    p += 1
+                else:
+                    p += 1
+            return dict_inner[arr_start:p], p
+        if dict_inner[p] == ord("("):
+            s_start = p
+            pd = 1
+            p += 1
+            while p < n and pd > 0:
+                if dict_inner[p] == ord("\\"):
+                    p += 2
+                    continue
+                if dict_inner[p] == ord("("):
+                    pd += 1
+                elif dict_inner[p] == ord(")"):
+                    pd -= 1
+                p += 1
+            return dict_inner[s_start:p], p
+        if dict_inner[p] == ord("<"):
+            s_start = p
+            p += 1
+            while p < n and dict_inner[p] != ord(">"):
+                p += 1
+            if p < n:
+                p += 1
+            return dict_inner[s_start:p], p
+        # Token (name, number, bool, null, or indirect reference `N G R`)
+        tok_start = p
+        if dict_inner[p] == ord("/"):
+            p += 1
+            while p < n and dict_inner[p] not in _PDF_WS and dict_inner[p] not in _PDF_DELIM:
+                p += 1
+            return dict_inner[tok_start:p], p
+        while p < n and dict_inner[p] not in _PDF_WS and dict_inner[p] not in _PDF_DELIM:
+            p += 1
+        first_tok = dict_inner[tok_start:p]
+        # Check for indirect reference `int int R`
+        if first_tok.isdigit():
+            p2 = _skip_pdf_ws_and_comments(dict_inner, p)
+            t2_start = p2
+            while p2 < n and dict_inner[p2] not in _PDF_WS and dict_inner[p2] not in _PDF_DELIM:
+                p2 += 1
+            second_tok = dict_inner[t2_start:p2]
+            if second_tok.isdigit():
+                p3 = _skip_pdf_ws_and_comments(dict_inner, p2)
+                if p3 < n and dict_inner[p3 : p3 + 1] == b"R" and (
+                    p3 + 1 >= n or dict_inner[p3 + 1] in _PDF_WS or dict_inner[p3 + 1] in _PDF_DELIM
+                ):
+                    return dict_inner[tok_start : p3 + 1], p3 + 1
+        return first_tok, p
+
+    while pos < n:
+        pos = _skip_pdf_ws_and_comments(dict_inner, pos)
+        if pos >= n:
+            break
+        if dict_inner[pos] != ord("/"):
+            pos += 1
             continue
-        streams.append(body)
+        key_start = pos
+        pos += 1
+        while pos < n and dict_inner[pos] not in _PDF_WS and dict_inner[pos] not in _PDF_DELIM:
+            pos += 1
+        key = dict_inner[key_start:pos]
+        val, pos = _read_value(pos)
+        entries[key] = val
+    return entries
+
+
+_OBJ_HEADER_RE = re.compile(rb"(?:^|[\r\n])(\d+)\s+(\d+)\s+obj(?:\s|[\r\n]|<<|\[|/|\(|<|%)", re.MULTILINE)
+
+
+def extract_non_xmp_streams(uncompressed_pdf: bytes) -> list[bytes]:
+    """Sequentially parse indirect PDF objects and extract non-XMP stream payloads without cross-object bleed."""
+    streams: list[bytes] = []
+    n = len(uncompressed_pdf)
+    pos = 0
+    while pos < n:
+        match = _OBJ_HEADER_RE.search(uncompressed_pdf, pos)
+        if match is None:
+            break
+        # Advance to immediately after the `obj` keyword
+        obj_kw_end = uncompressed_pdf.find(b"obj", match.start()) + 3
+        cur = _skip_pdf_ws_and_comments(uncompressed_pdf, obj_kw_end)
+        scanned = _scan_balanced_pdf_dict(uncompressed_pdf, cur)
+        if scanned is None:
+            endobj = uncompressed_pdf.find(b"endobj", cur)
+            pos = (endobj + 6) if endobj != -1 else n
+            continue
+        dict_inner, after_dict = scanned
+        after_ws = _skip_pdf_ws_and_comments(uncompressed_pdf, after_dict)
+        if not uncompressed_pdf[after_ws:].startswith(b"stream"):
+            endobj = uncompressed_pdf.find(b"endobj", after_ws)
+            pos = (endobj + 6) if endobj != -1 else after_ws
+            continue
+        st_kw_end = after_ws + 6
+        if uncompressed_pdf[st_kw_end : st_kw_end + 2] == b"\r\n":
+            data_start = st_kw_end + 2
+        elif uncompressed_pdf[st_kw_end : st_kw_end + 1] == b"\n":
+            data_start = st_kw_end + 1
+        else:
+            pos = st_kw_end
+            continue
+
+        entries = _parse_top_level_dict_entries(dict_inner)
+        length_tok = entries.get(b"/Length", b"")
+        body: bytes | None = None
+        next_pos: int | None = None
+        if length_tok.isdigit():
+            declared_len = int(length_tok)
+            candidate_end = data_start + declared_len
+            if candidate_end <= n:
+                # Verify `endstream` immediately follows (allowing optional CR/LF before endstream)
+                tail = candidate_end
+                if uncompressed_pdf[tail : tail + 2] == b"\r\n":
+                    tail += 2
+                elif uncompressed_pdf[tail : tail + 1] in b"\r\n":
+                    tail += 1
+                if uncompressed_pdf[tail : tail + 9] == b"endstream":
+                    body = uncompressed_pdf[data_start:candidate_end]
+                    next_pos = tail + 9
+
+        if body is None:
+            endstream_idx = uncompressed_pdf.find(b"endstream", data_start)
+            if endstream_idx == -1:
+                break
+            body = uncompressed_pdf[data_start:endstream_idx]
+            if body.endswith(b"\r\n"):
+                body = body[:-2]
+            elif body.endswith(b"\n") or body.endswith(b"\r"):
+                body = body[:-1]
+            next_pos = endstream_idx + 9
+
+        is_xmp_metadata = (
+            entries.get(b"/Type") == b"/Metadata"
+            and entries.get(b"/Subtype") == b"/XML"
+        )
+        if not is_xmp_metadata:
+            streams.append(body)
+        pos = next_pos if next_pos is not None else n
     return streams
 
 
@@ -1195,7 +1438,7 @@ def render_markdown_report(report: dict) -> str:
     env = report["environment"]
     cb = report["control_baseline"]
     scenarios = report["scenarios"]
-    s = report["summary"]
+    s = compute_summary(scenarios)
 
     by_group: dict[str, list[dict]] = {g: [] for g in EXPECTED_GROUP_COUNTS}
     for sc in scenarios:
@@ -1401,12 +1644,23 @@ def render_markdown_report(report: dict) -> str:
         and s["stealth_gs_no_output_fonts_vector_outline_surviving_count"] == 3
         and s["stealth_gs_no_output_fonts_truly_clean_count"] == 6
     ):
+        outline_deltas = [
+            sc["stages"]["gs_no_output_fonts"]["primary_stream_bytes_delta_vs_clean"]
+            for sc in inv_group
+            if sc["id"] in ("P8-INV-WHITE-ON-WHITE", "P8-INV-ZERO-OPACITY", "P8-INV-WHITE-RECT-COVER")
+        ]
+        min_d, max_d = min(outline_deltas), max(outline_deltas)
+        delta_span = (
+            f"+{min_d:,} B (~{min_d / 1024:.1f} KiB)"
+            if min_d == max_d
+            else f"+{min_d:,}–{max_d:,} B (~{min_d / 1024:.1f} KiB)"
+        )
         takeaways.append(
             "- **Vector text-to-outlines (`gs -dNoOutputFonts`) fails in TWO distinct ways — raw `/ActualText` strings AND hidden vector Bézier glyph outlines**: "
             f"While `-dNoOutputFonts` dropped `pdftotext` extraction to `0/{s['stealth_scenarios']}` and produced bit-exact clean streams on "
             f"`{s['stealth_gs_no_output_fonts_truly_clean_count']}/{s['stealth_scenarios']}` vectors (including `3 Tr` and `/XObject /Form` `3 Tr`, which emit no paint paths), "
             "it retained `<< /ActualText (...) >>` in an indirect `/Properties` dictionary referenced by `/Span/... BDC` on `P8-SEM-ACTUALTEXT-REPLACE` (`0txt`/`RAW`) "
-            f"AND left recoverable hidden vector Bézier glyph outlines (`+8.8 KiB` painted under `1 1 1 rg`, `/ca 0`, or a white cover rectangle) on "
+            f"AND left recoverable hidden vector Bézier glyph outlines (`{delta_span}` painted under `1 1 1 rg`, `/ca 0`, or a white cover rectangle) on "
             f"`{s['stealth_gs_no_output_fonts_vector_outline_surviving_count']}/{s['stealth_scenarios']}` vectors (`P8-INV-WHITE-ON-WHITE`, `P8-INV-ZERO-OPACITY`, `P8-INV-WHITE-RECT-COVER`). "
             "Meanwhile, `gs pdfwrite` stripped the malicious `<50> -> CANARY` `bfchar` mapping on `P8-SEM-TOUNICODE-CMAP-LIE` (rewriting `/ToUnicode` to an empty CMap so `pdftotext` fell back to `/WinAnsiEncoding`), restoring the authentic visible text."
         )
@@ -1643,11 +1897,27 @@ def verify_committed_artifacts(
         if stages["source"]["output_bytes"] != len(raw_pdf):
             raise ValueError(f"{sid}: source stage output_bytes does not match source_bytes.")
 
-        # Mathematical pixel-ink vs. pixel-diff triangle inequality across ALL 12 scenarios
-        ink_delta = abs(stages["source"]["non_white_ink_pixels"] - base_ink)
-        if ink_delta > stages["source"]["diff_pixels_vs_clean"]:
+        # Mathematical pixel-ink vs. pixel-diff lower & upper bounds across ALL 12 scenarios:
+        #   |ink - base_ink| <= diff_pixels_vs_clean <= min(TOTAL_PIXELS, base_ink + ink)
+        src_ink = stages["source"]["non_white_ink_pixels"]
+        src_diff = stages["source"]["diff_pixels_vs_clean"]
+        ink_delta = abs(src_ink - base_ink)
+        max_possible_diff = min(TOTAL_PIXELS, base_ink + src_ink)
+        if ink_delta > src_diff or src_diff > max_possible_diff:
             raise ValueError(
-                f"{sid}: |non_white_ink_pixels - base_ink|={ink_delta} exceeds diff_pixels_vs_clean={stages['source']['diff_pixels_vs_clean']}."
+                f"{sid}: source diff_pixels_vs_clean={src_diff} violates bounds [{ink_delta}, {max_possible_diff}]."
+            )
+
+        # Stream-size physical bounds against control_baseline
+        nof_delta = stages["gs_no_output_fonts"]["primary_stream_bytes_delta_vs_clean"]
+        if cb["gs_no_output_fonts_primary_stream_bytes"] + nof_delta <= 0:
+            raise ValueError(
+                f"{sid}: gs_no_output_fonts implied stream size is non-positive (delta={nof_delta})."
+            )
+        img_delta = stages["gs_pdfimage24"]["primary_stream_bytes_delta_vs_clean"]
+        if img_delta != 0:
+            raise ValueError(
+                f"{sid}: gs_pdfimage24 primary_stream_bytes_delta_vs_clean must be 0 for fixed {EXPECTED_WIDTH}x{EXPECTED_HEIGHT} RGB raster (got {img_delta})."
             )
 
         recomputed_outcome = classify_scenario_outcome(sid, stages)
@@ -1660,8 +1930,8 @@ def verify_committed_artifacts(
     if not isinstance(summary, dict) or frozenset(summary.keys()) != SUMMARY_KEYS:
         raise ValueError("Committed Phase 8 JSON summary keys drifted from SUMMARY_KEYS.")
     recomputed_summary = compute_summary(scenarios)
-    if summary != recomputed_summary:
-        raise ValueError("Committed Phase 8 JSON summary drifted from recomputed scenario totals.")
+    if not _strict_json_equal(summary, recomputed_summary):
+        raise ValueError("Committed Phase 8 JSON summary drifted from recomputed scenario totals or types.")
     if not summary["all_scenarios_match_expected"]:
         raise ValueError("Committed Phase 8 JSON summary indicates failing scenario gate.")
 
