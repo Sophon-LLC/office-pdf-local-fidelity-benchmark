@@ -155,7 +155,7 @@
       "source_precheck_ok": true,
       "metrics": {
         "cli_rc": 0,
-        "output_bytes": 1655,
+        "output_bytes": 1653,
         "output_qpdf_check_rc": 0,
         "output_page_count": 1,
         "output_visible_preserved": true,
@@ -195,7 +195,7 @@
       ],
       "expected_embed_count": 1,
       "check_linearized": false,
-      "description": "Ghostscript `pdfwrite` with `-dFirstPage=1 -dLastPage=1` drops Page 2, XMP, and the dangling Page-2 outline yet silently retains `/Info`, `/EmbeddedFiles`, and `/OpenAction /JavaScript`.",
+      "description": "Ghostscript `pdfwrite` with `-dFirstPage=1 -dLastPage=1` drops Page 2, source XMP-only `<dc:creator>`, and the dangling Page-2 outline yet retains `/Info` (mirrored into regenerated XMP), `/EmbeddedFiles`, and the `/JavaScript` action payload (rewritten under non-standard Catalog `/A` rather than `/OpenAction`).",
       "source_precheck_ok": true,
       "metrics": {
         "cli_rc": 0,
@@ -377,7 +377,7 @@
       ],
       "expected_embed_count": 1,
       "check_linearized": false,
-      "description": "Ghostscript `pdfwrite` merging `clean.pdf` then `toxic.pdf` carries `/Info`, `/EmbeddedFiles`, `/Outlines`, and `/OpenAction /JavaScript` into the merged document.",
+      "description": "Ghostscript `pdfwrite` merging `clean.pdf` then `toxic.pdf` carries `/Info` (mirrored into regenerated XMP), `/EmbeddedFiles`, `/Outlines`, and the `/JavaScript` action payload (rewritten under non-standard Catalog `/A`) into the merged document.",
       "source_precheck_ok": true,
       "metrics": {
         "cli_rc": 0,
@@ -426,7 +426,7 @@
       "source_precheck_ok": true,
       "metrics": {
         "cli_rc": 0,
-        "output_bytes": 2075,
+        "output_bytes": 2077,
         "output_qpdf_check_rc": 3,
         "output_page_count": 3,
         "output_visible_preserved": true,
@@ -470,7 +470,7 @@
       ],
       "expected_embed_count": 1,
       "check_linearized": false,
-      "description": "Reversing input order (`gs pdfwrite toxic.pdf clean.pdf`) carries the exact same `/Info`, `/EmbeddedFiles`, `/Outlines`, and `/OpenAction /JavaScript` payload.",
+      "description": "Reversing input order (`gs pdfwrite toxic.pdf clean.pdf`) carries the exact same `/Info`, `/EmbeddedFiles`, `/Outlines`, and `/JavaScript` (Catalog `/A`) payload.",
       "source_precheck_ok": true,
       "metrics": {
         "cli_rc": 0,

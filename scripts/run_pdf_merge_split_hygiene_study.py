@@ -16,7 +16,7 @@ Measures four concrete document-workflow security questions:
      `/OpenAction /JavaScript`, which CLIs silently inherit catalog-level secrets?
      - `qpdf toxic.pdf --pages toxic.pdf 1 -- out.pdf` inherits 5/5 catalog leaks + attachment.
      - `pdfseparate -f 1 -l 1` inherits `/Info`, XMP, and `/EmbeddedFiles` (3/5 + attachment).
-     - `gs -dFirstPage=1 -dLastPage=1 -sDEVICE=pdfwrite` inherits `/Info`, `/EmbeddedFiles`, and `/OpenAction /JavaScript` (3/5 + attachment).
+     - `gs -dFirstPage=1 -dLastPage=1 -sDEVICE=pdfwrite` retains `/Info` (mirrored into regenerated XMP), `/EmbeddedFiles`, and the `/JavaScript` payload (rewritten under non-standard Catalog `/A` rather than `/OpenAction`).
      - `qpdf --empty --pages toxic.pdf 1 -- out.pdf` strips 100% of catalog leaks and attachments (0/6).
   2. Cross-document merge contamination (`merge_cross_doc_contamination`, 4 scenarios):
      - Using a confidential PDF as `qpdf`'s primary template (`qpdf toxic.pdf --pages clean.pdf 1 --`)
@@ -24,8 +24,8 @@ Measures four concrete document-workflow security questions:
      - `qpdf --empty --pages clean.pdf 1 toxic.pdf 1 --` produces 2 clean cover pages with 0/6 leaks.
      - `pdfunite clean.pdf toxic.pdf` strips `/Info`/XMP/`/Outlines`/`/OpenAction` yet silently carries
        `/Names /EmbeddedFiles` (`secret-appendix.txt`).
-     - `gs -sDEVICE=pdfwrite clean.pdf toxic.pdf` carries `/Info`, `/EmbeddedFiles`, `/Outlines`, and
-       `/OpenAction /JavaScript` into the merged document.
+     - `gs -sDEVICE=pdfwrite clean.pdf toxic.pdf` carries `/Info` (mirrored into regenerated XMP), `/EmbeddedFiles`,
+       `/Outlines`, and the `/JavaScript` action payload (rewritten under non-standard Catalog `/A`) into the merged document.
   3. Merge order symmetry (`merge_order_symmetry`, 2 scenarios):
      Verifies that `pdfunite` attachment carry-over and Ghostscript catalog/JS/attachment carry-over
      occur regardless of whether the clean or toxic PDF is passed first.
@@ -176,7 +176,7 @@ SCENARIO_SPECS = (
         1,
         False,
         "partial_catalog_and_embed_inherited_on_split",
-        "Ghostscript `pdfwrite` with `-dFirstPage=1 -dLastPage=1` drops Page 2, XMP, and the dangling Page-2 outline yet silently retains `/Info`, `/EmbeddedFiles`, and `/OpenAction /JavaScript`.",
+        "Ghostscript `pdfwrite` with `-dFirstPage=1 -dLastPage=1` drops Page 2, source XMP-only `<dc:creator>`, and the dangling Page-2 outline yet retains `/Info` (mirrored into regenerated XMP), `/EmbeddedFiles`, and the `/JavaScript` action payload (rewritten under non-standard Catalog `/A` rather than `/OpenAction`).",
     ),
     # --- Group B: Cross-Document Merge Contamination (4) ---
     (
@@ -229,7 +229,7 @@ SCENARIO_SPECS = (
         1,
         False,
         "gs_catalog_embed_js_carried_over",
-        "Ghostscript `pdfwrite` merging `clean.pdf` then `toxic.pdf` carries `/Info`, `/EmbeddedFiles`, `/Outlines`, and `/OpenAction /JavaScript` into the merged document.",
+        "Ghostscript `pdfwrite` merging `clean.pdf` then `toxic.pdf` carries `/Info` (mirrored into regenerated XMP), `/EmbeddedFiles`, `/Outlines`, and the `/JavaScript` action payload (rewritten under non-standard Catalog `/A`) into the merged document.",
     ),
     # --- Group C: Merge Order Symmetry (2) ---
     (
@@ -256,7 +256,7 @@ SCENARIO_SPECS = (
         1,
         False,
         "gs_catalog_embed_js_carried_over",
-        "Reversing input order (`gs pdfwrite toxic.pdf clean.pdf`) carries the exact same `/Info`, `/EmbeddedFiles`, `/Outlines`, and `/OpenAction /JavaScript` payload.",
+        "Reversing input order (`gs pdfwrite toxic.pdf clean.pdf`) carries the exact same `/Info`, `/EmbeddedFiles`, `/Outlines`, and `/JavaScript` (Catalog `/A`) payload.",
     ),
     # --- Group D: Linearization & Incremental `%%EOF` History (2) ---
     (
@@ -542,6 +542,14 @@ def _parse_pdfdetach_count(stdout_text: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def _parse_qpdf_linearization(stdout_text: str, returncode: int) -> bool:
+    """Return True ONLY when `qpdf --check-linearization` explicitly confirms valid linearization."""
+    if returncode != 0:
+        return False
+    lower = stdout_text.lower()
+    return ("no linearization errors" in lower) and ("is not linearized" not in lower)
+
+
 def _count_eof_markers(raw_bytes: bytes) -> int:
     return len(re.findall(rb"%%EOF", raw_bytes))
 
@@ -600,7 +608,8 @@ def _inspect_pdf_artifact(
     linearized: bool | None = None
     if check_linearized:
         lin_proc = _run_cmd([bins["qpdf"], "--check-linearization", str(pdf_path)])
-        linearized = lin_proc.returncode == 0
+        lin_out = (lin_proc.stdout + b"\n" + lin_proc.stderr).decode("utf-8", errors="replace")
+        linearized = _parse_qpdf_linearization(lin_out, lin_proc.returncode)
 
     return {
         "output_bytes": len(raw),
@@ -626,8 +635,20 @@ def classify_scenario_outcome(
     metrics: dict,
 ) -> str:
     """Deterministically classify a Phase 7 scenario purely from observed CLI metrics."""
-    if metrics["cli_rc"] not in (0, 3):
-        return "unexpected"
+    is_qpdf_cmd = scenario_id in (
+        "P7-SPLIT-QPDF-PRIMARY",
+        "P7-SPLIT-QPDF-EMPTY",
+        "P7-MERGE-QPDF-TOXIC-TEMPLATE",
+        "P7-MERGE-QPDF-EMPTY-CLEAN-P1",
+        "P7-LINEARIZE-QPDF-TOXIC",
+        "P7-LINEARIZE-QPDF-INCR",
+    )
+    if is_qpdf_cmd:
+        if metrics["cli_rc"] not in (0, 3):
+            return "unexpected"
+    else:
+        if metrics["cli_rc"] != 0:
+            return "unexpected"
     if metrics["output_qpdf_check_rc"] not in (0, 3):
         return "unexpected"
     if metrics["output_page_count"] != expected_page_count:
@@ -1038,10 +1059,10 @@ def _format_leak_list(leaks_detected: dict[str, bool]) -> str:
     short_names = {
         "page2_body": "Page2",
         "info_author": "/Info",
-        "xmp_creator": "XMP",
+        "xmp_creator": "XMP-creator",
         "embedded_file": "/EmbeddedFiles",
         "outline_bookmark": "/Outlines",
-        "openaction_js": "/OpenAction JS",
+        "openaction_js": "JS action",
         "incremental_history": "Incr %%EOF",
     }
     found = [short_names[k] for k in sorted(leaks_detected) if leaks_detected[k] is True]
@@ -1079,9 +1100,29 @@ def render_merge_split_hygiene_markdown(report: dict) -> str:
     group_c = [sc for sc in scenarios if sc["group"] == "merge_order_symmetry"]
     group_d = [sc for sc in scenarios if sc["group"] == "linearize_and_incremental_history"]
 
+    all_split_verified = len(group_a) == EXPECTED_GROUP_COUNTS["split_catalog_inheritance"] and all(
+        _scenario_internally_passes(sc) for sc in group_a
+    )
+    split_intro_clause = (
+        f"**{s['split_leaking_catalog_count']}/{s['split_scenarios']}** Page-1-only extraction "
+        f"workflows silently leaked catalog-level secrets (including extractable `/EmbeddedFiles` attachments) from the "
+        f"source PDF into the 1-page output; only `qpdf --empty --pages` achieved zero leaks "
+        f"(verified = **{_md_code('YES')}**)."
+        if all_split_verified
+        else f"**{s['split_leaking_catalog_count']}/{s['split_scenarios']}** Page-1-only extraction "
+        f"workflows leaked catalog-level secrets; `qpdf --empty --pages` zero-leak verified = "
+        f"**{_md_code('YES' if s['split_qpdf_empty_zero_leaks'] else 'NO')}**."
+    )
+    template_intro_clause = (
+        f"using a confidential PDF as `qpdf`'s primary template copied all 5 catalog leaks onto a clean PDF even when "
+        f"zero confidential pages were selected (verified = **{_md_code('YES')}**)"
+        if s["merge_qpdf_toxic_template_leaked_all5"]
+        else f"`qpdf` primary-template 5-leak check verified = **{_md_code('NO')}**"
+    )
     order_sym_clause = (
         f"while both `pdfunite` and Ghostscript carried embedded attachments (and Ghostscript also carried "
-        f"`/OpenAction /JavaScript`) regardless of input order (order symmetry = **{_md_code('YES')}**)."
+        f"the `/JavaScript` action payload under non-standard Catalog `/A`) regardless of input order "
+        f"(order symmetry = **{_md_code('YES')}**)."
         if s["merge_order_symmetry_verified"]
         else f"and merge order-symmetry verification = **{_md_code('NO')}** "
         f"(`pdfunite` = **{_md_code('YES' if s['pdfunite_embed_carried_both_orders'] else 'NO')}**, "
@@ -1094,6 +1135,7 @@ def render_merge_split_hygiene_markdown(report: dict) -> str:
         (
             f"> **Measured Host Environment**: {_md_code(env['qpdf'])} · {_md_code(env['gs'])} · "
             f"{_md_code(env['pdfseparate'])} · {_md_code(env['pdfunite'])} · {_md_code(env['pdfdetach'])} · "
+            f"{_md_code(env['pdfinfo'])} · {_md_code(env['pdftotext'])} · "
             f"{_md_code(env['python'])}. Machine-readable data: "
             f"[`pdf-merge-split-hygiene-study.json`](pdf-merge-split-hygiene-study.json)."
         ),
@@ -1101,13 +1143,8 @@ def render_merge_split_hygiene_markdown(report: dict) -> str:
         (
             f"Across **{s['total_scenarios']}** deterministic synthetic PDF split, merge, and linearization scenarios evaluated "
             f"live with local `qpdf`, Poppler (`pdfseparate`, `pdfunite`, `pdfdetach`, `pdfinfo`, `pdftotext`), and Ghostscript "
-            f"(`gs -sDEVICE=pdfwrite`), **{s['split_leaking_catalog_count']}/{s['split_scenarios']}** Page-1-only extraction "
-            f"workflows silently leaked catalog-level secrets (including extractable `/EmbeddedFiles` attachments) from the "
-            f"source PDF into the 1-page output; only `qpdf --empty --pages` achieved zero leaks "
-            f"(verified = **{_md_code('YES' if s['split_qpdf_empty_zero_leaks'] else 'NO')}**). On cross-document merges, "
-            f"using a confidential PDF as `qpdf`'s primary template copied all 5 catalog leaks onto a clean PDF even when "
-            f"zero confidential pages were selected "
-            f"(verified = **{_md_code('YES' if s['merge_qpdf_toxic_template_leaked_all5'] else 'NO')}**), {order_sym_clause}"
+            f"(`gs -sDEVICE=pdfwrite`), {split_intro_clause} On cross-document merges, "
+            f"{template_intro_clause}, {order_sym_clause}"
         ),
         "",
         "## 1. Study Summary",
@@ -1121,7 +1158,7 @@ def render_merge_split_hygiene_markdown(report: dict) -> str:
         f"| `qpdf` primary-template trap copied 5/5 catalog leaks with 0 toxic pages selected | **{_md_code('YES' if s['merge_qpdf_toxic_template_leaked_all5'] else 'NO')}** |",
         f"| Safe merge idiom (`qpdf --empty --pages clean.pdf 1 toxic.pdf 1 --`) achieved 0 leaks | **{_md_code('YES' if s['merge_qpdf_empty_zero_leaks'] else 'NO')}** |",
         f"| `pdfunite` carried `/EmbeddedFiles` in both input orders (`clean+toxic` & `toxic+clean`) | **{_md_code('YES' if s['pdfunite_embed_carried_both_orders'] else 'NO')}** |",
-        f"| Ghostscript `pdfwrite` carried `/EmbeddedFiles` + `/OpenAction JS` in both input orders | **{_md_code('YES' if s['gs_js_and_embed_carried_both_orders'] else 'NO')}** |",
+        f"| Ghostscript `pdfwrite` carried `/EmbeddedFiles` + `/JavaScript` payload in both input orders | **{_md_code('YES' if s['gs_js_and_embed_carried_both_orders'] else 'NO')}** |",
         f"| `qpdf --linearize` preserved 6/6 toxic leaks (linearization ≠ sanitization) | **{_md_code('YES' if s['linearize_preserved_all6_toxic_leaks'] else 'NO')}** |",
         f"| `qpdf --linearize` purged overwritten incremental `%%EOF` shadow history | **{_md_code('YES' if s['linearize_purged_incremental_history'] else 'NO')}** |",
         f"| Overall Phase 7 merge/split/linearization verification gate | **{'PASS' if s['verification_passed'] else 'FAIL'}** |",
@@ -1175,12 +1212,13 @@ def render_merge_split_hygiene_markdown(report: dict) -> str:
         )
 
     takeaways: list[str] = []
-    if s["split_qpdf_empty_zero_leaks"] and s["split_leaking_catalog_count"] == 3:
+    if all_split_verified:
         takeaways.append(
             "- **Always start `qpdf` page extraction from `--empty` (`qpdf --empty --pages src.pdf 1 -- out.pdf`)**: "
             "Using `src.pdf` as `qpdf`'s primary input inherited all 5 catalog leaks (`/Info`, XMP, `/EmbeddedFiles`, "
             "`/Outlines`, `/OpenAction /JavaScript`), while both `pdfseparate` and `gs -dFirstPage=1 -dLastPage=1` "
-            "carried extractable `/EmbeddedFiles` attachments into the 1-page output."
+            "carried extractable `/EmbeddedFiles` attachments (and Ghostscript also retained `/Info` and the `/JavaScript` "
+            "payload rewritten under non-standard Catalog `/A`) into the 1-page output."
         )
     else:
         takeaways.append(
@@ -1203,8 +1241,9 @@ def render_merge_split_hygiene_markdown(report: dict) -> str:
     if s["merge_order_symmetry_verified"]:
         takeaways.append(
             "- **Merging a clean cover PDF first does NOT shield downstream recipients in `pdfunite` or Ghostscript**: "
-            "`pdfunite` carried `/EmbeddedFiles` (`secret-appendix.txt`) and Ghostscript `pdfwrite` carried `/Info`, "
-            "`/EmbeddedFiles`, `/Outlines`, and `/OpenAction /JavaScript` identically in both `clean+toxic` and `toxic+clean` orders."
+            "`pdfunite` carried `/EmbeddedFiles` (`secret-appendix.txt`) and Ghostscript `pdfwrite` carried `/Info` "
+            "(mirrored into regenerated XMP), `/EmbeddedFiles`, `/Outlines`, and the `/JavaScript` action payload "
+            "(rewritten under non-standard Catalog `/A`) identically in both `clean+toxic` and `toxic+clean` orders."
         )
     else:
         takeaways.append(
@@ -1259,7 +1298,7 @@ def _validate_metrics_schema(metrics: object, check_linearized: bool, label: str
     for ik in ("cli_rc", "output_qpdf_check_rc"):
         if not (_is_strict_int(metrics[ik]) and 0 <= metrics[ik] <= 255):
             raise ValueError(f"{label}: invalid exit code {ik}.")
-    if not (_is_strict_int(metrics["output_bytes"]) and metrics["output_bytes"] >= 100):
+    if not (_is_strict_int(metrics["output_bytes"]) and 100 <= metrics["output_bytes"] <= 10_000_000):
         raise ValueError(f"{label}: invalid output_bytes.")
     if not (_is_strict_int(metrics["output_page_count"]) and 1 <= metrics["output_page_count"] <= 100):
         raise ValueError(f"{label}: invalid output_page_count.")

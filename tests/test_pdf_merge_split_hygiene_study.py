@@ -84,6 +84,11 @@ class PdfMergeSplitHygieneStudyTests(unittest.TestCase):
         self.assertEqual(p7._parse_pdfdetach_count("1 embedded files\n1: secret-appendix.txt\n"), 1)
         self.assertIsNone(p7._parse_pdfdetach_count("unexpected output"))
 
+        # R1 P1-1: qpdf --check-linearization returns rc=0 even for NON-linearized PDFs; parser must require "no linearization errors"
+        self.assertFalse(p7._parse_qpdf_linearization("/tmp/clean.pdf is not linearized\n", 0))
+        self.assertTrue(p7._parse_qpdf_linearization("/tmp/lin.pdf: no linearization errors\n", 0))
+        self.assertFalse(p7._parse_qpdf_linearization("/tmp/lin.pdf: no linearization errors\n", 2))
+
         committed = p7.verify_committed_artifacts()
 
         # 1. Wrong page count or non-linearized Group D -> unexpected
@@ -130,6 +135,36 @@ class PdfMergeSplitHygieneStudyTests(unittest.TestCase):
         self.assertIn("Linearization split", md_lin)
         self.assertIn("`Incr %%EOF`", md_lin)
 
+        # 4. R1 P1-3: Partial split leak mutation (3/4 leak only /Info, 0 attachments) must NOT claim extractable /EmbeddedFiles or all-5 inheritance
+        mut_part = copy.deepcopy(committed)
+        for sid in ("P7-SPLIT-QPDF-PRIMARY", "P7-SPLIT-PDFSEPARATE", "P7-SPLIT-GS-PDFWRITE"):
+            sc = next(x for x in mut_part["scenarios"] if x["id"] == sid)
+            sc["metrics"]["output_embedded_file_count"] = 0
+            for lk in sc["metrics"]["leaks_detected"]:
+                sc["metrics"]["leaks_detected"][lk] = lk == "info_author"
+            sc["observed_outcome"] = "unexpected"
+            sc["outcome_ok"] = False
+            sc["scenario_passed"] = False
+        rep_part = p7.evaluate_study_summary(mut_part["scenarios"], mut_part["sources"], mut_part["environment"])
+        md_part = p7.render_merge_split_hygiene_markdown(rep_part)
+        self.assertNotIn("(including extractable `/EmbeddedFiles` attachments)", md_part)
+        self.assertNotIn("inherited all 5 catalog leaks", md_part)
+        self.assertIn("Split catalog-leak summary", md_part)
+
+        # 5. R1 P1-3: 0/4 split leak mutation must NOT claim "only qpdf --empty --pages achieved zero leaks"
+        mut_zero = copy.deepcopy(committed)
+        for sid in ("P7-SPLIT-QPDF-PRIMARY", "P7-SPLIT-PDFSEPARATE", "P7-SPLIT-GS-PDFWRITE"):
+            sc = next(x for x in mut_zero["scenarios"] if x["id"] == sid)
+            sc["metrics"]["output_embedded_file_count"] = 0
+            for lk in sc["metrics"]["leaks_detected"]:
+                sc["metrics"]["leaks_detected"][lk] = False
+            sc["observed_outcome"] = "unexpected"
+            sc["outcome_ok"] = False
+            sc["scenario_passed"] = False
+        rep_zero = p7.evaluate_study_summary(mut_zero["scenarios"], mut_zero["sources"], mut_zero["environment"])
+        md_zero = p7.render_merge_split_hygiene_markdown(rep_zero)
+        self.assertNotIn("only `qpdf --empty --pages` achieved zero leaks", md_zero)
+
     def test_verify_committed_artifacts_fails_closed_on_tampering(self):
         committed = p7.verify_committed_artifacts()
         committed_md = p7.OUT_MD_PATH.read_text(encoding="utf-8")
@@ -168,10 +203,25 @@ class PdfMergeSplitHygieneStudyTests(unittest.TestCase):
         m["scenarios"][0]["metrics"]["output_page_count"] = True
         _assert_rejected(m)
 
-        # Impossible output_bytes
+        # Impossible output_bytes (too small or absurdly large)
         m = copy.deepcopy(committed)
         m["scenarios"][0]["metrics"]["output_bytes"] = 10
         _assert_rejected(m)
+        m = copy.deepcopy(committed)
+        m["scenarios"][0]["metrics"]["output_bytes"] = 999_999_999
+        _assert_rejected(m)
+
+        # R1 P2: cli_rc=3 rejected on non-qpdf tools (pdfseparate, gs, pdfunite)
+        for non_qpdf_idx in (2, 3, 6):
+            m = copy.deepcopy(committed)
+            m["scenarios"][non_qpdf_idx]["metrics"]["cli_rc"] = 3
+            _assert_rejected(m)
+
+        # R1 P2: pdfinfo & pdftotext env tampering detected via Markdown byte-exact check
+        for env_key in ("pdfinfo", "pdftotext"):
+            m = copy.deepcopy(committed)
+            m["environment"][env_key] = "TAMPERED"
+            _assert_rejected(m)
 
         # Non-null output_linearized when check_linearized is False
         m = copy.deepcopy(committed)
@@ -222,6 +272,15 @@ class PdfMergeSplitHygieneStudyTests(unittest.TestCase):
         missing = [t for t in required if not shutil.which(t)]
         if missing:
             self.skipTest(f"Missing CLI tools for live E2E test: {', '.join(missing)}")
+
+        # R1 P1-1: Verify real qpdf --check-linearization returns False on non-linearized SRC-INCR-1P (even with 2 %%EOF markers)
+        blobs = p7.build_synthetic_source_blobs()
+        with tempfile.TemporaryDirectory() as td:
+            incr_p = Path(td) / "incr.pdf"
+            incr_p.write_bytes(blobs["SRC-INCR-1P"])
+            lin_proc = p7._run_cmd([shutil.which("qpdf"), "--check-linearization", str(incr_p)])
+            lin_out = (lin_proc.stdout + b"\n" + lin_proc.stderr).decode("utf-8", errors="replace")
+            self.assertFalse(p7._parse_qpdf_linearization(lin_out, lin_proc.returncode))
 
         report = p7.run_pdf_merge_split_hygiene_study(write_reports=False)
         s = report["summary"]
