@@ -149,12 +149,16 @@ class TestPhase14PdfGraphicsTransparencyHygiene(unittest.TestCase):
         t2b["scenarios"][1]["stages"]["qpdf"]["diff_pixels_vs_clean"] = base_qpdf_ink
         assert_rejected(t2b)
 
-        # 3. Blank-page tampering on silently rasterized transparency stage
+        # 3. Blank-page AND upper-bound materialization tampering on silently rasterized transparency stage (R1 P1)
         t3 = copy.deepcopy(base_report)
         base_pdf13_ink = t3["calibration"]["clean_base_ink_pixels_by_stage"]["gs_pdfwrite_pdf13"]
         t3["scenarios"][2]["stages"]["gs_pdfwrite_pdf13"]["ink_pixels"] = 0
         t3["scenarios"][2]["stages"]["gs_pdfwrite_pdf13"]["diff_pixels_vs_clean"] = base_pdf13_ink
         assert_rejected(t3)
+        t3b = copy.deepcopy(base_report)
+        t3b["scenarios"][2]["stages"]["gs_pdfwrite_pdf13"]["ink_pixels"] = 2500
+        t3b["scenarios"][2]["stages"]["gs_pdfwrite_pdf13"]["diff_pixels_vs_clean"] = 2500
+        assert_rejected(t3b)
 
         # 4. Inconsistent pdftotext_blind_spot / silent_page_rasterized / duplicate canary
         t4 = copy.deepcopy(base_report)

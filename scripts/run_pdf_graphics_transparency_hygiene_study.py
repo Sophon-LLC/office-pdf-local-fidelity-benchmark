@@ -573,7 +573,7 @@ def compute_summary(scenarios_data: list[dict[str, Any]]) -> dict[str, Any]:
     original_pdftotext_blind_spot_ids = [
         sc["scenario_id"]
         for sc in scenarios_data
-        if sc["stages"]["original"]["pdftotext_blind_spot"]
+        if (not sc["is_control"]) and sc["stages"]["original"]["pdftotext_blind_spot"]
     ]
 
     pipeline_summary: dict[str, dict[str, Any]] = {}
@@ -709,10 +709,16 @@ def _evaluate_scenario_gate(
             failures.append(
                 f"{sid}.{st_name}: stealth scenario diff_pixels_vs_clean expected 0, got {st['diff_pixels_vs_clean']}"
             )
-        if expect_silent_raster and clean_base_ink is not None and st["ink_pixels"] < clean_base_ink[st_name] // 2:
-            failures.append(
-                f"{sid}.{st_name}: silently rasterized page ink_pixels ({st['ink_pixels']}) collapsed below half of clean base ({clean_base_ink[st_name]})"
-            )
+        if expect_silent_raster and clean_base_ink is not None:
+            base_ink = clean_base_ink[st_name]
+            if st["ink_pixels"] < base_ink // 2:
+                failures.append(
+                    f"{sid}.{st_name}: silently rasterized page ink_pixels ({st['ink_pixels']}) collapsed below half of clean base ({base_ink})"
+                )
+            if st["ink_pixels"] >= base_ink + VISIBLE_MIN_DIFF_PIXELS:
+                failures.append(
+                    f"{sid}.{st_name}: silently rasterized page ink_pixels ({st['ink_pixels']}) exceeds base+threshold ({base_ink + VISIBLE_MIN_DIFF_PIXELS})"
+                )
         if st["silent_page_rasterized"] is not expect_silent_raster:
             failures.append(f"{sid}.{st_name}: silent_page_rasterized expected {expect_silent_raster}")
 
@@ -879,7 +885,7 @@ def render_markdown_report(report: dict[str, Any]) -> str:
 
     if p_gs_def["hidden_canary_leak_count"] > 0:
         summary_bullets.append(
-            f"- **Default Ghostscript `pdfwrite` Preserves `{p_gs_def['hidden_canary_leak_count']}/{leak_n}` Graphics-State & Transparency Leaks**: Default `gs -sDEVICE=pdfwrite` culls `{leak_n - p_gs_def['hidden_canary_leak_count']}/{leak_n}` Form `/BBox`/orphan-resource vectors, yet retains **`{p_gs_def['hidden_canary_leak_count']}/{leak_n}`** ({_fmt_ids(p_gs_def['hidden_canary_leaking_ids'])}) while keeping `{p_gs_def['base_text_searchable_count']}/{total_n}` documents searchable."
+            f"- **Default Ghostscript `pdfwrite` Preserves `{p_gs_def['hidden_canary_leak_count']}/{leak_n}` Graphics-State & Transparency Leaks**: Default `gs -sDEVICE=pdfwrite` culls `{leak_n - p_gs_def['hidden_canary_leak_count']}/{leak_n}` stealth vector(s), yet retains **`{p_gs_def['hidden_canary_leak_count']}/{leak_n}`** ({_fmt_ids(p_gs_def['hidden_canary_leaking_ids'])}) while keeping `{p_gs_def['base_text_searchable_count']}/{total_n}` documents searchable."
         )
     else:
         summary_bullets.append(
@@ -896,7 +902,8 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         )
     )
     img_is_strictly_cleaner = (
-        p_gs_img["hidden_canary_leak_count"] < p_gs_def["hidden_canary_leak_count"]
+        p_gs_img["hidden_canary_leak_count"] < p_qpdf["hidden_canary_leak_count"]
+        and p_gs_img["hidden_canary_leak_count"] < p_gs_def["hidden_canary_leak_count"]
         and p_gs_img["hidden_canary_leak_count"] < p_gs_13["hidden_canary_leak_count"]
     )
     img_clause = (
@@ -904,8 +911,13 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         if img_is_strictly_cleaner
         else f"full rasterization (`gs_pdfimage24`) records **`{p_gs_img['hidden_canary_leak_count']}/{leak_n}`** leaks (`{p_gs_img['base_text_searchable_count']}/{total_n}` searchable)"
     )
+    raster_clause = (
+        f"silently rasterizes **`{p_gs_13['silent_page_rasterized_count']}`** transparency page(s) ({_fmt_ids(p_gs_13['silent_page_rasterized_ids'])}, dropping base-text searchability to `{p_gs_13['base_text_searchable_count']}/{total_n}`)"
+        if p_gs_13["silent_page_rasterized_count"] > 0
+        else f"silently rasterizes `0` pages (keeping `{p_gs_13['base_text_searchable_count']}/{total_n}` searchable)"
+    )
     summary_bullets.append(
-        f"- **{pdf13_heading}**: `gs_pdfwrite_pdf13` records **`{p_gs_13['hidden_canary_leak_count']}/{leak_n}`** surviving leaks ({_fmt_ids(p_gs_13['hidden_canary_leaking_ids'])}) and silently rasterizes **`{p_gs_13['silent_page_rasterized_count']}`** transparency page(s) ({_fmt_ids(p_gs_13['silent_page_rasterized_ids'])}, dropping base-text searchability to `{p_gs_13['base_text_searchable_count']}/{total_n}`); {img_clause}."
+        f"- **{pdf13_heading}**: `gs_pdfwrite_pdf13` records **`{p_gs_13['hidden_canary_leak_count']}/{leak_n}`** surviving leaks ({_fmt_ids(p_gs_13['hidden_canary_leaking_ids'])}) and {raster_clause}; {img_clause}."
     )
 
     summary_bullets.append(
