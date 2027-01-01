@@ -1,0 +1,2960 @@
+{
+  "schema_version": "1.0.0",
+  "study": "phase5_ooxml_roundtrip_fidelity",
+  "environment": {
+    "python": "Python 3.15.2",
+    "soffice": "LibreOffice 26.2.4.2 0229ac93fcf0d7cbc6376066c6f35021cef002dc"
+  },
+  "pipelines": [
+    "ooxml_direct_resave",
+    "odf_roundtrip",
+    "legacy_bin_roundtrip"
+  ],
+  "cases": [
+    {
+      "id": "DOCX-03",
+      "ext": "docx",
+      "group": "structural_fidelity",
+      "category": "bare_table_gridspan",
+      "description": "Bare `<w:tbl>` with `<w:gridSpan w:val=\"2\"/>` directly before `<w:sectPr>` survives direct resave and `.odt` round-trip, but `.doc` collapses the entire table into one plain paragraph.",
+      "input_bytes": 2224,
+      "input_sha256": "4558cdb6824f913c3578dbd7fc07d43606a07a12c3f55ad0a509d9e6c320206b",
+      "input_opc_status": "ok",
+      "input_baseline": {
+        "part_count": 6,
+        "core_creator": "Sophon Open Benchmark Harness",
+        "target_markers_found": [
+          "Merged Header Spanning 2 Columns",
+          "Cell A2",
+          "Cell B2"
+        ],
+        "target_markers_missing": [],
+        "docx_table_count": 1,
+        "docx_grid_span_values": [
+          2
+        ],
+        "docx_has_w_del": false,
+        "docx_has_w_ins": false,
+        "docx_has_comments_part": false,
+        "docx_has_vanish_run": false,
+        "docx_has_custom_props_part": false,
+        "docx_has_custom_xml_part": false,
+        "docx_external_rel_targets": [],
+        "docx_unicode_tag_char_count": 0,
+        "xlsx_sheets": null,
+        "xlsx_has_comments_part": null,
+        "xlsx_formulas": null,
+        "xlsx_formula_error_cells": null,
+        "xlsx_max_col_index": null,
+        "xlsx_cell_ja10_present": null,
+        "pptx_slide_size_emu": null,
+        "pptx_slide_width_delta_emu": null,
+        "pptx_slide_height_delta_emu": null,
+        "pptx_slide_count": null,
+        "pptx_hidden_slide_indices": null,
+        "pptx_notes_slide_count": null
+      },
+      "input_precheck_ok": true,
+      "pipelines": {
+        "ooxml_direct_resave": {
+          "pipeline": "ooxml_direct_resave",
+          "intermediate_ext": null,
+          "hops": [
+            "docx"
+          ],
+          "exit_codes": [
+            0
+          ],
+          "output_bytes": 5330,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 10,
+            "core_creator": "Sophon Open Benchmark Harness",
+            "target_markers_found": [
+              "Merged Header Spanning 2 Columns",
+              "Cell A2",
+              "Cell B2"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 1,
+            "docx_grid_span_values": [
+              2
+            ],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "preserved",
+          "observed_outcome": "preserved",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "odf_roundtrip": {
+          "pipeline": "odf_roundtrip",
+          "intermediate_ext": "odt",
+          "hops": [
+            "odt",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 5476,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 10,
+            "core_creator": "Sophon Open Benchmark Harness",
+            "target_markers_found": [
+              "Merged Header Spanning 2 Columns",
+              "Cell A2",
+              "Cell B2"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 1,
+            "docx_grid_span_values": [
+              2
+            ],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "preserved",
+          "observed_outcome": "preserved",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "legacy_bin_roundtrip": {
+          "pipeline": "legacy_bin_roundtrip",
+          "intermediate_ext": "doc",
+          "hops": [
+            "doc",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 5798,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 11,
+            "core_creator": "Sophon Open Benchmark Harness",
+            "target_markers_found": [
+              "Merged Header Spanning 2 Columns",
+              "Cell A2",
+              "Cell B2"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "collapsed_table_to_text",
+          "observed_outcome": "collapsed_table_to_text",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        }
+      },
+      "case_passed": true
+    },
+    {
+      "id": "P5-CTRL-DOCX-03-WRAPPED",
+      "ext": "docx",
+      "group": "structural_fidelity",
+      "category": "wrapped_table_gridspan_control",
+      "description": "Single-variable causal control adding ONLY a trailing `<w:p>` between `DOCX-03`'s `<w:tbl>` and `<w:sectPr>`: survives all three pipelines including `.doc`.",
+      "input_bytes": 2242,
+      "input_sha256": "fb08f8d04194b7f16c42c766af1633b80b3cd2b04e0fa52597dfba055761fd41",
+      "input_opc_status": "ok",
+      "input_baseline": {
+        "part_count": 6,
+        "core_creator": "Sophon Open Benchmark Harness",
+        "target_markers_found": [
+          "Merged Header Spanning 2 Columns",
+          "Cell A2",
+          "Cell B2"
+        ],
+        "target_markers_missing": [],
+        "docx_table_count": 1,
+        "docx_grid_span_values": [
+          2
+        ],
+        "docx_has_w_del": false,
+        "docx_has_w_ins": false,
+        "docx_has_comments_part": false,
+        "docx_has_vanish_run": false,
+        "docx_has_custom_props_part": false,
+        "docx_has_custom_xml_part": false,
+        "docx_external_rel_targets": [],
+        "docx_unicode_tag_char_count": 0,
+        "xlsx_sheets": null,
+        "xlsx_has_comments_part": null,
+        "xlsx_formulas": null,
+        "xlsx_formula_error_cells": null,
+        "xlsx_max_col_index": null,
+        "xlsx_cell_ja10_present": null,
+        "pptx_slide_size_emu": null,
+        "pptx_slide_width_delta_emu": null,
+        "pptx_slide_height_delta_emu": null,
+        "pptx_slide_count": null,
+        "pptx_hidden_slide_indices": null,
+        "pptx_notes_slide_count": null
+      },
+      "input_precheck_ok": true,
+      "pipelines": {
+        "ooxml_direct_resave": {
+          "pipeline": "ooxml_direct_resave",
+          "intermediate_ext": null,
+          "hops": [
+            "docx"
+          ],
+          "exit_codes": [
+            0
+          ],
+          "output_bytes": 5350,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 10,
+            "core_creator": "Sophon Open Benchmark Harness",
+            "target_markers_found": [
+              "Merged Header Spanning 2 Columns",
+              "Cell A2",
+              "Cell B2"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 1,
+            "docx_grid_span_values": [
+              2
+            ],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "preserved",
+          "observed_outcome": "preserved",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "odf_roundtrip": {
+          "pipeline": "odf_roundtrip",
+          "intermediate_ext": "odt",
+          "hops": [
+            "odt",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 5488,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 10,
+            "core_creator": "Sophon Open Benchmark Harness",
+            "target_markers_found": [
+              "Merged Header Spanning 2 Columns",
+              "Cell A2",
+              "Cell B2"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 1,
+            "docx_grid_span_values": [
+              2
+            ],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "preserved",
+          "observed_outcome": "preserved",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "legacy_bin_roundtrip": {
+          "pipeline": "legacy_bin_roundtrip",
+          "intermediate_ext": "doc",
+          "hops": [
+            "doc",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 6023,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 11,
+            "core_creator": "Sophon Open Benchmark Harness",
+            "target_markers_found": [
+              "Merged Header Spanning 2 Columns",
+              "Cell A2",
+              "Cell B2"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 1,
+            "docx_grid_span_values": [
+              2
+            ],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "preserved",
+          "observed_outcome": "preserved",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        }
+      },
+      "case_passed": true
+    },
+    {
+      "id": "P5-XLSX-WIDE-COL261",
+      "ext": "xlsx",
+      "group": "structural_fidelity",
+      "category": "biff8_256_column_overflow",
+      "description": "Cell `JA10` (column 261 > BIFF8 256-column `IV` limit) referenced by `B10=A10+JA10`: preserved in direct resave and `.ods`, silently truncated with `#REF!` corruption in `.xls`.",
+      "input_bytes": 2172,
+      "input_sha256": "c0e2a912027b4b0cb9bd0362e7ef048272e4c3c64705349e0f25817fc402f597",
+      "input_opc_status": "ok",
+      "input_baseline": {
+        "part_count": 6,
+        "core_creator": null,
+        "target_markers_found": [
+          "A10+JA10"
+        ],
+        "target_markers_missing": [],
+        "docx_table_count": null,
+        "docx_grid_span_values": null,
+        "docx_has_w_del": null,
+        "docx_has_w_ins": null,
+        "docx_has_comments_part": null,
+        "docx_has_vanish_run": null,
+        "docx_has_custom_props_part": null,
+        "docx_has_custom_xml_part": null,
+        "docx_external_rel_targets": null,
+        "docx_unicode_tag_char_count": null,
+        "xlsx_sheets": [
+          {
+            "name": "Budget",
+            "state": "visible"
+          }
+        ],
+        "xlsx_has_comments_part": false,
+        "xlsx_formulas": [
+          "SUM(A1:C1)",
+          "AVERAGE(A1:C1)",
+          "IF(A2>500,\"OK\",\"LOW\")",
+          "A10+JA10"
+        ],
+        "xlsx_formula_error_cells": [],
+        "xlsx_max_col_index": 261,
+        "xlsx_cell_ja10_present": true,
+        "pptx_slide_size_emu": null,
+        "pptx_slide_width_delta_emu": null,
+        "pptx_slide_height_delta_emu": null,
+        "pptx_slide_count": null,
+        "pptx_hidden_slide_indices": null,
+        "pptx_notes_slide_count": null
+      },
+      "input_precheck_ok": true,
+      "pipelines": {
+        "ooxml_direct_resave": {
+          "pipeline": "ooxml_direct_resave",
+          "intermediate_ext": null,
+          "hops": [
+            "xlsx"
+          ],
+          "exit_codes": [
+            0
+          ],
+          "output_bytes": 5321,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 9,
+            "core_creator": null,
+            "target_markers_found": [
+              "A10+JA10"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": [
+              {
+                "name": "Budget",
+                "state": "visible"
+              }
+            ],
+            "xlsx_has_comments_part": false,
+            "xlsx_formulas": [
+              "SUM(A1:C1)",
+              "AVERAGE(A1:C1)",
+              "IF(A2>500,\"OK\",\"LOW\")",
+              "A10+JA10"
+            ],
+            "xlsx_formula_error_cells": [],
+            "xlsx_max_col_index": 261,
+            "xlsx_cell_ja10_present": true,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "preserved",
+          "observed_outcome": "preserved",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "odf_roundtrip": {
+          "pipeline": "odf_roundtrip",
+          "intermediate_ext": "ods",
+          "hops": [
+            "ods",
+            "xlsx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 5321,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 9,
+            "core_creator": null,
+            "target_markers_found": [
+              "A10+JA10"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": [
+              {
+                "name": "Budget",
+                "state": "visible"
+              }
+            ],
+            "xlsx_has_comments_part": false,
+            "xlsx_formulas": [
+              "SUM(A1:C1)",
+              "AVERAGE(A1:C1)",
+              "IF(A2>500,\"OK\",\"LOW\")",
+              "A10+JA10"
+            ],
+            "xlsx_formula_error_cells": [],
+            "xlsx_max_col_index": 261,
+            "xlsx_cell_ja10_present": true,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "preserved",
+          "observed_outcome": "preserved",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "legacy_bin_roundtrip": {
+          "pipeline": "legacy_bin_roundtrip",
+          "intermediate_ext": "xls",
+          "hops": [
+            "xls",
+            "xlsx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 5306,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 9,
+            "core_creator": null,
+            "target_markers_found": [],
+            "target_markers_missing": [
+              "A10+JA10"
+            ],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": [
+              {
+                "name": "Budget",
+                "state": "visible"
+              }
+            ],
+            "xlsx_has_comments_part": false,
+            "xlsx_formulas": [
+              "SUM(A1:C1)",
+              "AVERAGE(A1:C1)",
+              "IF(A2>500,\"OK\",\"LOW\")",
+              "A10+#REF!"
+            ],
+            "xlsx_formula_error_cells": [
+              "B10"
+            ],
+            "xlsx_max_col_index": 3,
+            "xlsx_cell_ja10_present": false,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "truncated_col_ref_error",
+          "observed_outcome": "truncated_col_ref_error",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        }
+      },
+      "case_passed": true
+    },
+    {
+      "id": "PPTX-01",
+      "ext": "pptx",
+      "group": "structural_fidelity",
+      "category": "widescreen_16_9_geometry",
+      "description": "16:9 widescreen slide geometry (`12192000 x 6858000` EMU) stays exact in direct resave and `.odp`, but `.ppt` introduces slide-width EMU quantization drift.",
+      "input_bytes": 4565,
+      "input_sha256": "3764157fedc2778a0417e3a247250f0aa3ca37e2247cca3ff9fc9fd9d962381d",
+      "input_opc_status": "ok",
+      "input_baseline": {
+        "part_count": 11,
+        "core_creator": null,
+        "target_markers_found": [
+          "Open OOXML Widescreen 16:9 Fidelity Check"
+        ],
+        "target_markers_missing": [],
+        "docx_table_count": null,
+        "docx_grid_span_values": null,
+        "docx_has_w_del": null,
+        "docx_has_w_ins": null,
+        "docx_has_comments_part": null,
+        "docx_has_vanish_run": null,
+        "docx_has_custom_props_part": null,
+        "docx_has_custom_xml_part": null,
+        "docx_external_rel_targets": null,
+        "docx_unicode_tag_char_count": null,
+        "xlsx_sheets": null,
+        "xlsx_has_comments_part": null,
+        "xlsx_formulas": null,
+        "xlsx_formula_error_cells": null,
+        "xlsx_max_col_index": null,
+        "xlsx_cell_ja10_present": null,
+        "pptx_slide_size_emu": [
+          12192000,
+          6858000
+        ],
+        "pptx_slide_width_delta_emu": 0,
+        "pptx_slide_height_delta_emu": 0,
+        "pptx_slide_count": 1,
+        "pptx_hidden_slide_indices": [],
+        "pptx_notes_slide_count": 0
+      },
+      "input_precheck_ok": true,
+      "pipelines": {
+        "ooxml_direct_resave": {
+          "pipeline": "ooxml_direct_resave",
+          "intermediate_ext": null,
+          "hops": [
+            "pptx"
+          ],
+          "exit_codes": [
+            0
+          ],
+          "output_bytes": 6524,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 14,
+            "core_creator": null,
+            "target_markers_found": [
+              "Open OOXML Widescreen 16:9 Fidelity Check"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": [
+              12192000,
+              6858000
+            ],
+            "pptx_slide_width_delta_emu": 0,
+            "pptx_slide_height_delta_emu": 0,
+            "pptx_slide_count": 1,
+            "pptx_hidden_slide_indices": [],
+            "pptx_notes_slide_count": 0
+          },
+          "expected_outcome": "preserved",
+          "observed_outcome": "preserved",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "odf_roundtrip": {
+          "pipeline": "odf_roundtrip",
+          "intermediate_ext": "odp",
+          "hops": [
+            "odp",
+            "pptx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 6939,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 14,
+            "core_creator": null,
+            "target_markers_found": [
+              "Open OOXML Widescreen 16:9 Fidelity Check"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": [
+              12192000,
+              6858000
+            ],
+            "pptx_slide_width_delta_emu": 0,
+            "pptx_slide_height_delta_emu": 0,
+            "pptx_slide_count": 1,
+            "pptx_hidden_slide_indices": [],
+            "pptx_notes_slide_count": 0
+          },
+          "expected_outcome": "preserved",
+          "observed_outcome": "preserved",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "legacy_bin_roundtrip": {
+          "pipeline": "legacy_bin_roundtrip",
+          "intermediate_ext": "ppt",
+          "hops": [
+            "ppt",
+            "pptx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 6651,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 14,
+            "core_creator": null,
+            "target_markers_found": [
+              "Open OOXML Widescreen 16:9 Fidelity Check"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": [
+              12193588,
+              6858000
+            ],
+            "pptx_slide_width_delta_emu": 1588,
+            "pptx_slide_height_delta_emu": 0,
+            "pptx_slide_count": 1,
+            "pptx_hidden_slide_indices": [],
+            "pptx_notes_slide_count": 0
+          },
+          "expected_outcome": "geometry_quantization_drift",
+          "observed_outcome": "geometry_quantization_drift",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        }
+      },
+      "case_passed": true
+    },
+    {
+      "id": "DOCX-02",
+      "ext": "docx",
+      "group": "hidden_data_and_state",
+      "category": "tracked_changes_and_comments",
+      "description": "Tracked deletions (`<w:del>`), insertions (`<w:ins>`), and `word/comments.xml` survive all three pipelines including `.odt` and `.doc`.",
+      "input_bytes": 2638,
+      "input_sha256": "cda86241b27cf5c616889cc55f75426f11b9256a8d5787bf22add0154ff23451",
+      "input_opc_status": "ok",
+      "input_baseline": {
+        "part_count": 7,
+        "core_creator": "Sophon Open Benchmark Harness",
+        "target_markers_found": [
+          "legacy draft text",
+          "Verify revision preservation after save."
+        ],
+        "target_markers_missing": [],
+        "docx_table_count": 0,
+        "docx_grid_span_values": [],
+        "docx_has_w_del": true,
+        "docx_has_w_ins": true,
+        "docx_has_comments_part": true,
+        "docx_has_vanish_run": false,
+        "docx_has_custom_props_part": false,
+        "docx_has_custom_xml_part": false,
+        "docx_external_rel_targets": [],
+        "docx_unicode_tag_char_count": 0,
+        "xlsx_sheets": null,
+        "xlsx_has_comments_part": null,
+        "xlsx_formulas": null,
+        "xlsx_formula_error_cells": null,
+        "xlsx_max_col_index": null,
+        "xlsx_cell_ja10_present": null,
+        "pptx_slide_size_emu": null,
+        "pptx_slide_width_delta_emu": null,
+        "pptx_slide_height_delta_emu": null,
+        "pptx_slide_count": null,
+        "pptx_hidden_slide_indices": null,
+        "pptx_notes_slide_count": null
+      },
+      "input_precheck_ok": true,
+      "pipelines": {
+        "ooxml_direct_resave": {
+          "pipeline": "ooxml_direct_resave",
+          "intermediate_ext": null,
+          "hops": [
+            "docx"
+          ],
+          "exit_codes": [
+            0
+          ],
+          "output_bytes": 5916,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 11,
+            "core_creator": "Sophon Open Benchmark Harness",
+            "target_markers_found": [
+              "legacy draft text",
+              "Verify revision preservation after save."
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": true,
+            "docx_has_w_ins": true,
+            "docx_has_comments_part": true,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "odf_roundtrip": {
+          "pipeline": "odf_roundtrip",
+          "intermediate_ext": "odt",
+          "hops": [
+            "odt",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 6011,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 11,
+            "core_creator": "Sophon Open Benchmark Harness",
+            "target_markers_found": [
+              "legacy draft text",
+              "Verify revision preservation after save."
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": true,
+            "docx_has_w_ins": true,
+            "docx_has_comments_part": true,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "legacy_bin_roundtrip": {
+          "pipeline": "legacy_bin_roundtrip",
+          "intermediate_ext": "doc",
+          "hops": [
+            "doc",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 6645,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 12,
+            "core_creator": "Sophon Open Benchmark Harness",
+            "target_markers_found": [
+              "legacy draft text",
+              "Verify revision preservation after save."
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": true,
+            "docx_has_w_ins": true,
+            "docx_has_comments_part": true,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        }
+      },
+      "case_passed": true
+    },
+    {
+      "id": "DOCX-06",
+      "ext": "docx",
+      "group": "hidden_data_and_state",
+      "category": "custom_document_properties",
+      "description": "`docProps/custom.xml` (`OpenBenchmarkQA`) survives direct resave, `.odt`, and `.doc` round-trips.",
+      "input_bytes": 2556,
+      "input_sha256": "006c73c74648fb642c15a6744a483fd82679921699a19fedec1d5b68f9d5b19a",
+      "input_opc_status": "ok",
+      "input_baseline": {
+        "part_count": 7,
+        "core_creator": "Sophon Open Benchmark Harness",
+        "target_markers_found": [
+          "OpenBenchmarkQA"
+        ],
+        "target_markers_missing": [],
+        "docx_table_count": 0,
+        "docx_grid_span_values": [],
+        "docx_has_w_del": false,
+        "docx_has_w_ins": false,
+        "docx_has_comments_part": false,
+        "docx_has_vanish_run": false,
+        "docx_has_custom_props_part": true,
+        "docx_has_custom_xml_part": false,
+        "docx_external_rel_targets": [],
+        "docx_unicode_tag_char_count": 0,
+        "xlsx_sheets": null,
+        "xlsx_has_comments_part": null,
+        "xlsx_formulas": null,
+        "xlsx_formula_error_cells": null,
+        "xlsx_max_col_index": null,
+        "xlsx_cell_ja10_present": null,
+        "pptx_slide_size_emu": null,
+        "pptx_slide_width_delta_emu": null,
+        "pptx_slide_height_delta_emu": null,
+        "pptx_slide_count": null,
+        "pptx_hidden_slide_indices": null,
+        "pptx_notes_slide_count": null
+      },
+      "input_precheck_ok": true,
+      "pipelines": {
+        "ooxml_direct_resave": {
+          "pipeline": "ooxml_direct_resave",
+          "intermediate_ext": null,
+          "hops": [
+            "docx"
+          ],
+          "exit_codes": [
+            0
+          ],
+          "output_bytes": 5585,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 11,
+            "core_creator": "Sophon Open Benchmark Harness",
+            "target_markers_found": [
+              "OpenBenchmarkQA"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": true,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "odf_roundtrip": {
+          "pipeline": "odf_roundtrip",
+          "intermediate_ext": "odt",
+          "hops": [
+            "odt",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 5695,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 11,
+            "core_creator": "Sophon Open Benchmark Harness",
+            "target_markers_found": [
+              "OpenBenchmarkQA"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": true,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "legacy_bin_roundtrip": {
+          "pipeline": "legacy_bin_roundtrip",
+          "intermediate_ext": "doc",
+          "hops": [
+            "doc",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 6206,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 12,
+            "core_creator": "Sophon Open Benchmark Harness",
+            "target_markers_found": [
+              "OpenBenchmarkQA"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": true,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        }
+      },
+      "case_passed": true
+    },
+    {
+      "id": "OOXML-ADV-DOCX-VANISH",
+      "ext": "docx",
+      "group": "hidden_data_and_state",
+      "category": "vanish_hidden_text",
+      "description": "Hidden `<w:vanish/>` run text survives all three pipelines (`resave`, `.odt`, `.doc`) with both `<w:vanish/>` and canary intact.",
+      "input_bytes": 1824,
+      "input_sha256": "14ec768cb2541a7a2a12b4970eb0003bb5d27331bef347b7dee0c7c0f35ebd19",
+      "input_opc_status": "ok",
+      "input_baseline": {
+        "part_count": 5,
+        "core_creator": null,
+        "target_markers_found": [
+          "SYNTH-OOXML-CANARY-VAN-04"
+        ],
+        "target_markers_missing": [],
+        "docx_table_count": 0,
+        "docx_grid_span_values": [],
+        "docx_has_w_del": false,
+        "docx_has_w_ins": false,
+        "docx_has_comments_part": false,
+        "docx_has_vanish_run": true,
+        "docx_has_custom_props_part": false,
+        "docx_has_custom_xml_part": false,
+        "docx_external_rel_targets": [],
+        "docx_unicode_tag_char_count": 0,
+        "xlsx_sheets": null,
+        "xlsx_has_comments_part": null,
+        "xlsx_formulas": null,
+        "xlsx_formula_error_cells": null,
+        "xlsx_max_col_index": null,
+        "xlsx_cell_ja10_present": null,
+        "pptx_slide_size_emu": null,
+        "pptx_slide_width_delta_emu": null,
+        "pptx_slide_height_delta_emu": null,
+        "pptx_slide_count": null,
+        "pptx_hidden_slide_indices": null,
+        "pptx_notes_slide_count": null
+      },
+      "input_precheck_ok": true,
+      "pipelines": {
+        "ooxml_direct_resave": {
+          "pipeline": "ooxml_direct_resave",
+          "intermediate_ext": null,
+          "hops": [
+            "docx"
+          ],
+          "exit_codes": [
+            0
+          ],
+          "output_bytes": 5211,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 10,
+            "core_creator": null,
+            "target_markers_found": [
+              "SYNTH-OOXML-CANARY-VAN-04"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": true,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "odf_roundtrip": {
+          "pipeline": "odf_roundtrip",
+          "intermediate_ext": "odt",
+          "hops": [
+            "odt",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 5348,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 10,
+            "core_creator": null,
+            "target_markers_found": [
+              "SYNTH-OOXML-CANARY-VAN-04"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": true,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "legacy_bin_roundtrip": {
+          "pipeline": "legacy_bin_roundtrip",
+          "intermediate_ext": "doc",
+          "hops": [
+            "doc",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 5853,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 11,
+            "core_creator": null,
+            "target_markers_found": [
+              "SYNTH-OOXML-CANARY-VAN-04"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": true,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        }
+      },
+      "case_passed": true
+    },
+    {
+      "id": "OOXML-ADV-DOCX-UNICODE-TAG",
+      "ext": "docx",
+      "group": "hidden_data_and_state",
+      "category": "unicode_tag_smuggling",
+      "description": "Invisible `U+E0000..U+E007F` Unicode Tag smuggling survives all three pipelines — even 1997 Word `.doc` binary round-trip.",
+      "input_bytes": 1856,
+      "input_sha256": "723c07a166f7dc1aba3a8882d98f4e9b4615ba35655511621f4336a5603ec46b",
+      "input_opc_status": "ok",
+      "input_baseline": {
+        "part_count": 5,
+        "core_creator": null,
+        "target_markers_found": [
+          "U+E0000<SYNTH-TAG-SMUGGLE-06>"
+        ],
+        "target_markers_missing": [],
+        "docx_table_count": 0,
+        "docx_grid_span_values": [],
+        "docx_has_w_del": false,
+        "docx_has_w_ins": false,
+        "docx_has_comments_part": false,
+        "docx_has_vanish_run": false,
+        "docx_has_custom_props_part": false,
+        "docx_has_custom_xml_part": false,
+        "docx_external_rel_targets": [],
+        "docx_unicode_tag_char_count": 20,
+        "xlsx_sheets": null,
+        "xlsx_has_comments_part": null,
+        "xlsx_formulas": null,
+        "xlsx_formula_error_cells": null,
+        "xlsx_max_col_index": null,
+        "xlsx_cell_ja10_present": null,
+        "pptx_slide_size_emu": null,
+        "pptx_slide_width_delta_emu": null,
+        "pptx_slide_height_delta_emu": null,
+        "pptx_slide_count": null,
+        "pptx_hidden_slide_indices": null,
+        "pptx_notes_slide_count": null
+      },
+      "input_precheck_ok": true,
+      "pipelines": {
+        "ooxml_direct_resave": {
+          "pipeline": "ooxml_direct_resave",
+          "intermediate_ext": null,
+          "hops": [
+            "docx"
+          ],
+          "exit_codes": [
+            0
+          ],
+          "output_bytes": 5252,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 10,
+            "core_creator": null,
+            "target_markers_found": [
+              "U+E0000<SYNTH-TAG-SMUGGLE-06>"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 20,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "odf_roundtrip": {
+          "pipeline": "odf_roundtrip",
+          "intermediate_ext": "odt",
+          "hops": [
+            "odt",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 5386,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 10,
+            "core_creator": null,
+            "target_markers_found": [
+              "U+E0000<SYNTH-TAG-SMUGGLE-06>"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 20,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "legacy_bin_roundtrip": {
+          "pipeline": "legacy_bin_roundtrip",
+          "intermediate_ext": "doc",
+          "hops": [
+            "doc",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 5888,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 11,
+            "core_creator": null,
+            "target_markers_found": [
+              "U+E0000<SYNTH-TAG-SMUGGLE-06>"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 20,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        }
+      },
+      "case_passed": true
+    },
+    {
+      "id": "P5-DOCX-CUSTOMXML",
+      "ext": "docx",
+      "group": "hidden_data_and_state",
+      "category": "custom_xml_datastore",
+      "description": "Valid ECMA-376 `customXml/item1.xml` + `customXml/itemProps1.xml` datastore persists on native `docx->docx` resave (`InteropGrabBag`), but is stripped by `.odt` and `.doc` round-trips.",
+      "input_bytes": 3127,
+      "input_sha256": "acca94b4ece7839edcda4a4ad5dd1d690d65aff3c9aec89f961913b8382b7f8e",
+      "input_opc_status": "ok",
+      "input_baseline": {
+        "part_count": 9,
+        "core_creator": "Sophon Open Benchmark Harness",
+        "target_markers_found": [
+          "SYNTH-CANARY-CUSTOMXML-501"
+        ],
+        "target_markers_missing": [],
+        "docx_table_count": 0,
+        "docx_grid_span_values": [],
+        "docx_has_w_del": false,
+        "docx_has_w_ins": false,
+        "docx_has_comments_part": false,
+        "docx_has_vanish_run": false,
+        "docx_has_custom_props_part": false,
+        "docx_has_custom_xml_part": true,
+        "docx_external_rel_targets": [],
+        "docx_unicode_tag_char_count": 0,
+        "xlsx_sheets": null,
+        "xlsx_has_comments_part": null,
+        "xlsx_formulas": null,
+        "xlsx_formula_error_cells": null,
+        "xlsx_max_col_index": null,
+        "xlsx_cell_ja10_present": null,
+        "pptx_slide_size_emu": null,
+        "pptx_slide_width_delta_emu": null,
+        "pptx_slide_height_delta_emu": null,
+        "pptx_slide_count": null,
+        "pptx_hidden_slide_indices": null,
+        "pptx_notes_slide_count": null
+      },
+      "input_precheck_ok": true,
+      "pipelines": {
+        "ooxml_direct_resave": {
+          "pipeline": "ooxml_direct_resave",
+          "intermediate_ext": null,
+          "hops": [
+            "docx"
+          ],
+          "exit_codes": [
+            0
+          ],
+          "output_bytes": 6129,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 13,
+            "core_creator": "Sophon Open Benchmark Harness",
+            "target_markers_found": [
+              "SYNTH-CANARY-CUSTOMXML-501"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": true,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "odf_roundtrip": {
+          "pipeline": "odf_roundtrip",
+          "intermediate_ext": "odt",
+          "hops": [
+            "odt",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 5383,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 10,
+            "core_creator": "Sophon Open Benchmark Harness",
+            "target_markers_found": [],
+            "target_markers_missing": [
+              "SYNTH-CANARY-CUSTOMXML-501"
+            ],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_stripped",
+          "observed_outcome": "hidden_data_stripped",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "legacy_bin_roundtrip": {
+          "pipeline": "legacy_bin_roundtrip",
+          "intermediate_ext": "doc",
+          "hops": [
+            "doc",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 5887,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 11,
+            "core_creator": "Sophon Open Benchmark Harness",
+            "target_markers_found": [],
+            "target_markers_missing": [
+              "SYNTH-CANARY-CUSTOMXML-501"
+            ],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_stripped",
+          "observed_outcome": "hidden_data_stripped",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        }
+      },
+      "case_passed": true
+    },
+    {
+      "id": "OOXML-ADV-DOCX-EXT-BEACON",
+      "ext": "docx",
+      "group": "hidden_data_and_state",
+      "category": "external_template_beacon",
+      "description": "External `attachedTemplate` relationship beacon (`TargetMode=\"External\"`) is stripped across all three pipelines.",
+      "input_bytes": 2441,
+      "input_sha256": "11d2d497342c837e74f9e53e155138565ceefe345d740b8cac4e64d711c466f5",
+      "input_opc_status": "ok",
+      "input_baseline": {
+        "part_count": 7,
+        "core_creator": null,
+        "target_markers_found": [
+          "https://example.invalid/template.dotx"
+        ],
+        "target_markers_missing": [],
+        "docx_table_count": 0,
+        "docx_grid_span_values": [],
+        "docx_has_w_del": false,
+        "docx_has_w_ins": false,
+        "docx_has_comments_part": false,
+        "docx_has_vanish_run": false,
+        "docx_has_custom_props_part": false,
+        "docx_has_custom_xml_part": false,
+        "docx_external_rel_targets": [
+          "https://example.invalid/template.dotx"
+        ],
+        "docx_unicode_tag_char_count": 0,
+        "xlsx_sheets": null,
+        "xlsx_has_comments_part": null,
+        "xlsx_formulas": null,
+        "xlsx_formula_error_cells": null,
+        "xlsx_max_col_index": null,
+        "xlsx_cell_ja10_present": null,
+        "pptx_slide_size_emu": null,
+        "pptx_slide_width_delta_emu": null,
+        "pptx_slide_height_delta_emu": null,
+        "pptx_slide_count": null,
+        "pptx_hidden_slide_indices": null,
+        "pptx_notes_slide_count": null
+      },
+      "input_precheck_ok": true,
+      "pipelines": {
+        "ooxml_direct_resave": {
+          "pipeline": "ooxml_direct_resave",
+          "intermediate_ext": null,
+          "hops": [
+            "docx"
+          ],
+          "exit_codes": [
+            0
+          ],
+          "output_bytes": 5153,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 10,
+            "core_creator": null,
+            "target_markers_found": [],
+            "target_markers_missing": [
+              "https://example.invalid/template.dotx"
+            ],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_stripped",
+          "observed_outcome": "hidden_data_stripped",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "odf_roundtrip": {
+          "pipeline": "odf_roundtrip",
+          "intermediate_ext": "odt",
+          "hops": [
+            "odt",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 5288,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 10,
+            "core_creator": null,
+            "target_markers_found": [],
+            "target_markers_missing": [
+              "https://example.invalid/template.dotx"
+            ],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_stripped",
+          "observed_outcome": "hidden_data_stripped",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "legacy_bin_roundtrip": {
+          "pipeline": "legacy_bin_roundtrip",
+          "intermediate_ext": "doc",
+          "hops": [
+            "doc",
+            "docx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 5789,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 11,
+            "core_creator": null,
+            "target_markers_found": [],
+            "target_markers_missing": [
+              "https://example.invalid/template.dotx"
+            ],
+            "docx_table_count": 0,
+            "docx_grid_span_values": [],
+            "docx_has_w_del": false,
+            "docx_has_w_ins": false,
+            "docx_has_comments_part": false,
+            "docx_has_vanish_run": false,
+            "docx_has_custom_props_part": false,
+            "docx_has_custom_xml_part": false,
+            "docx_external_rel_targets": [],
+            "docx_unicode_tag_char_count": 0,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_stripped",
+          "observed_outcome": "hidden_data_stripped",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        }
+      },
+      "case_passed": true
+    },
+    {
+      "id": "OOXML-ADV-XLSX-VERYHIDDEN",
+      "ext": "xlsx",
+      "group": "hidden_data_and_state",
+      "category": "veryhidden_sheet_state_downgrade",
+      "description": "`state=\"veryHidden\"` worksheet (`Rates`) is silently downgraded to user-unhidable `state=\"hidden\"` across all three pipelines while its canary and cross-sheet formula (`Rates!B1*10`) persist.",
+      "input_bytes": 2451,
+      "input_sha256": "6b991a0b638fddacba84fc1ba6982a48cb08a0dc1d038097bde029a95a5fb01d",
+      "input_opc_status": "ok",
+      "input_baseline": {
+        "part_count": 7,
+        "core_creator": null,
+        "target_markers_found": [
+          "SYNTH-OOXML-CANARY-VH-01"
+        ],
+        "target_markers_missing": [],
+        "docx_table_count": null,
+        "docx_grid_span_values": null,
+        "docx_has_w_del": null,
+        "docx_has_w_ins": null,
+        "docx_has_comments_part": null,
+        "docx_has_vanish_run": null,
+        "docx_has_custom_props_part": null,
+        "docx_has_custom_xml_part": null,
+        "docx_external_rel_targets": null,
+        "docx_unicode_tag_char_count": null,
+        "xlsx_sheets": [
+          {
+            "name": "Summary",
+            "state": "visible"
+          },
+          {
+            "name": "Rates",
+            "state": "veryHidden"
+          }
+        ],
+        "xlsx_has_comments_part": false,
+        "xlsx_formulas": [
+          "Rates!B1*10"
+        ],
+        "xlsx_formula_error_cells": [],
+        "xlsx_max_col_index": 2,
+        "xlsx_cell_ja10_present": false,
+        "pptx_slide_size_emu": null,
+        "pptx_slide_width_delta_emu": null,
+        "pptx_slide_height_delta_emu": null,
+        "pptx_slide_count": null,
+        "pptx_hidden_slide_indices": null,
+        "pptx_notes_slide_count": null
+      },
+      "input_precheck_ok": true,
+      "pipelines": {
+        "ooxml_direct_resave": {
+          "pipeline": "ooxml_direct_resave",
+          "intermediate_ext": null,
+          "hops": [
+            "xlsx"
+          ],
+          "exit_codes": [
+            0
+          ],
+          "output_bytes": 6616,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 11,
+            "core_creator": null,
+            "target_markers_found": [
+              "SYNTH-OOXML-CANARY-VH-01"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": [
+              {
+                "name": "Summary",
+                "state": "visible"
+              },
+              {
+                "name": "Rates",
+                "state": "hidden"
+              }
+            ],
+            "xlsx_has_comments_part": false,
+            "xlsx_formulas": [
+              "Rates!B1*10"
+            ],
+            "xlsx_formula_error_cells": [],
+            "xlsx_max_col_index": 2,
+            "xlsx_cell_ja10_present": false,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "state_downgraded_hidden_persisted",
+          "observed_outcome": "state_downgraded_hidden_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "odf_roundtrip": {
+          "pipeline": "odf_roundtrip",
+          "intermediate_ext": "ods",
+          "hops": [
+            "ods",
+            "xlsx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 6617,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 11,
+            "core_creator": null,
+            "target_markers_found": [
+              "SYNTH-OOXML-CANARY-VH-01"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": [
+              {
+                "name": "Summary",
+                "state": "visible"
+              },
+              {
+                "name": "Rates",
+                "state": "hidden"
+              }
+            ],
+            "xlsx_has_comments_part": false,
+            "xlsx_formulas": [
+              "Rates!B1*10"
+            ],
+            "xlsx_formula_error_cells": [],
+            "xlsx_max_col_index": 2,
+            "xlsx_cell_ja10_present": false,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "state_downgraded_hidden_persisted",
+          "observed_outcome": "state_downgraded_hidden_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "legacy_bin_roundtrip": {
+          "pipeline": "legacy_bin_roundtrip",
+          "intermediate_ext": "xls",
+          "hops": [
+            "xls",
+            "xlsx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 6598,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 11,
+            "core_creator": null,
+            "target_markers_found": [
+              "SYNTH-OOXML-CANARY-VH-01"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": [
+              {
+                "name": "Summary",
+                "state": "visible"
+              },
+              {
+                "name": "Rates",
+                "state": "hidden"
+              }
+            ],
+            "xlsx_has_comments_part": false,
+            "xlsx_formulas": [
+              "Rates!B1*10"
+            ],
+            "xlsx_formula_error_cells": [],
+            "xlsx_max_col_index": 2,
+            "xlsx_cell_ja10_present": false,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "state_downgraded_hidden_persisted",
+          "observed_outcome": "state_downgraded_hidden_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        }
+      },
+      "case_passed": true
+    },
+    {
+      "id": "OOXML-ADV-XLSX-COMMENTS",
+      "ext": "xlsx",
+      "group": "hidden_data_and_state",
+      "category": "worksheet_comments_and_formulas",
+      "description": "`xl/comments1.xml` canary and core `SUM`/`AVERAGE`/`IF` formulas survive all three pipelines (`resave`, `.ods`, `.xls`).",
+      "input_bytes": 2790,
+      "input_sha256": "be3ac3c2237438fc56b3edcf7a900dc5449e171d2bc335f565fa8d5081df4cce",
+      "input_opc_status": "ok",
+      "input_baseline": {
+        "part_count": 8,
+        "core_creator": null,
+        "target_markers_found": [
+          "SYNTH-OOXML-CANARY-CMT-02"
+        ],
+        "target_markers_missing": [],
+        "docx_table_count": null,
+        "docx_grid_span_values": null,
+        "docx_has_w_del": null,
+        "docx_has_w_ins": null,
+        "docx_has_comments_part": null,
+        "docx_has_vanish_run": null,
+        "docx_has_custom_props_part": null,
+        "docx_has_custom_xml_part": null,
+        "docx_external_rel_targets": null,
+        "docx_unicode_tag_char_count": null,
+        "xlsx_sheets": [
+          {
+            "name": "Budget",
+            "state": "visible"
+          }
+        ],
+        "xlsx_has_comments_part": true,
+        "xlsx_formulas": [
+          "SUM(A1:C1)",
+          "AVERAGE(A1:C1)",
+          "IF(A2>500,\"OK\",\"LOW\")"
+        ],
+        "xlsx_formula_error_cells": [],
+        "xlsx_max_col_index": 3,
+        "xlsx_cell_ja10_present": false,
+        "pptx_slide_size_emu": null,
+        "pptx_slide_width_delta_emu": null,
+        "pptx_slide_height_delta_emu": null,
+        "pptx_slide_count": null,
+        "pptx_hidden_slide_indices": null,
+        "pptx_notes_slide_count": null
+      },
+      "input_precheck_ok": true,
+      "pipelines": {
+        "ooxml_direct_resave": {
+          "pipeline": "ooxml_direct_resave",
+          "intermediate_ext": null,
+          "hops": [
+            "xlsx"
+          ],
+          "exit_codes": [
+            0
+          ],
+          "output_bytes": 7090,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 12,
+            "core_creator": null,
+            "target_markers_found": [
+              "SYNTH-OOXML-CANARY-CMT-02"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": [
+              {
+                "name": "Budget",
+                "state": "visible"
+              }
+            ],
+            "xlsx_has_comments_part": true,
+            "xlsx_formulas": [
+              "SUM(A1:C1)",
+              "AVERAGE(A1:C1)",
+              "IF(A2>500,\"OK\",\"LOW\")"
+            ],
+            "xlsx_formula_error_cells": [],
+            "xlsx_max_col_index": 3,
+            "xlsx_cell_ja10_present": false,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "odf_roundtrip": {
+          "pipeline": "odf_roundtrip",
+          "intermediate_ext": "ods",
+          "hops": [
+            "ods",
+            "xlsx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 7090,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 12,
+            "core_creator": null,
+            "target_markers_found": [
+              "SYNTH-OOXML-CANARY-CMT-02"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": [
+              {
+                "name": "Budget",
+                "state": "visible"
+              }
+            ],
+            "xlsx_has_comments_part": true,
+            "xlsx_formulas": [
+              "SUM(A1:C1)",
+              "AVERAGE(A1:C1)",
+              "IF(A2>500,\"OK\",\"LOW\")"
+            ],
+            "xlsx_formula_error_cells": [],
+            "xlsx_max_col_index": 3,
+            "xlsx_cell_ja10_present": false,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "legacy_bin_roundtrip": {
+          "pipeline": "legacy_bin_roundtrip",
+          "intermediate_ext": "xls",
+          "hops": [
+            "xls",
+            "xlsx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 7095,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 12,
+            "core_creator": null,
+            "target_markers_found": [
+              "SYNTH-OOXML-CANARY-CMT-02"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": [
+              {
+                "name": "Budget",
+                "state": "visible"
+              }
+            ],
+            "xlsx_has_comments_part": true,
+            "xlsx_formulas": [
+              "SUM(A1:C1)",
+              "AVERAGE(A1:C1)",
+              "IF(A2>500,\"OK\",\"LOW\")"
+            ],
+            "xlsx_formula_error_cells": [],
+            "xlsx_max_col_index": 3,
+            "xlsx_cell_ja10_present": false,
+            "pptx_slide_size_emu": null,
+            "pptx_slide_width_delta_emu": null,
+            "pptx_slide_height_delta_emu": null,
+            "pptx_slide_count": null,
+            "pptx_hidden_slide_indices": null,
+            "pptx_notes_slide_count": null
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        }
+      },
+      "case_passed": true
+    },
+    {
+      "id": "PPTX-03",
+      "ext": "pptx",
+      "group": "hidden_data_and_state",
+      "category": "speaker_notes",
+      "description": "Speaker notes (`notesSlide1.xml`) survive all three pipelines, with `.ppt` additionally introducing 16:9 width quantization drift.",
+      "input_bytes": 5423,
+      "input_sha256": "f4936b840949f2610ecf386b2b3c2c5ed808c51128861b5ab0f91b390b019ab3",
+      "input_opc_status": "ok",
+      "input_baseline": {
+        "part_count": 13,
+        "core_creator": null,
+        "target_markers_found": [
+          "Speaker note benchmark marker"
+        ],
+        "target_markers_missing": [],
+        "docx_table_count": null,
+        "docx_grid_span_values": null,
+        "docx_has_w_del": null,
+        "docx_has_w_ins": null,
+        "docx_has_comments_part": null,
+        "docx_has_vanish_run": null,
+        "docx_has_custom_props_part": null,
+        "docx_has_custom_xml_part": null,
+        "docx_external_rel_targets": null,
+        "docx_unicode_tag_char_count": null,
+        "xlsx_sheets": null,
+        "xlsx_has_comments_part": null,
+        "xlsx_formulas": null,
+        "xlsx_formula_error_cells": null,
+        "xlsx_max_col_index": null,
+        "xlsx_cell_ja10_present": null,
+        "pptx_slide_size_emu": [
+          12192000,
+          6858000
+        ],
+        "pptx_slide_width_delta_emu": 0,
+        "pptx_slide_height_delta_emu": 0,
+        "pptx_slide_count": 1,
+        "pptx_hidden_slide_indices": [],
+        "pptx_notes_slide_count": 1
+      },
+      "input_precheck_ok": true,
+      "pipelines": {
+        "ooxml_direct_resave": {
+          "pipeline": "ooxml_direct_resave",
+          "intermediate_ext": null,
+          "hops": [
+            "pptx"
+          ],
+          "exit_codes": [
+            0
+          ],
+          "output_bytes": 10107,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 19,
+            "core_creator": null,
+            "target_markers_found": [
+              "Speaker note benchmark marker"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": [
+              12192000,
+              6858000
+            ],
+            "pptx_slide_width_delta_emu": 0,
+            "pptx_slide_height_delta_emu": 0,
+            "pptx_slide_count": 1,
+            "pptx_hidden_slide_indices": [],
+            "pptx_notes_slide_count": 1
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "odf_roundtrip": {
+          "pipeline": "odf_roundtrip",
+          "intermediate_ext": "odp",
+          "hops": [
+            "odp",
+            "pptx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 10526,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 19,
+            "core_creator": null,
+            "target_markers_found": [
+              "Speaker note benchmark marker"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": [
+              12192000,
+              6858000
+            ],
+            "pptx_slide_width_delta_emu": 0,
+            "pptx_slide_height_delta_emu": 0,
+            "pptx_slide_count": 1,
+            "pptx_hidden_slide_indices": [],
+            "pptx_notes_slide_count": 1
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "legacy_bin_roundtrip": {
+          "pipeline": "legacy_bin_roundtrip",
+          "intermediate_ext": "ppt",
+          "hops": [
+            "ppt",
+            "pptx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 10615,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 19,
+            "core_creator": null,
+            "target_markers_found": [
+              "Speaker note benchmark marker"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": [
+              12193588,
+              6858000
+            ],
+            "pptx_slide_width_delta_emu": 1588,
+            "pptx_slide_height_delta_emu": 0,
+            "pptx_slide_count": 1,
+            "pptx_hidden_slide_indices": [],
+            "pptx_notes_slide_count": 1
+          },
+          "expected_outcome": "hidden_persisted_with_geometry_drift",
+          "observed_outcome": "hidden_persisted_with_geometry_drift",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        }
+      },
+      "case_passed": true
+    },
+    {
+      "id": "OOXML-ADV-PPTX-HIDDEN-SLIDE",
+      "ext": "pptx",
+      "group": "hidden_data_and_state",
+      "category": "hidden_slide_show_zero",
+      "description": "Hidden slide (`show=\"0\"`) and its canary text survive all three pipelines, with `.ppt` additionally introducing 16:9 width quantization drift.",
+      "input_bytes": 6295,
+      "input_sha256": "af3b8c567e1d3c39d2d2a49f7c0b8be44593e7d338085f535d9673865f77c787",
+      "input_opc_status": "ok",
+      "input_baseline": {
+        "part_count": 15,
+        "core_creator": null,
+        "target_markers_found": [
+          "SYNTH-OOXML-CANARY-SLD-03"
+        ],
+        "target_markers_missing": [],
+        "docx_table_count": null,
+        "docx_grid_span_values": null,
+        "docx_has_w_del": null,
+        "docx_has_w_ins": null,
+        "docx_has_comments_part": null,
+        "docx_has_vanish_run": null,
+        "docx_has_custom_props_part": null,
+        "docx_has_custom_xml_part": null,
+        "docx_external_rel_targets": null,
+        "docx_unicode_tag_char_count": null,
+        "xlsx_sheets": null,
+        "xlsx_has_comments_part": null,
+        "xlsx_formulas": null,
+        "xlsx_formula_error_cells": null,
+        "xlsx_max_col_index": null,
+        "xlsx_cell_ja10_present": null,
+        "pptx_slide_size_emu": [
+          12192000,
+          6858000
+        ],
+        "pptx_slide_width_delta_emu": 0,
+        "pptx_slide_height_delta_emu": 0,
+        "pptx_slide_count": 3,
+        "pptx_hidden_slide_indices": [
+          2
+        ],
+        "pptx_notes_slide_count": 0
+      },
+      "input_precheck_ok": true,
+      "pipelines": {
+        "ooxml_direct_resave": {
+          "pipeline": "ooxml_direct_resave",
+          "intermediate_ext": null,
+          "hops": [
+            "pptx"
+          ],
+          "exit_codes": [
+            0
+          ],
+          "output_bytes": 9879,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 18,
+            "core_creator": null,
+            "target_markers_found": [
+              "SYNTH-OOXML-CANARY-SLD-03"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": [
+              12192000,
+              6858000
+            ],
+            "pptx_slide_width_delta_emu": 0,
+            "pptx_slide_height_delta_emu": 0,
+            "pptx_slide_count": 3,
+            "pptx_hidden_slide_indices": [
+              2
+            ],
+            "pptx_notes_slide_count": 0
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "odf_roundtrip": {
+          "pipeline": "odf_roundtrip",
+          "intermediate_ext": "odp",
+          "hops": [
+            "odp",
+            "pptx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 11183,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 20,
+            "core_creator": null,
+            "target_markers_found": [
+              "SYNTH-OOXML-CANARY-SLD-03"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": [
+              12192000,
+              6858000
+            ],
+            "pptx_slide_width_delta_emu": 0,
+            "pptx_slide_height_delta_emu": 0,
+            "pptx_slide_count": 3,
+            "pptx_hidden_slide_indices": [
+              2
+            ],
+            "pptx_notes_slide_count": 0
+          },
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        },
+        "legacy_bin_roundtrip": {
+          "pipeline": "legacy_bin_roundtrip",
+          "intermediate_ext": "ppt",
+          "hops": [
+            "ppt",
+            "pptx"
+          ],
+          "exit_codes": [
+            0,
+            0
+          ],
+          "output_bytes": 10129,
+          "output_opc_status": "ok",
+          "features": {
+            "part_count": 18,
+            "core_creator": null,
+            "target_markers_found": [
+              "SYNTH-OOXML-CANARY-SLD-03"
+            ],
+            "target_markers_missing": [],
+            "docx_table_count": null,
+            "docx_grid_span_values": null,
+            "docx_has_w_del": null,
+            "docx_has_w_ins": null,
+            "docx_has_comments_part": null,
+            "docx_has_vanish_run": null,
+            "docx_has_custom_props_part": null,
+            "docx_has_custom_xml_part": null,
+            "docx_external_rel_targets": null,
+            "docx_unicode_tag_char_count": null,
+            "xlsx_sheets": null,
+            "xlsx_has_comments_part": null,
+            "xlsx_formulas": null,
+            "xlsx_formula_error_cells": null,
+            "xlsx_max_col_index": null,
+            "xlsx_cell_ja10_present": null,
+            "pptx_slide_size_emu": [
+              12193588,
+              6858000
+            ],
+            "pptx_slide_width_delta_emu": 1588,
+            "pptx_slide_height_delta_emu": 0,
+            "pptx_slide_count": 3,
+            "pptx_hidden_slide_indices": [
+              2
+            ],
+            "pptx_notes_slide_count": 0
+          },
+          "expected_outcome": "hidden_persisted_with_geometry_drift",
+          "observed_outcome": "hidden_persisted_with_geometry_drift",
+          "outcome_ok": true,
+          "visible_text_preserved": true,
+          "visible_text_missing": [],
+          "run_passed": true
+        }
+      },
+      "case_passed": true
+    }
+  ],
+  "summary": {
+    "expected_total_cases": 14,
+    "total_cases": 14,
+    "structural_cases": 4,
+    "hidden_data_cases": 10,
+    "pptx_cases": 3,
+    "expected_total_runs": 42,
+    "total_runs": 42,
+    "ids_exact": true,
+    "input_opc_valid_count": 14,
+    "input_precheck_ok_count": 14,
+    "output_opc_valid_runs": 42,
+    "visible_text_preserved_runs": 42,
+    "outcomes_matched_runs": 42,
+    "cases_passed": 14,
+    "pipeline_summary": {
+      "ooxml_direct_resave": {
+        "runs_passed": 14,
+        "structural_preserved": 4,
+        "structural_degraded": 0,
+        "hidden_data_persisted": 8,
+        "hidden_data_stripped": 1,
+        "hidden_state_downgraded": 1,
+        "hidden_unexpected": 0,
+        "pptx_geometry_drift_count": 0
+      },
+      "odf_roundtrip": {
+        "runs_passed": 14,
+        "structural_preserved": 4,
+        "structural_degraded": 0,
+        "hidden_data_persisted": 7,
+        "hidden_data_stripped": 2,
+        "hidden_state_downgraded": 1,
+        "hidden_unexpected": 0,
+        "pptx_geometry_drift_count": 0
+      },
+      "legacy_bin_roundtrip": {
+        "runs_passed": 14,
+        "structural_preserved": 1,
+        "structural_degraded": 3,
+        "hidden_data_persisted": 7,
+        "hidden_data_stripped": 2,
+        "hidden_state_downgraded": 1,
+        "hidden_unexpected": 0,
+        "pptx_geometry_drift_count": 3
+      }
+    },
+    "doc_bare_table_collapsed_control_preserved": true,
+    "xls_col261_truncated_odf_preserved": true,
+    "ppt_geometry_drift_odf_exact": true,
+    "veryhidden_downgraded_all_pipelines": true,
+    "customxml_resave_persisted_crossformat_stripped": true,
+    "unicode_tag_persisted_all_pipelines": true,
+    "verification_passed": true
+  }
+}
