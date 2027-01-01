@@ -803,6 +803,140 @@ class PdfSanitizationPipelineStudyTests(unittest.TestCase):
                 )
                 self.assertTrue(p4._canary_in_bytes(fake_flate_pdf, "SYNTH-P4-INCR-01"))
 
+                # R7 P1-1 (a): Forward indirect `/Length` stream-breakout on `/OpenAction /JavaScript`
+                js_prefix = b"% pad1234\n"  # 10 bytes
+                js_inner_body = b"% " + b"A" * 5000 + b'\napp.alert("\\123YNTH-P4-JS-11");\n'
+                js_breakout_payload = (
+                    js_prefix
+                    + b"endstream\n7 0 obj 10 endobj\n8 0 obj 10 endobj\n"
+                    + f"<< /Subtype /Image /Width 100 /Height 100 /BitsPerComponent 8 /Length {len(js_inner_body)} >>\nstream\n".encode("ascii")
+                    + js_inner_body
+                    + b"\nendstream"
+                )
+                js_breakout_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /JavaScript /JS 6 0 R >> >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Public Final Report) Tj ET"),
+                        6: b"<< /Length 7 0 R >>\nstream\n" + js_breakout_payload + b"\nendstream",
+                        7: str(len(js_breakout_payload)).encode("ascii"),
+                    },
+                    1,
+                )
+                js_bo_path = tdp / "js_breakout.pdf"
+                js_bo_path.write_bytes(js_breakout_pdf)
+                js_bo_insp = p4._inspect_pdf_file(
+                    js_bo_path,
+                    tdp / "js_breakout.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-JS-11",
+                    visible_text="Public Final Report",
+                    input_bytes=len(js_breakout_pdf),
+                )
+                self.assertTrue(js_bo_insp["qpdf_valid"])
+                self.assertTrue(js_bo_insp["qdf_valid"])
+                self.assertEqual(js_bo_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
+
+                # R7 P1-1 (b): Forward indirect `/Length` stored-block Flate (level=0) `/EmbeddedFile` stream-breakout
+                ef_inner_body = b"% " + b"B" * 5000 + b"\nBT [(SYN) -200 (TH-P4-ATTACH-04)] TJ ET\n"
+                ef_raw_text = (
+                    b"% pad\n"
+                    + b"endstream\n8 0 obj 10 endobj\n9 0 obj 10 endobj\n"
+                    + f"<< /Subtype /Image /Width 100 /Height 100 /BitsPerComponent 8 /Length {len(ef_inner_body)} >>\nstream\n".encode("ascii")
+                    + ef_inner_body
+                    + b"\nendstream"
+                )
+                co = zlib.compressobj(level=0)
+                ef_stored_flate = co.compress(ef_raw_text) + co.flush()
+                ef_bo_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(breakout.txt) 6 0 R] >> >> >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Public Final Report) Tj ET"),
+                        6: b"<< /Type /Filespec /F (breakout.txt) /EF << /F 7 0 R >> >>",
+                        7: b"<< /Type /EmbeddedFile /Subtype /text#2Fplain /Filter /FlateDecode /Length 8 0 R >>\nstream\n"
+                        + ef_stored_flate
+                        + b"\nendstream",
+                        8: str(len(ef_stored_flate)).encode("ascii"),
+                    },
+                    1,
+                )
+                ef_bo_path = tdp / "ef_breakout.pdf"
+                ef_bo_path.write_bytes(ef_bo_pdf)
+                ef_bo_insp = p4._inspect_pdf_file(
+                    ef_bo_path,
+                    tdp / "ef_breakout.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-ATTACH-04",
+                    visible_text="Public Final Report",
+                    input_bytes=len(ef_bo_pdf),
+                )
+                self.assertTrue(ef_bo_insp["qpdf_valid"])
+                self.assertTrue(ef_bo_insp["qdf_valid"])
+                self.assertEqual(ef_bo_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
+
+                # R7 P1-1 (c): `/Type /ObjStm`-packed `/Length` (with `%` comment in ObjStm header)
+                objstm_len_hdr = b"8 % comment\n0 "
+                objstm_len_body = str(len(ef_stored_flate)).encode("ascii")
+                objstm_len_raw = zlib.compress(objstm_len_hdr + objstm_len_body)
+                objstm_len_pdf = (
+                    b"%PDF-1.7\n"
+                    b"7 0 obj << /Type /EmbeddedFile /Filter /FlateDecode /Length 8 0 R >>\nstream\n"
+                    + ef_stored_flate
+                    + b"\nendstream\nendobj\n"
+                    + f"10 0 obj << /Type /ObjStm /N 1 /First {len(objstm_len_hdr)} /Filter /FlateDecode /Length {len(objstm_len_raw)} >>\nstream\n".encode("ascii")
+                    + objstm_len_raw
+                    + b"\nendstream\nendobj\n"
+                )
+                self.assertTrue(p4._canary_in_bytes(objstm_len_pdf, "SYNTH-P4-ATTACH-04"))
+
+                # R7 P1-1 (d): Orphaned >4KB incremental Rev-1 `/Contents` carrying spoofed `/Subtype /Image` survives in `qdf_expanded`
+                big_rev1_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(
+                            b"% " + b"Z" * 5000 + b"\nBT /F1 12 Tf 72 720 Td [(Public Draft - SYN) -15 (TH-P4-INCR-01)] TJ ET",
+                            "/Subtype /Image /Width 100 /Height 100 /BitsPerComponent 8",
+                        ),
+                    },
+                    1,
+                    incremental=(
+                        {
+                            3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>",
+                            6: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Public Final Report) Tj ET"),
+                        },
+                        1,
+                        None,
+                    ),
+                )
+                big_rev1_path = tdp / "big_rev1_spoof.pdf"
+                big_rev1_path.write_bytes(big_rev1_pdf)
+                big_rev1_insp = p4._inspect_pdf_file(
+                    big_rev1_path,
+                    tdp / "big_rev1_spoof.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-INCR-01",
+                    visible_text="Public Final Report",
+                    input_bytes=len(big_rev1_pdf),
+                )
+                self.assertTrue(big_rev1_insp["qpdf_valid"])
+                self.assertEqual(big_rev1_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
+
+                # R7 P1-2: Repeated `<<>>stream\n` headers with no `endstream` remain strictly O(N) (< 0.5s for 550 KB)
+                t_es = time.monotonic()
+                self.assertFalse(p4._canary_in_bytes(b"<<>>stream\n" * 50_000, "SYNTH-P4-NONE"))
+                self.assertLess(time.monotonic() - t_es, 0.5)
+
     def test_markdown_and_summary_dynamically_reflect_case_mutations(self):
         committed = p4.verify_committed_artifacts()
         mutated = copy.deepcopy(committed["fixtures"])

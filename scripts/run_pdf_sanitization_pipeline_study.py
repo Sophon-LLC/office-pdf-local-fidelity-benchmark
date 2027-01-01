@@ -993,6 +993,7 @@ def _index_indirect_int_objects_lexically(data: bytes) -> dict[tuple[int, int], 
     dict_stack: list[int] = []
     array_depth = 0
     max_drop: dict[int, int] = {}
+    endstream_exhausted = False
     i = 0
     n = len(data)
 
@@ -1030,10 +1031,12 @@ def _index_indirect_int_objects_lexically(data: bytes) -> dict[tuple[int, int], 
                         anchored = _ANCHORED_ENDSTREAM_RE.match(data, header_end + meta["direct_length"])
                         if anchored:
                             skipped_to = anchored.end()
-                    if skipped_to is None:
+                    if skipped_to is None and not endstream_exhausted:
                         end_m = _ENDSTREAM_RE.search(data, header_end)
                         if end_m:
                             skipped_to = end_m.end()
+                        else:
+                            endstream_exhausted = True
                     if skipped_to is not None:
                         i = skipped_to
                         continue
@@ -1072,6 +1075,72 @@ def _index_indirect_int_objects_lexically(data: bytes) -> dict[tuple[int, int], 
     return indirect_ints
 
 
+def _scan_loose_indirect_int_objects(data: bytes) -> dict[tuple[int, int], list[int]]:
+    """O(N) C-anchored fallback scanner for `N G obj <uint> endobj` resilient to unclosed `(` in prior streams."""
+    out: dict[tuple[int, int], list[int]] = {}
+    n = len(data)
+    pos = 0
+    prev_bound = 0
+
+    while True:
+        obj_pos = data.find(b"obj", pos)
+        if obj_pos < 0:
+            break
+        pos = obj_pos + 3
+        # Skip `endobj` or embedded substrings lacking PDF delimiter boundaries
+        if obj_pos >= 3 and data[obj_pos - 3 : obj_pos] == b"end":
+            prev_bound = pos
+            continue
+        if obj_pos == 0 or data[obj_pos - 1] not in _PDF_DELIM_BYTES:
+            continue
+        if obj_pos + 3 < n and data[obj_pos + 3] not in _PDF_DELIM_BYTES:
+            continue
+        # Skip `obj` occurring inside a `%...` comment on the same line
+        line_start = max(data.rfind(b"\n", prev_bound, obj_pos), data.rfind(b"\r", prev_bound, obj_pos))
+        line_prefix = data[line_start + 1 : obj_pos] if line_start >= 0 else data[prev_bound:obj_pos]
+        if b"%" in line_prefix:
+            continue
+
+        val_pos = _skip_pdf_ws_and_comments_bytes(data, obj_pos + 3)
+        if val_pos == obj_pos + 3:
+            continue
+        val_m = _read_pdf_uint(data, val_pos)
+        if val_m is None:
+            continue
+        val_int, after_val = val_m
+        end_pos = _skip_pdf_ws_and_comments_bytes(data, after_val)
+        if (
+            end_pos == after_val
+            or not data.startswith(b"endobj", end_pos)
+            or (end_pos + 6 < n and data[end_pos + 6] not in _PDF_DELIM_BYTES)
+        ):
+            continue
+
+        # Parse trailing non-comment tokens in `data[prev_bound:obj_pos]` for `N G`
+        prefix = data[prev_bound:obj_pos]
+        tokens: list[bytes] = []
+        k = 0
+        plen = len(prefix)
+        while k < plen:
+            k = _skip_pdf_ws_and_comments_bytes(prefix, k)
+            if k >= plen:
+                break
+            start_tok = k
+            if prefix[k] in _PDF_DELIM_BYTES:
+                tokens.append(prefix[k : k + 1])
+                k += 1
+            else:
+                while k < plen and prefix[k] not in _PDF_DELIM_BYTES:
+                    k += 1
+                tokens.append(prefix[start_tok:k])
+        if len(tokens) >= 2 and tokens[-1].isdigit() and tokens[-2].isdigit():
+            out.setdefault((int(tokens[-2]), int(tokens[-1])), []).append(val_int)
+        prev_bound = end_pos + 6
+        pos = prev_bound
+
+    return out
+
+
 def _extract_indirect_refs_lexically(buf: bytes) -> set[tuple[int, int]]:
     """Extract `N G R` indirect references outside PDF comments, literal strings, and `<hex>` strings."""
     refs: set[tuple[int, int]] = set()
@@ -1107,43 +1176,57 @@ def _extract_indirect_refs_lexically(buf: bytes) -> set[tuple[int, int]]:
     return refs
 
 
-def _unpack_objstm_regions(meta: dict, raw_slice: bytes) -> list[bytes]:
-    """Decompress a `/Type /ObjStm` stream into synthetic `N 0 obj ... endobj` regions for ref analysis."""
+def _unpack_objstm_entries(meta: dict, raw_slice: bytes) -> tuple[list[bytes], dict[tuple[int, int], list[int]]]:
+    """Decompress a `/Type /ObjStm` stream into synthetic `N 0 obj ... endobj` regions and pure-int objects."""
     decoded = _try_zlib_decompress(raw_slice) if meta["is_flate"] else raw_slice
     if decoded is None:
         decoded = raw_slice
     if not decoded:
-        return []
+        return [], {}
     count = meta.get("objstm_n")
     first = meta.get("objstm_first")
+    pure_ints: dict[tuple[int, int], list[int]] = {}
     if isinstance(count, int) and isinstance(first, int) and count > 0 and 0 <= first <= len(decoded):
-        header_tokens = decoded[:first].split()
-        if len(header_tokens) >= 2 * count:
-            try:
-                pairs = [
-                    (int(header_tokens[2 * k]), int(header_tokens[2 * k + 1]))
-                    for k in range(count)
-                ]
-            except ValueError:
-                pairs = []
-            if pairs and all(0 <= off <= len(decoded) - first for _, off in pairs):
+        header = decoded[:first]
+        header_ints: list[int] = []
+        hi = 0
+        while hi < first and len(header_ints) < 2 * count:
+            hi = _skip_pdf_ws_and_comments_bytes(header, hi)
+            if hi >= first:
+                break
+            uint_m = _read_pdf_uint(header, hi)
+            if uint_m is None:
+                break
+            header_ints.append(uint_m[0])
+            hi = uint_m[1]
+        if len(header_ints) == 2 * count:
+            pairs = [(header_ints[2 * k], header_ints[2 * k + 1]) for k in range(count)]
+            if all(0 <= off <= len(decoded) - first for _, off in pairs):
                 pairs.sort(key=lambda item: item[1])
                 regions: list[bytes] = []
                 for idx, (obj_num, off) in enumerate(pairs):
                     start_pos = first + off
                     end_pos = first + pairs[idx + 1][1] if idx + 1 < len(pairs) else len(decoded)
                     if end_pos >= start_pos:
+                        body = decoded[start_pos:end_pos]
                         regions.append(
-                            f"{obj_num} 0 obj\n".encode("ascii") + decoded[start_pos:end_pos] + b"\nendobj\n"
+                            f"{obj_num} 0 obj\n".encode("ascii") + body + b"\nendobj\n"
                         )
+                        p = _skip_pdf_ws_and_comments_bytes(body, 0)
+                        uint_m = _read_pdf_uint(body, p)
+                        if uint_m is not None:
+                            after_p = _skip_pdf_ws_and_comments_bytes(body, uint_m[1])
+                            if after_p == len(body):
+                                pure_ints.setdefault((obj_num, 0), []).append(uint_m[0])
                 if regions:
-                    return regions
-    return [decoded]
+                    return regions, pure_ints
+    return [decoded], pure_ints
 
 
-def _collect_protected_stream_obj_ids(scan_regions: list[bytes]) -> set[tuple[int, int]]:
-    """Collect indirect object IDs referenced by `/Contents`, `/JS`, `/Metadata`, `/EF`, `/AP`, `/ToUnicode`, `/CharProcs`."""
+def _collect_protected_stream_obj_ids(scan_regions: list[bytes]) -> tuple[set[tuple[int, int]], set[tuple[int, int]]]:
+    """Collect protected stream IDs (`/Contents`, `/JS`, `/Metadata`, `/EF`, `/AP`, `/ToUnicode`, `/CharProcs`) and all referenced IDs."""
     protected: set[tuple[int, int]] = set()
+    all_referenced: set[tuple[int, int]] = set()
     container_refs: set[tuple[int, int]] = set()
     obj_refs_map: dict[tuple[int, int], set[tuple[int, int]]] = {}
     cur_obj_id: tuple[int, int] | None = None
@@ -1179,8 +1262,10 @@ def _collect_protected_stream_obj_ids(scan_regions: list[bytes]) -> set[tuple[in
                     continue
                 ref_m = _match_indirect_ref(region, i)
                 if ref_m is not None:
+                    ref_id = (ref_m[0], ref_m[1])
+                    all_referenced.add(ref_id)
                     if cur_obj_id is not None:
-                        obj_refs_map.setdefault(cur_obj_id, set()).add((ref_m[0], ref_m[1]))
+                        obj_refs_map.setdefault(cur_obj_id, set()).add(ref_id)
                     i = ref_m[2]
                     continue
             if (
@@ -1199,6 +1284,7 @@ def _collect_protected_stream_obj_ids(scan_regions: list[bytes]) -> set[tuple[in
                     val_end = _skip_pdf_value_bytes(region, val_start, max_drop)
                     refs = _extract_indirect_refs_lexically(region[val_start:val_end])
                     protected.update(refs)
+                    all_referenced.update(refs)
                     if cur_obj_id is not None and refs:
                         obj_refs_map.setdefault(cur_obj_id, set()).update(refs)
                     if key in _CONTAINER_REF_KEYS and len(refs) == 1:
@@ -1213,18 +1299,21 @@ def _collect_protected_stream_obj_ids(scan_regions: list[bytes]) -> set[tuple[in
 
     for cid in container_refs:
         protected.update(obj_refs_map.get(cid, ()))
-    return protected
+    return protected, all_referenced
 
 
-def _segment_pdf_regions(data: bytes) -> tuple[list[bytes], list[tuple[dict, bytes]]]:
-    """Lexically separate top-level PDF object syntax from `<< ... >> stream ... endstream` payloads."""
-    indirect_ints = _index_indirect_int_objects_lexically(data)
-
+def _segment_pdf_pass(
+    data: bytes,
+    indirect_ints: dict[tuple[int, int], list[int]],
+) -> tuple[list[bytes], list[tuple[dict, bytes]]]:
+    """Single strictly O(N) lexical segmentation pass over `data` using resolved `indirect_ints`."""
     non_stream_regions: list[bytes] = []
     stream_blocks: list[tuple[dict, bytes]] = []
     dict_stack: list[int] = []
     max_drop: dict[int, int] = {}
     current_obj_id: tuple[int, int] | None = None
+    endstream_exhausted = False
+    force_non_binary_until = 0
     cursor = 0
     i = 0
     n = len(data)
@@ -1282,34 +1371,45 @@ def _segment_pdf_regions(data: bytes) -> tuple[list[bytes], list[tuple[dict, byt
                     header_end = stream_m.end()
                     meta = _parse_stream_dict_meta(data[dict_start:dict_end], indirect_ints)
                     meta["obj_id"] = current_obj_id
-                    cand_lengths: list[int] = []
-                    if meta["direct_length"] is not None:
-                        cand_lengths.append(meta["direct_length"])
-                    elif meta["indirect_length"] is not None:
-                        cand_lengths.extend(sorted(set(indirect_ints.get(meta["indirect_length"], ()))))
-                        if len(cand_lengths) > 1:
-                            meta["is_binary_media"] = False
+                    if header_end < force_non_binary_until:
+                        meta["is_binary_media"] = False
 
-                    stream_end: int | None = None
-                    endstream_end: int | None = None
-                    for length in cand_lengths:
+                    cand_set: set[int] = set()
+                    if meta["direct_length"] is not None:
+                        cand_set.add(meta["direct_length"])
+                    if meta["indirect_length"] is not None:
+                        cand_set.update(indirect_ints.get(meta["indirect_length"], ()))
+
+                    matched: list[tuple[int, int]] = []
+                    for length in sorted(cand_set):
                         if 0 <= length <= n - header_end:
                             anchored = _ANCHORED_ENDSTREAM_RE.match(data, header_end + length)
                             if anchored:
-                                stream_end = header_end + length
-                                endstream_end = anchored.end()
-                                break
+                                matched.append((header_end + length, anchored.end()))
 
-                    if stream_end is None:
+                    stream_end: int | None = None
+                    endstream_end: int | None = None
+                    if matched:
+                        stream_end, endstream_end = matched[0]
+                        if len(matched) > 1:
+                            meta["is_binary_media"] = False
+                            force_non_binary_until = max(force_non_binary_until, matched[-1][0])
+                    elif not endstream_exhausted:
                         end_m = _ENDSTREAM_RE.search(data, header_end)
                         if end_m:
                             stream_end = end_m.start()
                             endstream_end = end_m.end()
+                        else:
+                            endstream_exhausted = True
 
                     if stream_end is not None and endstream_end is not None:
                         if dict_end > cursor:
                             non_stream_regions.append(data[cursor:dict_end])
                         stream_blocks.append((meta, data[header_end:stream_end]))
+                        for alt_end, _ in matched[1:]:
+                            alt_meta = dict(meta)
+                            alt_meta["is_binary_media"] = False
+                            stream_blocks.append((alt_meta, data[header_end:alt_end]))
                         cursor = endstream_end
                         i = endstream_end
                         continue
@@ -1319,17 +1419,42 @@ def _segment_pdf_regions(data: bytes) -> tuple[list[bytes], list[tuple[dict, byt
 
     if cursor < n:
         non_stream_regions.append(data[cursor:])
+    return non_stream_regions, stream_blocks
 
-    ref_scan_regions = list(non_stream_regions)
-    for meta, raw_slice in stream_blocks:
-        if meta["is_objstm"]:
-            ref_scan_regions.extend(_unpack_objstm_regions(meta, raw_slice))
 
-    protected_ids = _collect_protected_stream_obj_ids(ref_scan_regions)
-    if protected_ids:
-        for meta, _ in stream_blocks:
-            if meta["obj_id"] in protected_ids:
-                meta["is_binary_media"] = False
+def _segment_pdf_regions(data: bytes) -> tuple[list[bytes], list[tuple[dict, bytes]]]:
+    """Lexically separate top-level PDF object syntax from `<< ... >> stream ... endstream` payloads."""
+    indirect_ints = _index_indirect_int_objects_lexically(data)
+    for k, vals in _scan_loose_indirect_int_objects(data).items():
+        indirect_ints.setdefault(k, []).extend(vals)
+
+    non_stream_regions: list[bytes] = []
+    stream_blocks: list[tuple[dict, bytes]] = []
+    objstm_regions: list[bytes] = []
+
+    for _ in range(3):
+        non_stream_regions, stream_blocks = _segment_pdf_pass(data, indirect_ints)
+        objstm_regions = []
+        discovered_new_int = False
+        for meta, raw_slice in stream_blocks:
+            if meta["is_objstm"]:
+                unpacked, pure_ints = _unpack_objstm_entries(meta, raw_slice)
+                objstm_regions.extend(unpacked)
+                for obj_id, vals in pure_ints.items():
+                    existing = indirect_ints.setdefault(obj_id, [])
+                    for v in vals:
+                        if v not in existing:
+                            existing.append(v)
+                            discovered_new_int = True
+        if not discovered_new_int:
+            break
+
+    ref_scan_regions = list(non_stream_regions) + objstm_regions
+    protected_ids, all_referenced_ids = _collect_protected_stream_obj_ids(ref_scan_regions)
+    for meta, _ in stream_blocks:
+        oid = meta["obj_id"]
+        if oid is None or oid not in all_referenced_ids or oid in protected_ids:
+            meta["is_binary_media"] = False
 
     return non_stream_regions, stream_blocks
 
