@@ -1,0 +1,606 @@
+{
+  "schema_version": "1.0.0",
+  "study": "phase7_pdf_merge_split_hygiene",
+  "environment": {
+    "python": "Python 3.15.2",
+    "qpdf": "qpdf version 12.2.0",
+    "gs": "Ghostscript 10.08.0",
+    "pdfseparate": "pdfseparate version 25.11.0",
+    "pdfunite": "pdfunite version 25.11.0",
+    "pdfdetach": "pdfdetach version 25.11.0",
+    "pdfinfo": "pdfinfo version 25.11.0",
+    "pdftotext": "pdftotext version 25.11.0"
+  },
+  "sources": [
+    {
+      "id": "SRC-CLEAN-1P",
+      "bytes": 609,
+      "sha256": "9664312da24f29ec3cb885f1747dae6042feeb5dd7bfdebd0346e755a8814783",
+      "pages": 1,
+      "eof_count": 1,
+      "baseline_leaks": []
+    },
+    {
+      "id": "SRC-TOXIC-2P",
+      "bytes": 2175,
+      "sha256": "eafc11f01f690c4ee750b518eb16c677dc84f34905d9eaacb04a375471a4f4b6",
+      "pages": 2,
+      "eof_count": 1,
+      "baseline_leaks": [
+        "embedded_file",
+        "info_author",
+        "openaction_js",
+        "outline_bookmark",
+        "page2_body",
+        "xmp_creator"
+      ]
+    },
+    {
+      "id": "SRC-INCR-1P",
+      "bytes": 815,
+      "sha256": "1653880c547c165f08184c628e415331b2c0bbbab82d2ff48f7a0b3928a61e2e",
+      "pages": 1,
+      "eof_count": 2,
+      "baseline_leaks": [
+        "incremental_history"
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "P7-SPLIT-QPDF-PRIMARY",
+      "group": "split_catalog_inheritance",
+      "operation_label": "qpdf toxic.pdf --pages toxic.pdf 1 --",
+      "source_ids": [
+        "SRC-TOXIC-2P"
+      ],
+      "expected_page_count": 1,
+      "expected_visible_markers": [
+        "Public Cover Page Only"
+      ],
+      "expected_leaks": [
+        "embedded_file",
+        "info_author",
+        "openaction_js",
+        "outline_bookmark",
+        "xmp_creator"
+      ],
+      "expected_embed_count": 1,
+      "check_linearized": false,
+      "description": "Extracting only Page 1 with `toxic.pdf` as `qpdf`'s primary input drops Page 2 body text yet silently inherits all 5 catalog leaks (`/Info`, XMP, `/EmbeddedFiles`, `/Outlines`, `/OpenAction /JavaScript`) and `1` extractable attachment.",
+      "source_precheck_ok": true,
+      "metrics": {
+        "cli_rc": 0,
+        "output_bytes": 2050,
+        "output_qpdf_check_rc": 0,
+        "output_page_count": 1,
+        "output_visible_preserved": true,
+        "output_embedded_file_count": 1,
+        "output_linearized": null,
+        "output_eof_count": 1,
+        "leaks_detected": {
+          "page2_body": false,
+          "info_author": true,
+          "xmp_creator": true,
+          "embedded_file": true,
+          "outline_bookmark": true,
+          "openaction_js": true,
+          "incremental_history": false
+        }
+      },
+      "expected_outcome": "catalog_all5_inherited_on_split",
+      "observed_outcome": "catalog_all5_inherited_on_split",
+      "outcome_ok": true,
+      "scenario_passed": true
+    },
+    {
+      "id": "P7-SPLIT-QPDF-EMPTY",
+      "group": "split_catalog_inheritance",
+      "operation_label": "qpdf --empty --pages toxic.pdf 1 --",
+      "source_ids": [
+        "SRC-TOXIC-2P"
+      ],
+      "expected_page_count": 1,
+      "expected_visible_markers": [
+        "Public Cover Page Only"
+      ],
+      "expected_leaks": [],
+      "expected_embed_count": 0,
+      "check_linearized": false,
+      "description": "Extracting Page 1 from an `--empty` catalog drops Page 2 and all 5 catalog-level leaks (0 leaks, 0 attachments) while preserving Page 1 visible text.",
+      "source_precheck_ok": true,
+      "metrics": {
+        "cli_rc": 0,
+        "output_bytes": 708,
+        "output_qpdf_check_rc": 0,
+        "output_page_count": 1,
+        "output_visible_preserved": true,
+        "output_embedded_file_count": 0,
+        "output_linearized": null,
+        "output_eof_count": 1,
+        "leaks_detected": {
+          "page2_body": false,
+          "info_author": false,
+          "xmp_creator": false,
+          "embedded_file": false,
+          "outline_bookmark": false,
+          "openaction_js": false,
+          "incremental_history": false
+        }
+      },
+      "expected_outcome": "clean_zero_leak_split",
+      "observed_outcome": "clean_zero_leak_split",
+      "outcome_ok": true,
+      "scenario_passed": true
+    },
+    {
+      "id": "P7-SPLIT-PDFSEPARATE",
+      "group": "split_catalog_inheritance",
+      "operation_label": "pdfseparate -f 1 -l 1 toxic.pdf",
+      "source_ids": [
+        "SRC-TOXIC-2P"
+      ],
+      "expected_page_count": 1,
+      "expected_visible_markers": [
+        "Public Cover Page Only"
+      ],
+      "expected_leaks": [
+        "embedded_file",
+        "info_author",
+        "xmp_creator"
+      ],
+      "expected_embed_count": 1,
+      "check_linearized": false,
+      "description": "Poppler `pdfseparate -f 1 -l 1` removes Page 2, `/Outlines`, and `/OpenAction` yet silently carries `/Info`, XMP, and the extractable `/EmbeddedFiles` attachment into the split page.",
+      "source_precheck_ok": true,
+      "metrics": {
+        "cli_rc": 0,
+        "output_bytes": 1653,
+        "output_qpdf_check_rc": 0,
+        "output_page_count": 1,
+        "output_visible_preserved": true,
+        "output_embedded_file_count": 1,
+        "output_linearized": null,
+        "output_eof_count": 1,
+        "leaks_detected": {
+          "page2_body": false,
+          "info_author": true,
+          "xmp_creator": true,
+          "embedded_file": true,
+          "outline_bookmark": false,
+          "openaction_js": false,
+          "incremental_history": false
+        }
+      },
+      "expected_outcome": "partial_catalog_and_embed_inherited_on_split",
+      "observed_outcome": "partial_catalog_and_embed_inherited_on_split",
+      "outcome_ok": true,
+      "scenario_passed": true
+    },
+    {
+      "id": "P7-SPLIT-GS-PDFWRITE",
+      "group": "split_catalog_inheritance",
+      "operation_label": "gs -dFirstPage=1 -dLastPage=1 -sDEVICE=pdfwrite",
+      "source_ids": [
+        "SRC-TOXIC-2P"
+      ],
+      "expected_page_count": 1,
+      "expected_visible_markers": [
+        "Public Cover Page Only"
+      ],
+      "expected_leaks": [
+        "embedded_file",
+        "info_author",
+        "openaction_js"
+      ],
+      "expected_embed_count": 1,
+      "check_linearized": false,
+      "description": "Ghostscript `pdfwrite` with `-dFirstPage=1 -dLastPage=1` drops Page 2, source XMP-only `<dc:creator>`, and the dangling Page-2 outline yet retains `/Info` (mirrored into regenerated XMP), `/EmbeddedFiles`, and the `/JavaScript` action payload (rewritten under non-standard Catalog `/A` rather than `/OpenAction`).",
+      "source_precheck_ok": true,
+      "metrics": {
+        "cli_rc": 0,
+        "output_bytes": 3110,
+        "output_qpdf_check_rc": 0,
+        "output_page_count": 1,
+        "output_visible_preserved": true,
+        "output_embedded_file_count": 1,
+        "output_linearized": null,
+        "output_eof_count": 1,
+        "leaks_detected": {
+          "page2_body": false,
+          "info_author": true,
+          "xmp_creator": false,
+          "embedded_file": true,
+          "outline_bookmark": false,
+          "openaction_js": true,
+          "incremental_history": false
+        }
+      },
+      "expected_outcome": "partial_catalog_and_embed_inherited_on_split",
+      "observed_outcome": "partial_catalog_and_embed_inherited_on_split",
+      "outcome_ok": true,
+      "scenario_passed": true
+    },
+    {
+      "id": "P7-MERGE-QPDF-TOXIC-TEMPLATE",
+      "group": "merge_cross_doc_contamination",
+      "operation_label": "qpdf toxic.pdf --pages clean.pdf 1 --",
+      "source_ids": [
+        "SRC-TOXIC-2P",
+        "SRC-CLEAN-1P"
+      ],
+      "expected_page_count": 1,
+      "expected_visible_markers": [
+        "Public Clean Document Page 1"
+      ],
+      "expected_leaks": [
+        "embedded_file",
+        "info_author",
+        "openaction_js",
+        "outline_bookmark",
+        "xmp_creator"
+      ],
+      "expected_embed_count": 1,
+      "check_linearized": false,
+      "description": "Primary-template inheritance trap: selecting ZERO pages of `toxic.pdf` (only `clean.pdf` Page 1) still copies all 5 catalog leaks + attachment from `toxic.pdf` onto the clean output.",
+      "source_precheck_ok": true,
+      "metrics": {
+        "cli_rc": 0,
+        "output_bytes": 2056,
+        "output_qpdf_check_rc": 0,
+        "output_page_count": 1,
+        "output_visible_preserved": true,
+        "output_embedded_file_count": 1,
+        "output_linearized": null,
+        "output_eof_count": 1,
+        "leaks_detected": {
+          "page2_body": false,
+          "info_author": true,
+          "xmp_creator": true,
+          "embedded_file": true,
+          "outline_bookmark": true,
+          "openaction_js": true,
+          "incremental_history": false
+        }
+      },
+      "expected_outcome": "catalog_all5_inherited_zero_toxic_pages",
+      "observed_outcome": "catalog_all5_inherited_zero_toxic_pages",
+      "outcome_ok": true,
+      "scenario_passed": true
+    },
+    {
+      "id": "P7-MERGE-QPDF-EMPTY-CLEAN-P1",
+      "group": "merge_cross_doc_contamination",
+      "operation_label": "qpdf --empty --pages clean.pdf 1 toxic.pdf 1 --",
+      "source_ids": [
+        "SRC-CLEAN-1P",
+        "SRC-TOXIC-2P"
+      ],
+      "expected_page_count": 2,
+      "expected_visible_markers": [
+        "Public Clean Document Page 1",
+        "Public Cover Page Only"
+      ],
+      "expected_leaks": [],
+      "expected_embed_count": 0,
+      "check_linearized": false,
+      "description": "Merging `clean.pdf` Page 1 + `toxic.pdf` Page 1 into `--empty` preserves both public pages with 0/6 leaks and 0 attachments.",
+      "source_precheck_ok": true,
+      "metrics": {
+        "cli_rc": 0,
+        "output_bytes": 1107,
+        "output_qpdf_check_rc": 0,
+        "output_page_count": 2,
+        "output_visible_preserved": true,
+        "output_embedded_file_count": 0,
+        "output_linearized": null,
+        "output_eof_count": 1,
+        "leaks_detected": {
+          "page2_body": false,
+          "info_author": false,
+          "xmp_creator": false,
+          "embedded_file": false,
+          "outline_bookmark": false,
+          "openaction_js": false,
+          "incremental_history": false
+        }
+      },
+      "expected_outcome": "clean_zero_leak_merge",
+      "observed_outcome": "clean_zero_leak_merge",
+      "outcome_ok": true,
+      "scenario_passed": true
+    },
+    {
+      "id": "P7-MERGE-PDFUNITE-CLEAN-TOXIC",
+      "group": "merge_cross_doc_contamination",
+      "operation_label": "pdfunite clean.pdf toxic.pdf",
+      "source_ids": [
+        "SRC-CLEAN-1P",
+        "SRC-TOXIC-2P"
+      ],
+      "expected_page_count": 3,
+      "expected_visible_markers": [
+        "Public Clean Document Page 1",
+        "Public Cover Page Only"
+      ],
+      "expected_leaks": [
+        "embedded_file",
+        "page2_body"
+      ],
+      "expected_embed_count": 1,
+      "check_linearized": false,
+      "description": "Poppler `pdfunite clean.pdf toxic.pdf` drops `/Info`, XMP, `/Outlines`, and `/OpenAction` yet silently carries `secret-appendix.txt` (`/EmbeddedFiles`) into the merged output.",
+      "source_precheck_ok": true,
+      "metrics": {
+        "cli_rc": 0,
+        "output_bytes": 2082,
+        "output_qpdf_check_rc": 3,
+        "output_page_count": 3,
+        "output_visible_preserved": true,
+        "output_embedded_file_count": 1,
+        "output_linearized": null,
+        "output_eof_count": 1,
+        "leaks_detected": {
+          "page2_body": true,
+          "info_author": false,
+          "xmp_creator": false,
+          "embedded_file": true,
+          "outline_bookmark": false,
+          "openaction_js": false,
+          "incremental_history": false
+        }
+      },
+      "expected_outcome": "pdfunite_embed_carried_over",
+      "observed_outcome": "pdfunite_embed_carried_over",
+      "outcome_ok": true,
+      "scenario_passed": true
+    },
+    {
+      "id": "P7-MERGE-GS-CLEAN-TOXIC",
+      "group": "merge_cross_doc_contamination",
+      "operation_label": "gs -sDEVICE=pdfwrite clean.pdf toxic.pdf",
+      "source_ids": [
+        "SRC-CLEAN-1P",
+        "SRC-TOXIC-2P"
+      ],
+      "expected_page_count": 3,
+      "expected_visible_markers": [
+        "Public Clean Document Page 1",
+        "Public Cover Page Only"
+      ],
+      "expected_leaks": [
+        "embedded_file",
+        "info_author",
+        "openaction_js",
+        "outline_bookmark",
+        "page2_body"
+      ],
+      "expected_embed_count": 1,
+      "check_linearized": false,
+      "description": "Ghostscript `pdfwrite` merging `clean.pdf` then `toxic.pdf` carries `/Info` (mirrored into regenerated XMP), `/EmbeddedFiles`, `/Outlines`, and the `/JavaScript` action payload (rewritten under non-standard Catalog `/A`) into the merged document.",
+      "source_precheck_ok": true,
+      "metrics": {
+        "cli_rc": 0,
+        "output_bytes": 3946,
+        "output_qpdf_check_rc": 0,
+        "output_page_count": 3,
+        "output_visible_preserved": true,
+        "output_embedded_file_count": 1,
+        "output_linearized": null,
+        "output_eof_count": 1,
+        "leaks_detected": {
+          "page2_body": true,
+          "info_author": true,
+          "xmp_creator": false,
+          "embedded_file": true,
+          "outline_bookmark": true,
+          "openaction_js": true,
+          "incremental_history": false
+        }
+      },
+      "expected_outcome": "gs_catalog_embed_js_carried_over",
+      "observed_outcome": "gs_catalog_embed_js_carried_over",
+      "outcome_ok": true,
+      "scenario_passed": true
+    },
+    {
+      "id": "P7-MERGE-PDFUNITE-TOXIC-FIRST",
+      "group": "merge_order_symmetry",
+      "operation_label": "pdfunite toxic.pdf clean.pdf",
+      "source_ids": [
+        "SRC-TOXIC-2P",
+        "SRC-CLEAN-1P"
+      ],
+      "expected_page_count": 3,
+      "expected_visible_markers": [
+        "Public Cover Page Only",
+        "Public Clean Document Page 1"
+      ],
+      "expected_leaks": [
+        "embedded_file",
+        "page2_body"
+      ],
+      "expected_embed_count": 1,
+      "check_linearized": false,
+      "description": "Reversing input order (`pdfunite toxic.pdf clean.pdf`) produces the exact same `/EmbeddedFiles` carry-over (order-independent attachment inheritance).",
+      "source_precheck_ok": true,
+      "metrics": {
+        "cli_rc": 0,
+        "output_bytes": 2077,
+        "output_qpdf_check_rc": 3,
+        "output_page_count": 3,
+        "output_visible_preserved": true,
+        "output_embedded_file_count": 1,
+        "output_linearized": null,
+        "output_eof_count": 1,
+        "leaks_detected": {
+          "page2_body": true,
+          "info_author": false,
+          "xmp_creator": false,
+          "embedded_file": true,
+          "outline_bookmark": false,
+          "openaction_js": false,
+          "incremental_history": false
+        }
+      },
+      "expected_outcome": "pdfunite_embed_carried_over",
+      "observed_outcome": "pdfunite_embed_carried_over",
+      "outcome_ok": true,
+      "scenario_passed": true
+    },
+    {
+      "id": "P7-MERGE-GS-TOXIC-FIRST",
+      "group": "merge_order_symmetry",
+      "operation_label": "gs -sDEVICE=pdfwrite toxic.pdf clean.pdf",
+      "source_ids": [
+        "SRC-TOXIC-2P",
+        "SRC-CLEAN-1P"
+      ],
+      "expected_page_count": 3,
+      "expected_visible_markers": [
+        "Public Cover Page Only",
+        "Public Clean Document Page 1"
+      ],
+      "expected_leaks": [
+        "embedded_file",
+        "info_author",
+        "openaction_js",
+        "outline_bookmark",
+        "page2_body"
+      ],
+      "expected_embed_count": 1,
+      "check_linearized": false,
+      "description": "Reversing input order (`gs pdfwrite toxic.pdf clean.pdf`) carries the exact same `/Info`, `/EmbeddedFiles`, `/Outlines`, and `/JavaScript` (Catalog `/A`) payload.",
+      "source_precheck_ok": true,
+      "metrics": {
+        "cli_rc": 0,
+        "output_bytes": 3949,
+        "output_qpdf_check_rc": 0,
+        "output_page_count": 3,
+        "output_visible_preserved": true,
+        "output_embedded_file_count": 1,
+        "output_linearized": null,
+        "output_eof_count": 1,
+        "leaks_detected": {
+          "page2_body": true,
+          "info_author": true,
+          "xmp_creator": false,
+          "embedded_file": true,
+          "outline_bookmark": true,
+          "openaction_js": true,
+          "incremental_history": false
+        }
+      },
+      "expected_outcome": "gs_catalog_embed_js_carried_over",
+      "observed_outcome": "gs_catalog_embed_js_carried_over",
+      "outcome_ok": true,
+      "scenario_passed": true
+    },
+    {
+      "id": "P7-LINEARIZE-QPDF-TOXIC",
+      "group": "linearize_and_incremental_history",
+      "operation_label": "qpdf --linearize toxic.pdf",
+      "source_ids": [
+        "SRC-TOXIC-2P"
+      ],
+      "expected_page_count": 2,
+      "expected_visible_markers": [
+        "Public Cover Page Only"
+      ],
+      "expected_leaks": [
+        "embedded_file",
+        "info_author",
+        "openaction_js",
+        "outline_bookmark",
+        "page2_body",
+        "xmp_creator"
+      ],
+      "expected_embed_count": 1,
+      "check_linearized": true,
+      "description": "Fast Web View linearization (`qpdf --linearize`) is NOT a sanitizer: all 6 leaks (`/Info`, XMP, `/EmbeddedFiles`, `/Outlines`, `/OpenAction /JavaScript`, Page 2) survive intact.",
+      "source_precheck_ok": true,
+      "metrics": {
+        "cli_rc": 0,
+        "output_bytes": 2880,
+        "output_qpdf_check_rc": 0,
+        "output_page_count": 2,
+        "output_visible_preserved": true,
+        "output_embedded_file_count": 1,
+        "output_linearized": true,
+        "output_eof_count": 2,
+        "leaks_detected": {
+          "page2_body": true,
+          "info_author": true,
+          "xmp_creator": true,
+          "embedded_file": true,
+          "outline_bookmark": true,
+          "openaction_js": true,
+          "incremental_history": false
+        }
+      },
+      "expected_outcome": "linearize_preserved_all6_leaks",
+      "observed_outcome": "linearize_preserved_all6_leaks",
+      "outcome_ok": true,
+      "scenario_passed": true
+    },
+    {
+      "id": "P7-LINEARIZE-QPDF-INCR",
+      "group": "linearize_and_incremental_history",
+      "operation_label": "qpdf --linearize incr.pdf",
+      "source_ids": [
+        "SRC-INCR-1P"
+      ],
+      "expected_page_count": 1,
+      "expected_visible_markers": [
+        "Final Public Revision"
+      ],
+      "expected_leaks": [],
+      "expected_embed_count": 0,
+      "check_linearized": true,
+      "description": "Full xref reconstruction under `qpdf --linearize` purges overwritten incremental `%%EOF` shadow history (`SYNTH-P7-INCR-HISTORY-7707`) while preserving the final public revision (its 2 `%%EOF` markers are ISO 32000 Annex F linearized xref sections, not prior revisions).",
+      "source_precheck_ok": true,
+      "metrics": {
+        "cli_rc": 0,
+        "output_bytes": 1219,
+        "output_qpdf_check_rc": 0,
+        "output_page_count": 1,
+        "output_visible_preserved": true,
+        "output_embedded_file_count": 0,
+        "output_linearized": true,
+        "output_eof_count": 2,
+        "leaks_detected": {
+          "page2_body": false,
+          "info_author": false,
+          "xmp_creator": false,
+          "embedded_file": false,
+          "outline_bookmark": false,
+          "openaction_js": false,
+          "incremental_history": false
+        }
+      },
+      "expected_outcome": "linearize_purged_incremental_history",
+      "observed_outcome": "linearize_purged_incremental_history",
+      "outcome_ok": true,
+      "scenario_passed": true
+    }
+  ],
+  "summary": {
+    "expected_total_scenarios": 12,
+    "total_scenarios": 12,
+    "ids_exact": true,
+    "source_precheck_ok_count": 12,
+    "scenarios_passed": 12,
+    "split_scenarios": 4,
+    "split_leaking_catalog_count": 3,
+    "split_qpdf_empty_zero_leaks": true,
+    "merge_scenarios": 4,
+    "merge_qpdf_toxic_template_leaked_all5": true,
+    "merge_qpdf_empty_zero_leaks": true,
+    "merge_order_symmetry_verified": true,
+    "pdfunite_embed_carried_both_orders": true,
+    "gs_js_and_embed_carried_both_orders": true,
+    "linearize_preserved_all6_toxic_leaks": true,
+    "linearize_purged_incremental_history": true,
+    "verification_passed": true
+  }
+}
