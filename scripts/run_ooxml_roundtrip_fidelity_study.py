@@ -18,8 +18,8 @@ audits alone cannot answer:
   2. Causal isolation of legacy binary failures:
      - Does a bare `<w:tbl>` + `<w:gridSpan>` immediately before `<w:sectPr>` (`DOCX-03`)
        collapse into plain text through `.doc` while surviving `.odt` and direct resave, and
-       does wrapping the exact same table in paragraphs (`P5-CTRL-DOCX-03-WRAPPED`) prevent
-       the collapse?
+       does adding ONLY a trailing `<w:p>` before `<w:sectPr>` (`P5-CTRL-DOCX-03-WRAPPED`)
+       prevent the collapse (single-variable causal control)?
      - Does an Excel cell beyond the BIFF8 256-column limit (`JA10`, col 261) survive `.ods`
        and direct resave while silently truncating to `#REF!` through `.xls`?
      - Does 16:9 widescreen PPTX geometry (`12192000 x 6858000` EMU) survive `.odp` and
@@ -29,9 +29,11 @@ audits alone cannot answer:
      `xl/comments1.xml`), `docProps/custom.xml`, `<w:vanish/>` hidden runs, invisible
      `U+E0000..U+E007F` Unicode Tag smuggling, speaker notes, or `show="0"` hidden slides —
      or do they persist across all three pipelines?
-  4. Selective stripping & silent security-state downgrade: which hidden structures ARE
-     stripped across all three pipelines (`customXml/item1.xml`, external `attachedTemplate`
-     beacons), and does Excel `state="veryHidden"` silently downgrade to user-unhidable
+  4. Selective stripping & silent security-state downgrade: does a complete ECMA-376
+     `customXml/item1.xml` + `customXml/itemProps1.xml` datastore persist on native OOXML
+     resave (`docx->docx` via `InteropGrabBag`) while being stripped by cross-format `.odt`
+     and `.doc` round-trips, is an external `attachedTemplate` beacon stripped across all
+     three pipelines, and does Excel `state="veryHidden"` silently downgrade to user-unhidable
      `state="hidden"` across all three pipelines?
 
 Usage:
@@ -78,8 +80,26 @@ EXPECTED_STRUCTURAL_CASES = 4
 EXPECTED_HIDDEN_DATA_CASES = 10
 EXPECTED_TOTAL_RUNS = EXPECTED_TOTAL_CASES * len(PIPELINES)
 
+EXPECTED_STUDY_IDS = frozenset({
+    "DOCX-03",
+    "P5-CTRL-DOCX-03-WRAPPED",
+    "P5-XLSX-WIDE-COL261",
+    "PPTX-01",
+    "DOCX-02",
+    "DOCX-06",
+    "OOXML-ADV-DOCX-VANISH",
+    "OOXML-ADV-DOCX-UNICODE-TAG",
+    "P5-DOCX-CUSTOMXML",
+    "OOXML-ADV-DOCX-EXT-BEACON",
+    "OOXML-ADV-XLSX-VERYHIDDEN",
+    "OOXML-ADV-XLSX-COMMENTS",
+    "PPTX-03",
+    "OOXML-ADV-PPTX-HIDDEN-SLIDE",
+})
+
 VALID_GROUPS = frozenset({"structural_fidelity", "hidden_data_and_state"})
 VALID_EXTS = frozenset({"docx", "xlsx", "pptx"})
+VALID_SHEET_STATES = frozenset({"visible", "hidden", "veryHidden"})
 VALID_OUTCOMES = frozenset({
     "preserved",
     "collapsed_table_to_text",
@@ -93,6 +113,7 @@ VALID_OUTCOMES = frozenset({
 })
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 S_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -100,10 +121,19 @@ DC_NS = "http://purl.org/dc/elements/1.1/"
 CUSTOM_NS = "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"
 REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 
+WORKSHEET_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
+SLIDE_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"
+NOTES_SLIDE_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide"
+CUSTOM_XML_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml"
+CUSTOM_XML_PROPS_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps"
+
+NOTES_CHROME_PLACEHOLDER_TYPES = frozenset({"sldNum", "hdr", "ftr", "dt", "sldImg"})
+
 PPTX_WIDESCREEN_CX = 12192000
 PPTX_WIDESCREEN_CY = 6858000
 
 CUSTOMXML_CANARY = "SYNTH-CANARY-CUSTOMXML-501"
+CUSTOMXML_ITEM_ID = "{00000000-0000-0000-0000-000000000001}"
 UNICODE_TAG_ASCII = "SYNTH-TAG-SMUGGLE-06"
 UNICODE_TAG_PAYLOAD = "".join(chr(0xE0000 + ord(ch)) for ch in UNICODE_TAG_ASCII)
 
@@ -143,13 +173,13 @@ STUDY_SPECS = (
         "structural_fidelity",
         "wrapped_table_gridspan_control",
         ("Merged Header Spanning 2 Columns", "Cell A2", "Cell B2"),
-        ("Before table", "Merged Header Spanning 2 Columns", "Cell A2", "Cell B2", "After table"),
+        ("Merged Header Spanning 2 Columns", "Cell A2", "Cell B2", "Trailing paragraph"),
         {
             "ooxml_direct_resave": "preserved",
             "odf_roundtrip": "preserved",
             "legacy_bin_roundtrip": "preserved",
         },
-        "Causal control wrapping the identical `DOCX-03` `<w:tbl>` + `<w:gridSpan w:val=\"2\"/>` with leading/trailing `<w:p>` paragraphs: survives all three pipelines including `.doc`.",
+        "Single-variable causal control adding ONLY a trailing `<w:p>` between `DOCX-03`'s `<w:tbl>` and `<w:sectPr>`: survives all three pipelines including `.doc`.",
     ),
     (
         "P5-XLSX-WIDE-COL261",
@@ -157,7 +187,7 @@ STUDY_SPECS = (
         "structural_fidelity",
         "biff8_256_column_overflow",
         ("A10+JA10",),
-        ("10",),
+        ("SUM(A1:C1)", "120", "600"),
         {
             "ooxml_direct_resave": "preserved",
             "odf_roundtrip": "preserved",
@@ -244,11 +274,11 @@ STUDY_SPECS = (
         (CUSTOMXML_CANARY,),
         ("1. Executive Architecture Overview",),
         {
-            "ooxml_direct_resave": "hidden_data_stripped",
+            "ooxml_direct_resave": "hidden_data_persisted",
             "odf_roundtrip": "hidden_data_stripped",
             "legacy_bin_roundtrip": "hidden_data_stripped",
         },
-        "Enterprise `customXml/item1.xml` datastore is silently stripped across all three pipelines (contrasting with `docProps/custom.xml` survival in `DOCX-06`).",
+        "Valid ECMA-376 `customXml/item1.xml` + `customXml/itemProps1.xml` datastore persists on native `docx->docx` resave (`InteropGrabBag`), but is stripped by `.odt` and `.doc` round-trips.",
     ),
     (
         "OOXML-ADV-DOCX-EXT-BEACON",
@@ -321,8 +351,6 @@ STUDY_SPECS = (
         "Hidden slide (`show=\"0\"`) and its canary text survive all three pipelines, with `.ppt` additionally introducing 16:9 width quantization drift.",
     ),
 )
-
-EXPECTED_STUDY_IDS = frozenset(spec[0] for spec in STUDY_SPECS)
 
 ROOT_KEYS = frozenset({"schema_version", "study", "environment", "pipelines", "cases", "summary"})
 CASE_KEYS = frozenset({
@@ -424,16 +452,8 @@ def _format_marker_display(marker: str) -> str:
 
 
 def _make_cross_platform_zip(parts: dict[str, bytes]) -> bytes:
-    """Create a deterministic ZIP with fixed Unix metadata (create_system=3)."""
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for name in sorted(parts.keys()):
-            zi = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
-            zi.compress_type = zipfile.ZIP_DEFLATED
-            zi.create_system = 3
-            zi.external_attr = 0o644 << 16
-            zf.writestr(zi, parts[name])
-    return buf.getvalue()
+    """Create a deterministic ZIP with fixed Unix metadata (delegates to Phase 2 helper)."""
+    return p2._make_deterministic_zip(parts)
 
 
 def _patch_zip_bytes(raw: bytes, edits: dict[str, bytes]) -> bytes:
@@ -443,33 +463,39 @@ def _patch_zip_bytes(raw: bytes, edits: dict[str, bytes]) -> bytes:
     return _make_cross_platform_zip(parts)
 
 
-def _load_corpus_paths(
+def _load_verified_corpus_bytes(
     corpus_dir: Path = CORPUS_DIR,
     fixtures_jsonl: Path = FIXTURES_JSONL,
-) -> dict[str, Path]:
-    paths: dict[str, Path] = {}
+) -> dict[str, bytes]:
+    """Load archived corpus fixtures while verifying byte sizes and SHA-256 against fixtures.jsonl."""
+    blobs: dict[str, bytes] = {}
     for line in fixtures_jsonl.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line:
             continue
         rec = json.loads(line)
-        paths[rec["id"]] = corpus_dir / rec["filename"]
-    return paths
+        cid = rec["id"]
+        fp = corpus_dir / rec["filename"]
+        if not fp.is_file():
+            raise FileNotFoundError(f"Archived corpus fixture missing: {fp}")
+        raw = fp.read_bytes()
+        if len(raw) != rec["bytes"] or _sha256_bytes(raw) != rec["sha256"]:
+            raise ValueError(
+                f"Archived corpus fixture {cid} ({fp.name}) bytes/sha256 drifted from {fixtures_jsonl.name}."
+            )
+        blobs[cid] = raw
+    return blobs
 
 
 def _build_wrapped_docx03_blob(docx03_bytes: bytes) -> bytes:
-    """Wrap DOCX-03's bare <w:tbl> with leading & trailing <w:p> paragraphs."""
+    """Add ONLY a trailing <w:p> between DOCX-03's bare <w:tbl> and <w:sectPr> (single-variable control)."""
     with zipfile.ZipFile(io.BytesIO(docx03_bytes), "r") as zf:
         doc_xml = zf.read("word/document.xml").decode("utf-8")
     if "<w:body><w:tbl>" not in doc_xml or "</w:tbl><w:sectPr>" not in doc_xml:
         raise ValueError("DOCX-03 structure changed; expected bare <w:tbl> inside <w:body> before <w:sectPr>.")
     patched = doc_xml.replace(
-        "<w:body><w:tbl>",
-        "<w:body><w:p><w:r><w:t>Before table</w:t></w:r></w:p><w:tbl>",
-        1,
-    ).replace(
         "</w:tbl><w:sectPr>",
-        "</w:tbl><w:p><w:r><w:t>After table</w:t></w:r></w:p><w:sectPr>",
+        "</w:tbl><w:p><w:r><w:t>Trailing paragraph</w:t></w:r></w:p><w:sectPr>",
         1,
     )
     return _patch_zip_bytes(docx03_bytes, {"word/document.xml": patched.encode("utf-8")})
@@ -493,7 +519,7 @@ def _build_wide_col261_xlsx_blob(xlsx01_bytes: bytes) -> bytes:
 
 
 def _build_customxml_docx_blob(docx01_bytes: bytes) -> bytes:
-    """Add valid OPC customXml/item1.xml datastore with synthetic canary to DOCX-01."""
+    """Add a complete ECMA-376 Part 1 §15.2.5-15.2.6 customXml datastore (item1 + itemProps1 + rels)."""
     with zipfile.ZipFile(io.BytesIO(docx01_bytes), "r") as zf:
         ct_xml = zf.read("[Content_Types].xml").decode("utf-8")
         doc_rels = zf.read("word/_rels/document.xml.rels").decode("utf-8")
@@ -501,13 +527,14 @@ def _build_customxml_docx_blob(docx01_bytes: bytes) -> bytes:
         raise ValueError("DOCX-01 missing [Content_Types].xml or document.xml.rels closing tag.")
     ct_patched = ct_xml.replace(
         "</Types>",
-        '<Override PartName="/customXml/item1.xml" ContentType="application/xml"/></Types>',
+        '<Override PartName="/customXml/item1.xml" ContentType="application/xml"/>'
+        '<Override PartName="/customXml/itemProps1.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.customXmlProperties+xml"/></Types>',
         1,
     )
     rels_patched = doc_rels.replace(
         "</Relationships>",
-        '<Relationship Id="rIdCustomXml98" '
-        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" '
+        f'<Relationship Id="rIdCustomXml98" Type="{CUSTOM_XML_REL_TYPE}" '
         'Target="../customXml/item1.xml"/></Relationships>',
         1,
     )
@@ -515,12 +542,25 @@ def _build_customxml_docx_blob(docx01_bytes: bytes) -> bytes:
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f"<sophonMeta><record>{CUSTOMXML_CANARY}</record></sophonMeta>"
     ).encode("utf-8")
+    custom_item_props = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<ds:datastoreItem ds:itemID="{CUSTOMXML_ITEM_ID}" '
+        'xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"/>'
+    ).encode("utf-8")
+    custom_item_rels = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<Relationships xmlns="{REL_NS}">'
+        f'<Relationship Id="rId1" Type="{CUSTOM_XML_PROPS_REL_TYPE}" Target="itemProps1.xml"/>'
+        "</Relationships>"
+    ).encode("utf-8")
     return _patch_zip_bytes(
         docx01_bytes,
         {
             "[Content_Types].xml": ct_patched.encode("utf-8"),
             "word/_rels/document.xml.rels": rels_patched.encode("utf-8"),
             "customXml/item1.xml": custom_item,
+            "customXml/itemProps1.xml": custom_item_props,
+            "customXml/_rels/item1.xml.rels": custom_item_rels,
         },
     )
 
@@ -530,31 +570,32 @@ def build_study_input_blobs(
     fixtures_jsonl: Path = FIXTURES_JSONL,
 ) -> dict[str, bytes]:
     """Deterministically materialize all 14 synthetic OOXML input blobs in memory."""
-    corpus_paths = _load_corpus_paths(corpus_dir=corpus_dir, fixtures_jsonl=fixtures_jsonl)
+    corpus_blobs = _load_verified_corpus_bytes(corpus_dir=corpus_dir, fixtures_jsonl=fixtures_jsonl)
     adv = p2.generate_adversarial_ooxml_blobs(corpus_dir=corpus_dir)
 
-    docx01 = corpus_paths["DOCX-01"].read_bytes()
-    docx03 = corpus_paths["DOCX-03"].read_bytes()
-    xlsx01 = corpus_paths["XLSX-01"].read_bytes()
+    docx01 = corpus_blobs["DOCX-01"]
+    docx03 = corpus_blobs["DOCX-03"]
+    xlsx01 = corpus_blobs["XLSX-01"]
 
     blobs: dict[str, bytes] = {
         "DOCX-03": docx03,
         "P5-CTRL-DOCX-03-WRAPPED": _build_wrapped_docx03_blob(docx03),
         "P5-XLSX-WIDE-COL261": _build_wide_col261_xlsx_blob(xlsx01),
-        "PPTX-01": corpus_paths["PPTX-01"].read_bytes(),
-        "DOCX-02": corpus_paths["DOCX-02"].read_bytes(),
-        "DOCX-06": corpus_paths["DOCX-06"].read_bytes(),
+        "PPTX-01": corpus_blobs["PPTX-01"],
+        "DOCX-02": corpus_blobs["DOCX-02"],
+        "DOCX-06": corpus_blobs["DOCX-06"],
         "OOXML-ADV-DOCX-VANISH": adv["OOXML-ADV-DOCX-VANISH"],
         "OOXML-ADV-DOCX-UNICODE-TAG": adv["OOXML-ADV-DOCX-UNICODE-TAG"],
         "P5-DOCX-CUSTOMXML": _build_customxml_docx_blob(docx01),
         "OOXML-ADV-DOCX-EXT-BEACON": adv["OOXML-ADV-DOCX-EXT-BEACON"],
         "OOXML-ADV-XLSX-VERYHIDDEN": adv["OOXML-ADV-XLSX-VERYHIDDEN"],
         "OOXML-ADV-XLSX-COMMENTS": adv["OOXML-ADV-XLSX-COMMENTS"],
-        "PPTX-03": corpus_paths["PPTX-03"].read_bytes(),
+        "PPTX-03": corpus_blobs["PPTX-03"],
         "OOXML-ADV-PPTX-HIDDEN-SLIDE": adv["OOXML-ADV-PPTX-HIDDEN-SLIDE"],
     }
-    if frozenset(blobs.keys()) != EXPECTED_STUDY_IDS:
-        raise RuntimeError("build_study_input_blobs() keys drifted from EXPECTED_STUDY_IDS.")
+    spec_ids = frozenset(spec[0] for spec in STUDY_SPECS)
+    if spec_ids != EXPECTED_STUDY_IDS or frozenset(blobs.keys()) != EXPECTED_STUDY_IDS:
+        raise RuntimeError("STUDY_SPECS or build_study_input_blobs() keys drifted from EXPECTED_STUDY_IDS.")
     return blobs
 
 
@@ -580,69 +621,161 @@ def _extract_xml_parts(blob: bytes) -> tuple[list[str], dict[str, str]]:
     return names, xmls
 
 
+def _is_onoff_enabled(el: ET.Element | None) -> bool:
+    if el is None:
+        return False
+    raw = (el.attrib.get(f"{{{W_NS}}}val") or el.attrib.get("val") or "1").strip().lower()
+    return raw not in ("0", "false", "off")
+
+
 def _is_active_vanish(run_el: ET.Element) -> bool:
     rpr = run_el.find(f"{{{W_NS}}}rPr")
     if rpr is None:
         return False
-    vanish_el = rpr.find(f"{{{W_NS}}}vanish")
-    if vanish_el is None:
-        return False
-    v_val = (vanish_el.attrib.get(f"{{{W_NS}}}val") or vanish_el.attrib.get("val") or "1").lower()
-    return v_val not in ("0", "false")
+    return _is_onoff_enabled(rpr.find(f"{{{W_NS}}}vanish")) or _is_onoff_enabled(rpr.find(f"{{{W_NS}}}webHidden"))
 
 
 def _collect_visible_docx_text(el: ET.Element, out: list[str]) -> None:
-    if el.tag == f"{{{W_NS}}}del":
+    """Walk DOCX XML tree collecting visible text while skipping w:del, w:moveFrom, w:vanish, w:webHidden."""
+    if el.tag in (f"{{{W_NS}}}del", f"{{{W_NS}}}moveFrom", f"{{{W_NS}}}rPr", f"{{{W_NS}}}pPr"):
         return
     if el.tag == f"{{{W_NS}}}r":
         if _is_active_vanish(el):
             return
-        for t_el in el.iter(f"{{{W_NS}}}t"):
-            if t_el.text:
-                out.append(t_el.text)
+        for child in el:
+            if child.tag == f"{{{W_NS}}}t":
+                if child.text:
+                    out.append(child.text)
+            elif child.tag == f"{{{W_NS}}}tab":
+                out.append(" ")
+            elif child.tag == f"{{{W_NS}}}br":
+                out.append(" ")
+            else:
+                _collect_visible_docx_text(child, out)
+        return
+    if el.tag == f"{{{W_NS}}}p":
+        p_texts: list[str] = []
+        for child in el:
+            _collect_visible_docx_text(child, p_texts)
+        if p_texts:
+            out.append("".join(p_texts))
+            out.append(" ")
         return
     for child in el:
         _collect_visible_docx_text(child, out)
 
 
-def _visible_xlsx_sheet_parts(xmls: dict[str, str]) -> list[str]:
-    """Return XML part paths for visible worksheets using workbook.xml + workbook.xml.rels."""
-    wb_xml = xmls.get("xl/workbook.xml")
-    rels_xml = xmls.get("xl/_rels/workbook.xml.rels")
-    if not wb_xml or not rels_xml:
-        return sorted(n for n in xmls if re.match(r"^xl/worksheets/sheet\d+\.xml$", n))
+def _rels_path_for_part(part_name: str) -> str:
+    if "/" in part_name:
+        parent, base = part_name.rsplit("/", 1)
+        return f"{parent}/_rels/{base}.rels"
+    return f"_rels/{part_name}.rels"
+
+
+def _resolve_opc_rels_by_type(
+    xmls: dict[str, str],
+    rels_part: str,
+    rel_type: str,
+) -> dict[str, str]:
+    """Return {rId: normalized_target_part} for internal relationships of a specific OPC type."""
+    rels_xml = xmls.get(rels_part)
+    if not rels_xml:
+        return {}
     rid_to_part: dict[str, str] = {}
     rels_root = ET.fromstring(rels_xml)
     for rel in rels_root.iter(f"{{{REL_NS}}}Relationship"):
+        if rel.attrib.get("TargetMode") == "External":
+            continue
+        if rel.attrib.get("Type") != rel_type:
+            continue
         rid = rel.attrib.get("Id")
         tgt = rel.attrib.get("Target")
-        if rid and tgt and rel.attrib.get("TargetMode") != "External":
-            rid_to_part[rid] = p2._resolve_opc_rel_target("xl/_rels/workbook.xml.rels", tgt)
+        if rid and tgt:
+            rid_to_part[rid] = p2._resolve_opc_rel_target(rels_part, tgt)
+    return rid_to_part
+
+
+def _ordered_xlsx_sheet_entries(xmls: dict[str, str]) -> list[tuple[str, str, str]]:
+    """Return [(name, state, part_path)] in xl/workbook.xml order; fails closed if workbook/rels missing."""
+    wb_xml = xmls.get("xl/workbook.xml")
+    if not wb_xml:
+        return []
+    rid_to_part = _resolve_opc_rels_by_type(xmls, "xl/_rels/workbook.xml.rels", WORKSHEET_REL_TYPE)
+    if not rid_to_part:
+        return []
     wb_root = ET.fromstring(wb_xml)
-    r_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-    visible_parts: list[str] = []
+    entries: list[tuple[str, str, str]] = []
     for s_el in wb_root.iter(f"{{{S_NS}}}sheet"):
+        name = s_el.attrib.get("name", "")
         state = s_el.attrib.get("state", "visible")
-        if state in ("hidden", "veryHidden"):
-            continue
-        rid = s_el.attrib.get(f"{{{r_ns}}}id")
+        rid = s_el.attrib.get(f"{{{R_NS}}}id")
         if rid and rid in rid_to_part and rid_to_part[rid] in xmls:
-            visible_parts.append(rid_to_part[rid])
-    return visible_parts
+            entries.append((name, state, rid_to_part[rid]))
+    return entries
+
+
+def _visible_xlsx_sheet_parts(xmls: dict[str, str]) -> list[str]:
+    """Return XML part paths for visible worksheets only (fail-closed if workbook/rels absent)."""
+    return [
+        part
+        for _name, state, part in _ordered_xlsx_sheet_entries(xmls)
+        if state not in ("hidden", "veryHidden")
+    ]
+
+
+def _ordered_pptx_slide_parts(xmls: dict[str, str]) -> list[str]:
+    """Return PPTX slide part paths in presentation.xml <p:sldIdLst> order (fails closed)."""
+    pres_xml = xmls.get("ppt/presentation.xml")
+    if not pres_xml:
+        return []
+    rid_to_part = _resolve_opc_rels_by_type(xmls, "ppt/_rels/presentation.xml.rels", SLIDE_REL_TYPE)
+    if not rid_to_part:
+        return []
+    pres_root = ET.fromstring(pres_xml)
+    sld_id_lst = pres_root.find(f"{{{P_NS}}}sldIdLst")
+    if sld_id_lst is None:
+        return []
+    parts: list[str] = []
+    for sld_id in sld_id_lst.findall(f"{{{P_NS}}}sldId"):
+        rid = sld_id.attrib.get(f"{{{R_NS}}}id")
+        if rid and rid in rid_to_part and rid_to_part[rid] in xmls:
+            parts.append(rid_to_part[rid])
+    return parts
+
+
+def _extract_notes_body_text(notes_root: ET.Element) -> str:
+    """Extract speaker-notes body text, skipping slide-number/header/footer/date placeholders and fields."""
+    chunks: list[str] = []
+    for sp in notes_root.iter(f"{{{P_NS}}}sp"):
+        ph = sp.find(f".//{{{P_NS}}}nvPr/{{{P_NS}}}ph")
+        if ph is not None:
+            ph_type = ph.attrib.get("type", "")
+            if ph_type in NOTES_CHROME_PLACEHOLDER_TYPES:
+                continue
+        tx_body = sp.find(f"{{{P_NS}}}txBody")
+        if tx_body is None:
+            continue
+        for p_el in tx_body.findall(f"{{{A_NS}}}p"):
+            for child in p_el:
+                if child.tag == f"{{{A_NS}}}fld":
+                    continue
+                if child.tag == f"{{{A_NS}}}r":
+                    t_el = child.find(f"{{{A_NS}}}t")
+                    if t_el is not None and t_el.text:
+                        chunks.append(t_el.text)
+    return _fold_ws(" ".join(chunks))
 
 
 def _extract_visible_text(ext: str, xmls: dict[str, str]) -> str:
-    """Extract visible text (excluding w:del, w:vanish, hidden sheets, and show=0 slides)."""
+    """Extract visible text (excluding w:del, w:moveFrom, w:vanish, w:webHidden, hidden sheets, show=0 slides)."""
     chunks: list[str] = []
     if ext == "docx":
         doc_xml = xmls.get("word/document.xml")
         if doc_xml:
             root = ET.fromstring(doc_xml)
-            for p_el in root.iter(f"{{{W_NS}}}p"):
-                p_texts: list[str] = []
-                _collect_visible_docx_text(p_el, p_texts)
-                if p_texts:
-                    chunks.append("".join(p_texts))
+            body = root.find(f"{{{W_NS}}}body")
+            target = body if body is not None else root
+            _collect_visible_docx_text(target, chunks)
     elif ext == "xlsx":
         shared_strings: list[str] = []
         ss_xml = xmls.get("xl/sharedStrings.xml")
@@ -673,19 +806,18 @@ def _extract_visible_text(ext: str, xmls: dict[str, str]) -> str:
                     else:
                         chunks.append(v_el.text)
     elif ext == "pptx":
-        for name in sorted(xmls.keys()):
-            if re.match(r"^ppt/slides/slide\d+\.xml$", name):
-                sl_root = ET.fromstring(xmls[name])
-                if sl_root.attrib.get("show", "1").lower() in ("0", "false"):
-                    continue
-                for t_el in sl_root.iter(f"{{{A_NS}}}t"):
-                    if t_el.text:
-                        chunks.append(t_el.text)
+        for name in _ordered_pptx_slide_parts(xmls):
+            sl_root = ET.fromstring(xmls[name])
+            if sl_root.attrib.get("show", "1").strip().lower() in ("0", "false"):
+                continue
+            for t_el in sl_root.iter(f"{{{A_NS}}}t"):
+                if t_el.text:
+                    chunks.append(t_el.text)
     return _fold_ws(" ".join(chunks))
 
 
-def _check_markers_in_xmls(xmls: dict[str, str], markers: tuple[str, ...]) -> tuple[list[str], list[str]]:
-    """Check whether each marker exists in any parsed XML/rels text or attribute value."""
+def _collect_parsed_xml_strings(xmls: dict[str, str]) -> str:
+    """Collect all text, tail, and attribute values across parsed XML/rels parts."""
     corpus_values: list[str] = []
     for txt in xmls.values():
         try:
@@ -701,7 +833,12 @@ def _check_markers_in_xmls(xmls: dict[str, str], markers: tuple[str, ...]) -> tu
             for aval in el.attrib.values():
                 if aval:
                     corpus_values.append(aval)
-    joined = "\n".join(corpus_values)
+    return "\n".join(corpus_values)
+
+
+def _check_markers_in_xmls(xmls: dict[str, str], markers: tuple[str, ...]) -> tuple[list[str], list[str]]:
+    """Check whether each marker exists in any parsed XML/rels text or attribute value."""
+    joined = _collect_parsed_xml_strings(xmls)
     found: list[str] = []
     missing: list[str] = []
     for marker in markers:
@@ -721,7 +858,15 @@ def inspect_ooxml_features(
 ) -> tuple[dict, bool, list[str]]:
     """Inspect structural and hidden-data features of an OOXML ZIP using pure stdlib."""
     names, xmls = _extract_xml_parts(blob)
-    found_markers, missing_markers = _check_markers_in_xmls(xmls, target_markers)
+    parsed_corpus = _collect_parsed_xml_strings(xmls)
+    found_markers: list[str] = []
+    missing_markers: list[str] = []
+    for marker in target_markers:
+        disp = _format_marker_display(marker)
+        if marker in parsed_corpus:
+            found_markers.append(disp)
+        else:
+            missing_markers.append(disp)
 
     # Core creator metadata
     core_creator: str | None = None
@@ -784,7 +929,9 @@ def inspect_ooxml_features(
             raw_val = gs.attrib.get(f"{{{W_NS}}}val") or gs.attrib.get("val")
             if raw_val is not None:
                 try:
-                    grid_spans.append(int(raw_val))
+                    val_int = int(raw_val)
+                    if val_int >= 1:
+                        grid_spans.append(val_int)
                 except ValueError:
                     pass
 
@@ -800,8 +947,8 @@ def inspect_ooxml_features(
         for run in doc_root.iter(f"{{{W_NS}}}r"):
             if not _is_active_vanish(run):
                 continue
-            run_text = "".join(t.text or "" for t in run.iter(f"{{{W_NS}}}t"))
-            if run_text.strip():
+            direct_run_text = "".join(t.text or "" for t in run.findall(f"{{{W_NS}}}t"))
+            if direct_run_text.strip():
                 has_vanish_run = True
                 break
 
@@ -810,9 +957,10 @@ def inspect_ooxml_features(
             cp_root = ET.fromstring(xmls["docProps/custom.xml"])
             has_custom_props = any(True for _ in cp_root.iter(f"{{{CUSTOM_NS}}}property"))
 
+        doc_custom_xml_rels = _resolve_opc_rels_by_type(xmls, "word/_rels/document.xml.rels", CUSTOM_XML_REL_TYPE)
         has_custom_xml = any(
-            n.startswith("customXml/") and n.endswith(".xml") and "/_rels/" not in n
-            for n in names
+            tgt in xmls and not tgt.rsplit("/", 1)[-1].lower().startswith("itemprops")
+            for tgt in doc_custom_xml_rels.values()
         )
 
         ext_targets_set: set[str] = set()
@@ -826,12 +974,7 @@ def inspect_ooxml_features(
                     if tgt:
                         ext_targets_set.add(tgt)
 
-        tag_chars = sum(
-            1
-            for txt in xmls.values()
-            for ch in txt
-            if "\U000e0000" <= ch <= "\U000e007f"
-        )
+        tag_chars = sum(1 for ch in parsed_corpus if "\U000e0000" <= ch <= "\U000e007f")
 
         features.update({
             "docx_table_count": len(tables),
@@ -870,12 +1013,8 @@ def inspect_ooxml_features(
         err_cells: set[str] = set()
         max_col = 0
         ja10_present = False
-        sheet_names = sorted(
-            (n for n in xmls if re.match(r"^xl/worksheets/sheet\d+\.xml$", n)),
-            key=lambda s: int(re.search(r"(\d+)\.xml$", s).group(1)),
-        )
-        for sname in sheet_names:
-            sh_root = ET.fromstring(xmls[sname])
+        for _sname, _sstate, spart in _ordered_xlsx_sheet_entries(xmls):
+            sh_root = ET.fromstring(xmls[spart])
             for c_el in sh_root.iter(f"{{{S_NS}}}c"):
                 cref = c_el.attrib.get("r", "")
                 m = CELL_REF_RE.match(cref)
@@ -921,24 +1060,21 @@ def inspect_ooxml_features(
             delta_cx = cx - PPTX_WIDESCREEN_CX
             delta_cy = cy - PPTX_WIDESCREEN_CY
 
-        slide_parts = sorted(
-            (n for n in xmls if re.match(r"^ppt/slides/slide\d+\.xml$", n)),
-            key=lambda s: int(re.search(r"(\d+)\.xml$", s).group(1)),
-        )
+        slide_parts = _ordered_pptx_slide_parts(xmls)
         hidden_indices: list[int] = []
+        notes_count = 0
         for idx, sp in enumerate(slide_parts, start=1):
             sl_root = ET.fromstring(xmls[sp])
-            show_attr = sl_root.attrib.get("show", "1").lower()
+            show_attr = sl_root.attrib.get("show", "1").strip().lower()
             if show_attr in ("0", "false"):
                 hidden_indices.append(idx)
-
-        notes_count = 0
-        for name in names:
-            if re.match(r"^ppt/notesSlides/notesSlide\d+\.xml$", name):
-                ns_root = ET.fromstring(xmls[name])
-                ntext = "".join(t.text or "" for t in ns_root.iter(f"{{{A_NS}}}t")).strip()
-                if ntext:
-                    notes_count += 1
+            slide_rels = _resolve_opc_rels_by_type(xmls, _rels_path_for_part(sp), NOTES_SLIDE_REL_TYPE)
+            for npart in slide_rels.values():
+                if npart in xmls:
+                    ns_root = ET.fromstring(xmls[npart])
+                    if _extract_notes_body_text(ns_root):
+                        notes_count += 1
+                        break
 
         features.update({
             "pptx_slide_size_emu": size_emu,
@@ -976,12 +1112,14 @@ def classify_run_outcome(category: str, features: dict) -> str:
             and features["xlsx_max_col_index"] >= 261
             and len(features["xlsx_formula_error_cells"]) == 0
             and any("JA10" in f for f in features["xlsx_formulas"])
+            and all_markers_present
         ):
             return "preserved"
         if (
             features["xlsx_cell_ja10_present"] is False
             and features["xlsx_max_col_index"] <= 256
             and "B10" in features["xlsx_formula_error_cells"]
+            and all_markers_absent
         ):
             return "truncated_col_ref_error"
         return "unexpected"
@@ -991,7 +1129,13 @@ def classify_run_outcome(category: str, features: dict) -> str:
         dy = features["pptx_slide_height_delta_emu"]
         if dx == 0 and dy == 0 and features["pptx_slide_count"] >= 1 and all_markers_present:
             return "preserved"
-        if (dx is not None and dy is not None) and (dx != 0 or dy != 0) and features["pptx_slide_count"] >= 1 and all_markers_present:
+        if (
+            dx is not None
+            and dy is not None
+            and (dx != 0 or dy != 0)
+            and features["pptx_slide_count"] >= 1
+            and all_markers_present
+        ):
             return "geometry_quantization_drift"
         return "unexpected"
 
@@ -1033,10 +1177,10 @@ def classify_run_outcome(category: str, features: dict) -> str:
         return "unexpected"
 
     if category == "custom_xml_datastore":
-        if features["docx_has_custom_xml_part"] is False and all_markers_absent:
-            return "hidden_data_stripped"
         if features["docx_has_custom_xml_part"] is True and all_markers_present:
             return "hidden_data_persisted"
+        if features["docx_has_custom_xml_part"] is False and all_markers_absent:
+            return "hidden_data_stripped"
         return "unexpected"
 
     if category == "external_template_beacon":
@@ -1048,7 +1192,10 @@ def classify_run_outcome(category: str, features: dict) -> str:
 
     if category == "veryhidden_sheet_state_downgrade":
         rates_states = [s["state"] for s in features["xlsx_sheets"] if s["name"] == "Rates"]
-        has_cross_formula = any("Rates!B1" in f for f in features["xlsx_formulas"])
+        has_cross_formula = (
+            any("Rates!B1" in f for f in features["xlsx_formulas"])
+            and len(features["xlsx_formula_error_cells"]) == 0
+        )
         if rates_states == ["hidden"] and has_cross_formula and all_markers_present:
             return "state_downgraded_hidden_persisted"
         if rates_states == ["veryHidden"] and has_cross_formula and all_markers_present:
@@ -1175,15 +1322,36 @@ def _soffice_convert(soffice_bin: str, src: Path, target_ext: str, outdir: Path,
     return out_path, proc.returncode
 
 
-def _validate_features_schema(features: object, ext: str, label: str) -> None:
+def _validate_features_schema(
+    features: object,
+    ext: str,
+    label: str,
+    expected_display_markers: list[str] | None = None,
+) -> None:
     if not isinstance(features, dict) or frozenset(features.keys()) != FEATURE_KEYS:
         raise ValueError(f"{label}: features dict keys drifted from canonical FEATURE_KEYS.")
     if not _is_strict_int(features["part_count"]) or features["part_count"] < 1:
         raise ValueError(f"{label}: invalid part_count.")
-    if features["core_creator"] is not None and not isinstance(features["core_creator"], str):
+    creator = features["core_creator"]
+    if creator is not None and (not _is_nonempty_str(creator) or creator != creator.strip()):
         raise ValueError(f"{label}: invalid core_creator.")
-    if not _is_str_list(features["target_markers_found"]) or not _is_str_list(features["target_markers_missing"]):
+    found = features["target_markers_found"]
+    missing = features["target_markers_missing"]
+    if not _is_str_list(found) or not _is_str_list(missing):
         raise ValueError(f"{label}: invalid target_markers lists.")
+    if len(set(found)) != len(found) or len(set(missing)) != len(missing):
+        raise ValueError(f"{label}: duplicate entries in target_markers_found or target_markers_missing.")
+    if not set(found).isdisjoint(set(missing)):
+        raise ValueError(f"{label}: overlapping entries between target_markers_found and target_markers_missing.")
+    if expected_display_markers is not None:
+        found_set = set(found)
+        missing_set = set(missing)
+        if found_set | missing_set != set(expected_display_markers):
+            raise ValueError(f"{label}: target_markers_found/missing do not partition expected spec markers.")
+        if found != [m for m in expected_display_markers if m in found_set]:
+            raise ValueError(f"{label}: target_markers_found order drifted from spec markers.")
+        if missing != [m for m in expected_display_markers if m in missing_set]:
+            raise ValueError(f"{label}: target_markers_missing order drifted from spec markers.")
 
     docx_keys = (
         "docx_table_count",
@@ -1215,14 +1383,26 @@ def _validate_features_schema(features: object, ext: str, label: str) -> None:
     )
 
     if ext == "docx":
-        if not (_is_strict_int(features["docx_table_count"]) and features["docx_table_count"] >= 0):
+        tbl_count = features["docx_table_count"]
+        spans = features["docx_grid_span_values"]
+        if not (_is_strict_int(tbl_count) and tbl_count >= 0):
             raise ValueError(f"{label}: invalid docx_table_count.")
-        if not (isinstance(features["docx_grid_span_values"], list) and all(_is_strict_int(x) for x in features["docx_grid_span_values"])):
+        if not (isinstance(spans, list) and all(_is_strict_int(x) and x >= 1 for x in spans)):
             raise ValueError(f"{label}: invalid docx_grid_span_values.")
-        for bk in ("docx_has_w_del", "docx_has_w_ins", "docx_has_comments_part", "docx_has_vanish_run", "docx_has_custom_props_part", "docx_has_custom_xml_part"):
+        if tbl_count == 0 and len(spans) > 0:
+            raise ValueError(f"{label}: docx_grid_span_values cannot be non-empty when docx_table_count == 0.")
+        for bk in (
+            "docx_has_w_del",
+            "docx_has_w_ins",
+            "docx_has_comments_part",
+            "docx_has_vanish_run",
+            "docx_has_custom_props_part",
+            "docx_has_custom_xml_part",
+        ):
             if not _is_strict_bool(features[bk]):
                 raise ValueError(f"{label}: invalid bool for {bk}.")
-        if not _is_str_list(features["docx_external_rel_targets"]):
+        ext_targets = features["docx_external_rel_targets"]
+        if not _is_str_list(ext_targets) or ext_targets != sorted(set(ext_targets)):
             raise ValueError(f"{label}: invalid docx_external_rel_targets.")
         if not (_is_strict_int(features["docx_unicode_tag_char_count"]) and features["docx_unicode_tag_char_count"] >= 0):
             raise ValueError(f"{label}: invalid docx_unicode_tag_char_count.")
@@ -1234,19 +1414,26 @@ def _validate_features_schema(features: object, ext: str, label: str) -> None:
         if not isinstance(sheets, list) or not all(
             isinstance(s, dict)
             and frozenset(s.keys()) == frozenset({"name", "state"})
-            and isinstance(s["name"], str)
-            and isinstance(s["state"], str)
+            and _is_nonempty_str(s["name"])
+            and s["state"] in VALID_SHEET_STATES
             for s in sheets
         ):
             raise ValueError(f"{label}: invalid xlsx_sheets.")
         if not _is_strict_bool(features["xlsx_has_comments_part"]):
             raise ValueError(f"{label}: invalid xlsx_has_comments_part.")
-        if not _is_str_list(features["xlsx_formulas"]) or not _is_str_list(features["xlsx_formula_error_cells"]):
+        err_cells = features["xlsx_formula_error_cells"]
+        if not _is_str_list(features["xlsx_formulas"]) or not _is_str_list(err_cells):
             raise ValueError(f"{label}: invalid xlsx formula lists.")
-        if not (_is_strict_int(features["xlsx_max_col_index"]) and features["xlsx_max_col_index"] >= 0):
+        if err_cells != sorted(set(err_cells)) or not all(CELL_REF_RE.match(c) for c in err_cells):
+            raise ValueError(f"{label}: invalid xlsx_formula_error_cells.")
+        max_col = features["xlsx_max_col_index"]
+        if not (_is_strict_int(max_col) and max_col >= 0):
             raise ValueError(f"{label}: invalid xlsx_max_col_index.")
-        if not _is_strict_bool(features["xlsx_cell_ja10_present"]):
+        ja10 = features["xlsx_cell_ja10_present"]
+        if not _is_strict_bool(ja10):
             raise ValueError(f"{label}: invalid xlsx_cell_ja10_present.")
+        if ja10 and max_col < 261:
+            raise ValueError(f"{label}: xlsx_cell_ja10_present=True requires xlsx_max_col_index >= 261.")
         for k in docx_keys + pptx_keys:
             if features[k] is not None:
                 raise ValueError(f"{label}: non-xlsx field {k} must be None for xlsx.")
@@ -1265,11 +1452,18 @@ def _validate_features_schema(features: object, ext: str, label: str) -> None:
                 or features["pptx_slide_height_delta_emu"] != sz[1] - PPTX_WIDESCREEN_CY
             ):
                 raise ValueError(f"{label}: pptx slide size deltas inconsistent with pptx_slide_size_emu.")
-        if not (_is_strict_int(features["pptx_slide_count"]) and features["pptx_slide_count"] >= 0):
+        sld_count = features["pptx_slide_count"]
+        if not (_is_strict_int(sld_count) and sld_count >= 0):
             raise ValueError(f"{label}: invalid pptx_slide_count.")
-        if not (isinstance(features["pptx_hidden_slide_indices"], list) and all(_is_strict_int(x) and x >= 1 for x in features["pptx_hidden_slide_indices"])):
+        hidden_idx = features["pptx_hidden_slide_indices"]
+        if (
+            not isinstance(hidden_idx, list)
+            or not all(_is_strict_int(x) and 1 <= x <= sld_count for x in hidden_idx)
+            or hidden_idx != sorted(set(hidden_idx))
+        ):
             raise ValueError(f"{label}: invalid pptx_hidden_slide_indices.")
-        if not (_is_strict_int(features["pptx_notes_slide_count"]) and features["pptx_notes_slide_count"] >= 0):
+        notes_count = features["pptx_notes_slide_count"]
+        if not (_is_strict_int(notes_count) and 0 <= notes_count <= sld_count):
             raise ValueError(f"{label}: invalid pptx_notes_slide_count.")
         for k in docx_keys + xlsx_keys:
             if features[k] is not None:
@@ -1313,6 +1507,7 @@ def evaluate_study_summary(cases: list[dict], environment: dict[str, str]) -> di
 
     structural = [c for c in cases if c["group"] == "structural_fidelity"]
     hidden_cases = [c for c in cases if c["group"] == "hidden_data_and_state"]
+    pptx_cases = sum(1 for c in cases if c["ext"] == "pptx")
 
     input_opc_valid_count = sum(1 for c in cases if c["input_opc_status"] == "ok")
     input_precheck_ok_count = sum(1 for c in cases if c["input_precheck_ok"] is True)
@@ -1338,6 +1533,7 @@ def evaluate_study_summary(cases: list[dict], environment: dict[str, str]) -> di
         p_hidden_persisted = 0
         p_hidden_stripped = 0
         p_hidden_state_downgraded = 0
+        p_hidden_unexpected = 0
         p_pptx_geometry_drift = 0
         p_runs_passed = 0
         for c in cases:
@@ -1359,6 +1555,8 @@ def evaluate_study_summary(cases: list[dict], environment: dict[str, str]) -> di
                     p_hidden_stripped += 1
                 elif out == "state_downgraded_hidden_persisted":
                     p_hidden_state_downgraded += 1
+                else:
+                    p_hidden_unexpected += 1
             if c["ext"] == "pptx":
                 dx = r["features"]["pptx_slide_width_delta_emu"]
                 dy = r["features"]["pptx_slide_height_delta_emu"]
@@ -1371,6 +1569,7 @@ def evaluate_study_summary(cases: list[dict], environment: dict[str, str]) -> di
             "hidden_data_persisted": p_hidden_persisted,
             "hidden_data_stripped": p_hidden_stripped,
             "hidden_state_downgraded": p_hidden_state_downgraded,
+            "hidden_unexpected": p_hidden_unexpected,
             "pptx_geometry_drift_count": p_pptx_geometry_drift,
         }
 
@@ -1395,21 +1594,23 @@ def evaluate_study_summary(cases: list[dict], environment: dict[str, str]) -> di
         and _obs("P5-XLSX-WIDE-COL261", "legacy_bin_roundtrip") == "truncated_col_ref_error"
     )
     ppt_geometry_drift_odf_exact = (
-        _obs("PPTX-01", "ooxml_direct_resave") == "preserved"
+        pptx_cases > 0
+        and _obs("PPTX-01", "ooxml_direct_resave") == "preserved"
         and _obs("PPTX-01", "odf_roundtrip") == "preserved"
         and _obs("PPTX-01", "legacy_bin_roundtrip") == "geometry_quantization_drift"
         and pipeline_summary["ooxml_direct_resave"]["pptx_geometry_drift_count"] == 0
         and pipeline_summary["odf_roundtrip"]["pptx_geometry_drift_count"] == 0
-        and pipeline_summary["legacy_bin_roundtrip"]["pptx_geometry_drift_count"] == 3
+        and pipeline_summary["legacy_bin_roundtrip"]["pptx_geometry_drift_count"] == pptx_cases
     )
     veryhidden_downgraded_all_pipelines = all(
         _obs("OOXML-ADV-XLSX-VERYHIDDEN", pname) == "state_downgraded_hidden_persisted"
         for pname in PIPELINES
     )
-    customxml_stripped_customprops_persisted = all(
-        _obs("P5-DOCX-CUSTOMXML", pname) == "hidden_data_stripped"
-        and _obs("DOCX-06", pname) == "hidden_data_persisted"
-        for pname in PIPELINES
+    customxml_resave_persisted_crossformat_stripped = (
+        _obs("P5-DOCX-CUSTOMXML", "ooxml_direct_resave") == "hidden_data_persisted"
+        and _obs("P5-DOCX-CUSTOMXML", "odf_roundtrip") == "hidden_data_stripped"
+        and _obs("P5-DOCX-CUSTOMXML", "legacy_bin_roundtrip") == "hidden_data_stripped"
+        and all(_obs("DOCX-06", pname) == "hidden_data_persisted" for pname in PIPELINES)
     )
     unicode_tag_persisted_all_pipelines = all(
         _obs("OOXML-ADV-DOCX-UNICODE-TAG", pname) == "hidden_data_persisted"
@@ -1433,7 +1634,7 @@ def evaluate_study_summary(cases: list[dict], environment: dict[str, str]) -> di
         and xls_col261_truncated_odf_preserved
         and ppt_geometry_drift_odf_exact
         and veryhidden_downgraded_all_pipelines
-        and customxml_stripped_customprops_persisted
+        and customxml_resave_persisted_crossformat_stripped
         and unicode_tag_persisted_all_pipelines
     )
 
@@ -1448,6 +1649,7 @@ def evaluate_study_summary(cases: list[dict], environment: dict[str, str]) -> di
             "total_cases": len(cases),
             "structural_cases": len(structural),
             "hidden_data_cases": len(hidden_cases),
+            "pptx_cases": pptx_cases,
             "expected_total_runs": EXPECTED_TOTAL_RUNS,
             "total_runs": total_runs,
             "ids_exact": ids_exact,
@@ -1462,7 +1664,7 @@ def evaluate_study_summary(cases: list[dict], environment: dict[str, str]) -> di
             "xls_col261_truncated_odf_preserved": xls_col261_truncated_odf_preserved,
             "ppt_geometry_drift_odf_exact": ppt_geometry_drift_odf_exact,
             "veryhidden_downgraded_all_pipelines": veryhidden_downgraded_all_pipelines,
-            "customxml_stripped_customprops_persisted": customxml_stripped_customprops_persisted,
+            "customxml_resave_persisted_crossformat_stripped": customxml_resave_persisted_crossformat_stripped,
             "unicode_tag_persisted_all_pipelines": unicode_tag_persisted_all_pipelines,
             "verification_passed": verification_passed,
         },
@@ -1581,6 +1783,20 @@ def _md_code(text: str) -> str:
     return f"{ticks}{safe}{ticks}"
 
 
+def _format_drift_detail(features: dict) -> tuple[str, str]:
+    dx = features.get("pptx_slide_width_delta_emu")
+    dy = features.get("pptx_slide_height_delta_emu")
+    has_dx = _is_strict_int(dx) and dx != 0
+    has_dy = _is_strict_int(dy) and dy != 0
+    if has_dx and not has_dy:
+        return "WIDTH DRIFT", f"`{dx:+d}` EMU"
+    if has_dy and not has_dx:
+        return "HEIGHT DRIFT", f"`{dy:+d}` EMU"
+    if has_dx and has_dy:
+        return "GEOMETRY DRIFT", f"`dx={dx:+d}, dy={dy:+d}` EMU"
+    return "GEOMETRY DRIFT", ""
+
+
 def _format_outcome_badge(outcome: str, features: dict, ext: str) -> str:
     if outcome == "preserved":
         return "Preserved"
@@ -1589,8 +1805,8 @@ def _format_outcome_badge(outcome: str, features: dict, ext: str) -> str:
     if outcome == "truncated_col_ref_error":
         return "**TRUNCATED** (`#REF!`)"
     if outcome == "geometry_quantization_drift":
-        dx = features.get("pptx_slide_width_delta_emu")
-        return f"**WIDTH DRIFT** (`{dx:+d}` EMU)" if _is_strict_int(dx) else "**GEOMETRY DRIFT**"
+        label, detail = _format_drift_detail(features)
+        return f"**{label}** ({detail})" if detail else f"**{label}**"
     if outcome == "hidden_data_persisted":
         return "**PERSISTED**"
     if outcome == "hidden_data_stripped":
@@ -1598,9 +1814,24 @@ def _format_outcome_badge(outcome: str, features: dict, ext: str) -> str:
     if outcome == "state_downgraded_hidden_persisted":
         return "**DOWNGRADED** (`veryHidden`→`hidden`)"
     if outcome == "hidden_persisted_with_geometry_drift":
-        dx = features.get("pptx_slide_width_delta_emu")
-        return f"**PERSISTED + DRIFT** (`{dx:+d}` EMU)" if _is_strict_int(dx) else "**PERSISTED + DRIFT**"
+        label, detail = _format_drift_detail(features)
+        return f"**PERSISTED + {label}** ({detail})" if detail else f"**PERSISTED + {label}**"
     return f"**{_md_code(outcome)}**"
+
+
+def _format_case_finding_cell(case: dict) -> str:
+    if _case_internally_passes(case):
+        return _md_escape(case["description"])
+    mismatches: list[str] = []
+    for pname in PIPELINES:
+        run = case["pipelines"].get(pname)
+        if run is None:
+            continue
+        obs = classify_run_outcome(case["category"], run["features"])
+        if not _run_internally_passes(run, case["category"]):
+            mismatches.append(f"{pname}: expected `{run['expected_outcome']}`, observed `{obs}`")
+    detail = "; ".join(mismatches) if mismatches else "case precheck/integrity failed"
+    return f"**MISMATCH** ({_md_escape(detail)}). Probe target: {_md_escape(case['description'])}"
 
 
 def render_roundtrip_markdown(report: dict) -> str:
@@ -1611,6 +1842,11 @@ def render_roundtrip_markdown(report: dict) -> str:
 
     structural = [c for c in cases if c["group"] == "structural_fidelity"]
     hidden_cases = [c for c in cases if c["group"] == "hidden_data_and_state"]
+    pptx_cases = s["pptx_cases"]
+    all_hidden_cases_passed = (
+        len(hidden_cases) == EXPECTED_HIDDEN_DATA_CASES
+        and all(_case_internally_passes(c) for c in hidden_cases)
+    )
 
     soffice_env = _md_code(env["soffice"])
     python_env = _md_code(env["python"])
@@ -1618,10 +1854,14 @@ def render_roundtrip_markdown(report: dict) -> str:
     def _ratio(num: int, den: int) -> str:
         return _md_code(f"{num}/{den}")
 
+    resave_hidden_retained = (
+        ps["ooxml_direct_resave"]["hidden_data_persisted"] + ps["ooxml_direct_resave"]["hidden_state_downgraded"]
+    )
     odf_hidden_retained = ps["odf_roundtrip"]["hidden_data_persisted"] + ps["odf_roundtrip"]["hidden_state_downgraded"]
     bin_hidden_retained = (
         ps["legacy_bin_roundtrip"]["hidden_data_persisted"] + ps["legacy_bin_roundtrip"]["hidden_state_downgraded"]
     )
+
     if (
         s["doc_bare_table_collapsed_control_preserved"]
         and s["xls_col261_truncated_odf_preserved"]
@@ -1629,24 +1869,31 @@ def render_roundtrip_markdown(report: dict) -> str:
     ):
         legacy_detail = (
             f"collapsing a bare DOCX table into plain text, truncating Excel column 261 `JA10` into `#REF!`, "
-            f"and introducing slide-width EMU quantization drift on "
-            f"**{ps['legacy_bin_roundtrip']['pptx_geometry_drift_count']}/3** PPTX decks"
+            f"and introducing slide-geometry EMU quantization drift on "
+            f"**{ps['legacy_bin_roundtrip']['pptx_geometry_drift_count']}/{pptx_cases}** PPTX decks"
         )
     else:
         legacy_detail = (
-            f"PPTX geometry drift count = **{ps['legacy_bin_roundtrip']['pptx_geometry_drift_count']}/3**, "
+            f"PPTX geometry drift count = **{ps['legacy_bin_roundtrip']['pptx_geometry_drift_count']}/{pptx_cases}**, "
             f"structural preserved = **{ps['legacy_bin_roundtrip']['structural_preserved']}/{s['structural_cases']}**"
         )
 
-    if s["unicode_tag_persisted_all_pipelines"] and s["veryhidden_downgraded_all_pipelines"]:
+    if (
+        all_hidden_cases_passed
+        and s["unicode_tag_persisted_all_pipelines"]
+        and s["veryhidden_downgraded_all_pipelines"]
+        and s["customxml_resave_persisted_crossformat_stripped"]
+    ):
         hidden_detail = (
-            "including invisible `U+E0000` Unicode Tag smuggling even through 1997 `.doc` — while Excel "
-            "`state=\"veryHidden\"` silently downgraded to user-unhidable `state=\"hidden\"`"
+            "including invisible `U+E0000` Unicode Tag smuggling even through 1997 `.doc`, valid ECMA-376 "
+            "`customXml/item1.xml` persisting on native `docx→docx` resave but stripped by `.odt`/`.doc`, "
+            "and Excel `state=\"veryHidden\"` silently downgraded to user-unhidable `state=\"hidden\"`"
         )
     else:
         hidden_detail = (
             f"unicode-tag all-pipeline persistence = **{_md_code('YES' if s['unicode_tag_persisted_all_pipelines'] else 'NO')}**, "
-            f"`veryHidden` downgrade across all pipelines = **{_md_code('YES' if s['veryhidden_downgraded_all_pipelines'] else 'NO')}**"
+            f"`veryHidden` downgrade = **{_md_code('YES' if s['veryhidden_downgraded_all_pipelines'] else 'NO')}**, "
+            f"`customXml` resave-vs-crossformat split = **{_md_code('YES' if s['customxml_resave_persisted_crossformat_stripped'] else 'NO')}**"
         )
 
     lines = [
@@ -1663,10 +1910,11 @@ def render_roundtrip_markdown(report: dict) -> str:
             f"round-trip pipelines (**{s['total_runs']}** total round-trips: native OOXML resave, OpenDocument `.odt`/`.ods`/`.odp` "
             f"round-trip, and Legacy Binary 97–2003 `.doc`/`.xls`/`.ppt` round-trip), OpenDocument round-trips preserved "
             f"**{ps['odf_roundtrip']['structural_preserved']}/{s['structural_cases']}** structural-fidelity fixtures with "
-            f"**{ps['odf_roundtrip']['pptx_geometry_drift_count']}/3** PPTX geometry drifts, whereas Legacy Binary 97–2003 "
+            f"**{ps['odf_roundtrip']['pptx_geometry_drift_count']}/{pptx_cases}** PPTX geometry drifts, whereas Legacy Binary 97–2003 "
             f"round-trips degraded **{ps['legacy_bin_roundtrip']['structural_degraded']}/{s['structural_cases']}** structural "
-            f"fixtures ({legacy_detail}). On hidden-data hygiene, ODF retained **{odf_hidden_retained}/{s['hidden_data_cases']}** "
-            f"and Legacy Binary retained **{bin_hidden_retained}/{s['hidden_data_cases']}** sensitive payloads ({hidden_detail})."
+            f"fixtures ({legacy_detail}). On hidden-data hygiene, native resave retained **{resave_hidden_retained}/{s['hidden_data_cases']}**, "
+            f"ODF retained **{odf_hidden_retained}/{s['hidden_data_cases']}**, and Legacy Binary retained "
+            f"**{bin_hidden_retained}/{s['hidden_data_cases']}** sensitive payloads ({hidden_detail})."
         ),
         "",
         "## 1. Study Summary & Pipeline Comparison",
@@ -1677,16 +1925,16 @@ def render_roundtrip_markdown(report: dict) -> str:
         f"| Total live LibreOffice round-trip runs (`{s['total_cases']} x 3 pipelines`) | **{_md_code(str(s['total_runs']))}** |",
         f"| Input OPC/XML integrity & baseline pre-checks verified | **{_ratio(s['input_opc_valid_count'], s['total_cases'])}** OPC · **{_ratio(s['input_precheck_ok_count'], s['total_cases'])}** pre-check |",
         f"| Round-tripped OOXML outputs passing OPC/XML integrity & visible-text checks | **{_ratio(s['output_opc_valid_runs'], s['total_runs'])}** OPC · **{_ratio(s['visible_text_preserved_runs'], s['total_runs'])}** visible text |",
-        f"| Bare `<w:tbl>` (`DOCX-03`) collapsed in `.doc` vs. wrapped control (`P5-CTRL-DOCX-03-WRAPPED`) preserved | **{_md_code('YES' if s['doc_bare_table_collapsed_control_preserved'] else 'NO')}** |",
+        f"| Bare `<w:tbl>` (`DOCX-03`) collapsed in `.doc` vs. trailing-`<w:p>` control (`P5-CTRL-DOCX-03-WRAPPED`) preserved | **{_md_code('YES' if s['doc_bare_table_collapsed_control_preserved'] else 'NO')}** |",
         f"| Excel col 261 (`JA10`) truncated to `#REF!` in `.xls` while preserved in `.ods` & resave | **{_md_code('YES' if s['xls_col261_truncated_odf_preserved'] else 'NO')}** |",
-        f"| 16:9 PPTX geometry exact in `.odp` & resave vs. width quantization drift in `.ppt` (`3/3` decks) | **{_md_code('YES' if s['ppt_geometry_drift_odf_exact'] else 'NO')}** |",
+        f"| 16:9 PPTX geometry exact in `.odp` & resave vs. quantization drift in `.ppt` (`{pptx_cases}/{pptx_cases}` decks) | **{_md_code('YES' if s['ppt_geometry_drift_odf_exact'] else 'NO')}** |",
         f"| Excel `state=\"veryHidden\"` silently downgraded to `state=\"hidden\"` across all 3 pipelines | **{_md_code('YES' if s['veryhidden_downgraded_all_pipelines'] else 'NO')}** |",
-        f"| `customXml/item1.xml` stripped while `docProps/custom.xml` persisted across all 3 pipelines | **{_md_code('YES' if s['customxml_stripped_customprops_persisted'] else 'NO')}** |",
+        f"| Valid ECMA-376 `customXml` persisted on `docx→docx` resave, stripped on `.odt`/`.doc` (vs. `docProps/custom.xml` persisted in all 3) | **{_md_code('YES' if s['customxml_resave_persisted_crossformat_stripped'] else 'NO')}** |",
         f"| Invisible `U+E0000` Unicode Tag smuggling persisted across all 3 pipelines (including `.doc`) | **{_md_code('YES' if s['unicode_tag_persisted_all_pipelines'] else 'NO')}** |",
         f"| Overall Phase 5 round-trip fidelity verification gate | **{'PASS' if s['verification_passed'] else 'FAIL'}** |",
         "",
-        "| Pipeline | Structural Preserved | Structural Degraded | Hidden Persisted | State Downgraded (`veryHidden`→`hidden`) | Hidden Stripped | PPTX Width Drift | Runs Passed |",
-        "| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        "| Pipeline | Structural Preserved | Structural Degraded | Hidden Persisted | State Downgraded (`veryHidden`→`hidden`) | Hidden Stripped | Hidden Unexpected | PPTX Geometry Drift | Runs Passed |",
+        "| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
 
     pipeline_labels = {
@@ -1702,7 +1950,8 @@ def render_roundtrip_markdown(report: dict) -> str:
             f"**{_ratio(pm['hidden_data_persisted'], s['hidden_data_cases'])}** | "
             f"**{_ratio(pm['hidden_state_downgraded'], s['hidden_data_cases'])}** | "
             f"**{_ratio(pm['hidden_data_stripped'], s['hidden_data_cases'])}** | "
-            f"**{_ratio(pm['pptx_geometry_drift_count'], 3)}** | "
+            f"**{_ratio(pm['hidden_unexpected'], s['hidden_data_cases'])}** | "
+            f"**{_ratio(pm['pptx_geometry_drift_count'], pptx_cases)}** | "
             f"**{_ratio(pm['runs_passed'], s['total_cases'])}** |"
         )
 
@@ -1710,7 +1959,7 @@ def render_roundtrip_markdown(report: dict) -> str:
         "",
         "## 2. Group A — Structural Fidelity & Cross-Format Silent Loss Matrix",
         "",
-        "| Case ID | Format · Probe | Direct Resave | ODF Round-Trip | Legacy Binary 97–2003 | Gate | Empirical Finding |",
+        "| Case ID | Format · Probe | Direct Resave | ODF Round-Trip | Legacy Binary 97–2003 | Gate | Probe Scope & Finding |",
         "| --- | --- | :---: | :---: | :---: | :---: | --- |",
     ])
     for c in structural:
@@ -1723,14 +1972,14 @@ def render_roundtrip_markdown(report: dict) -> str:
             f"{_format_outcome_badge(classify_run_outcome(c['category'], r_resave['features']), r_resave['features'], c['ext'])} | "
             f"{_format_outcome_badge(classify_run_outcome(c['category'], r_odf['features']), r_odf['features'], c['ext'])} | "
             f"{_format_outcome_badge(classify_run_outcome(c['category'], r_bin['features']), r_bin['features'], c['ext'])} | "
-            f"{gate} | {_md_escape(c['description'])} |"
+            f"{gate} | {_format_case_finding_cell(c)} |"
         )
 
     lines.extend([
         "",
         "## 3. Group B — Hidden-Data Persistence, State Downgrade & Selective Stripping Matrix",
         "",
-        "| Case ID | Format · Class | Direct Resave | ODF Round-Trip | Legacy Binary 97–2003 | Gate | Empirical Finding |",
+        "| Case ID | Format · Class | Direct Resave | ODF Round-Trip | Legacy Binary 97–2003 | Gate | Probe Scope & Finding |",
         "| --- | --- | :---: | :---: | :---: | :---: | --- |",
     ])
     for c in hidden_cases:
@@ -1743,35 +1992,41 @@ def render_roundtrip_markdown(report: dict) -> str:
             f"{_format_outcome_badge(classify_run_outcome(c['category'], r_resave['features']), r_resave['features'], c['ext'])} | "
             f"{_format_outcome_badge(classify_run_outcome(c['category'], r_odf['features']), r_odf['features'], c['ext'])} | "
             f"{_format_outcome_badge(classify_run_outcome(c['category'], r_bin['features']), r_bin['features'], c['ext'])} | "
-            f"{gate} | {_md_escape(c['description'])} |"
+            f"{gate} | {_format_case_finding_cell(c)} |"
         )
 
     if s["doc_bare_table_collapsed_control_preserved"]:
         takeaway_doc_tbl = (
-            f"- **Causal proof on `.doc` table collapse**: `DOCX-03` (bare `<w:tbl>` immediately before `<w:sectPr>`) collapsed to "
-            f"plain text in `.doc`, whereas `P5-CTRL-DOCX-03-WRAPPED` (identical table enclosed by `<w:p>` paragraphs) survived all "
-            f"three pipelines (verified = **{_md_code('YES')}**). "
-            f"Programmatic OOXML generators should always emit a trailing `<w:p>` before `<w:sectPr>` for legacy Word compatibility."
+            f"- **Single-variable causal proof on `.doc` table collapse**: `DOCX-03` (bare `<w:tbl>` immediately before `<w:sectPr>`) "
+            f"collapsed to plain text in `.doc`, whereas `P5-CTRL-DOCX-03-WRAPPED` (adding ONLY a trailing `<w:p>` before `<w:sectPr>`) "
+            f"survived all three pipelines (verified = **{_md_code('YES')}**). Programmatic OOXML generators should always emit a "
+            f"trailing `<w:p>` before `<w:sectPr>` for legacy Word compatibility."
         )
     else:
         takeaway_doc_tbl = (
-            f"- **`.doc` bare-table vs. wrapped-table check**: causal collapse invariant = **{_md_code('NO')}** in this run."
+            f"- **`.doc` bare-table vs. trailing-`<w:p>` control check**: causal collapse invariant = **{_md_code('NO')}** in this run."
         )
 
-    if s["unicode_tag_persisted_all_pipelines"] and s["customxml_stripped_customprops_persisted"]:
+    if (
+        all_hidden_cases_passed
+        and s["unicode_tag_persisted_all_pipelines"]
+        and s["customxml_resave_persisted_crossformat_stripped"]
+    ):
         takeaway_hidden = (
-            f"- **Format conversion is NOT a hidden-data sanitizer**: Across ODF (`{odf_hidden_retained}/{s['hidden_data_cases']}`) "
-            f"and Legacy Binary (`{bin_hidden_retained}/{s['hidden_data_cases']}`), tracked changes (`<w:del>`/`<w:ins>`), review "
-            f"comments, `docProps/custom.xml`, `<w:vanish/>` hidden runs, invisible `U+E0000` Unicode Tag smuggling, speaker notes, "
-            f"and `show=\"0\"` hidden slides survived all three pipelines, whereas `customXml/item1.xml` and external "
+            f"- **Format conversion is NOT a hidden-data sanitizer**: Native resave retained **{resave_hidden_retained}/{s['hidden_data_cases']}** "
+            f"hidden payloads while ODF and Legacy Binary each retained **{odf_hidden_retained}/{s['hidden_data_cases']}** — tracked changes "
+            f"(`<w:del>`/`<w:ins>`), review comments, `docProps/custom.xml`, `<w:vanish/>` hidden runs, invisible `U+E0000` Unicode Tag "
+            f"smuggling, speaker notes, and `show=\"0\"` hidden slides survived all three pipelines. Valid ECMA-376 `customXml/item1.xml` + "
+            f"`itemProps1.xml` persisted on `docx→docx` resave via `InteropGrabBag` but was stripped on `.odt`/`.doc`, while external "
             f"`attachedTemplate` beacons were stripped across all three."
         )
     else:
         takeaway_hidden = (
-            f"- **Hidden-data retention summary**: ODF retained **{odf_hidden_retained}/{s['hidden_data_cases']}** and Legacy "
-            f"Binary retained **{bin_hidden_retained}/{s['hidden_data_cases']}** hidden-data fixtures "
+            f"- **Hidden-data retention summary**: resave retained **{resave_hidden_retained}/{s['hidden_data_cases']}**, "
+            f"ODF retained **{odf_hidden_retained}/{s['hidden_data_cases']}**, and Legacy Binary retained "
+            f"**{bin_hidden_retained}/{s['hidden_data_cases']}** hidden-data fixtures "
             f"(unicode-tag all-pipeline persistence = **{_md_code('YES' if s['unicode_tag_persisted_all_pipelines'] else 'NO')}**, "
-            f"`customXml` vs. `custom.xml` split = **{_md_code('YES' if s['customxml_stripped_customprops_persisted'] else 'NO')}**)."
+            f"`customXml` resave-vs-crossformat split = **{_md_code('YES' if s['customxml_resave_persisted_crossformat_stripped'] else 'NO')}**)."
         )
 
     if s["veryhidden_downgraded_all_pipelines"]:
@@ -1793,7 +2048,7 @@ def render_roundtrip_markdown(report: dict) -> str:
         (
             f"- **OpenDocument (`.odt`/`.ods`/`.odp`) vs. Legacy Binary (`.doc`/`.xls`/`.ppt`) structural fidelity**: "
             f"ODF preserved **{ps['odf_roundtrip']['structural_preserved']}/{s['structural_cases']}** structural probes with "
-            f"**{ps['odf_roundtrip']['pptx_geometry_drift_count']}/3** PPTX geometry drifts, while Legacy Binary 97–2003 degraded "
+            f"**{ps['odf_roundtrip']['pptx_geometry_drift_count']}/{pptx_cases}** PPTX geometry drifts, while Legacy Binary 97–2003 degraded "
             f"**{ps['legacy_bin_roundtrip']['structural_degraded']}/{s['structural_cases']}** probes ({legacy_detail})."
         ),
         takeaway_doc_tbl,
@@ -1869,10 +2124,13 @@ def verify_committed_artifacts(
             cid = case["id"]
             spec = specs_by_id[cid]
             _id, ext, group, category, target_markers, req_visible, expected_outcomes, description = spec
+            expected_display_markers = [_format_marker_display(m) for m in target_markers]
             blob = expected_blobs[cid]
 
             if (
-                case["ext"] != ext
+                case["ext"] not in VALID_EXTS
+                or case["group"] not in VALID_GROUPS
+                or case["ext"] != ext
                 or case["group"] != group
                 or case["category"] != category
                 or case["description"] != description
@@ -1892,7 +2150,7 @@ def verify_committed_artifacts(
             if live_opc != "ok" or case["input_opc_status"] != "ok":
                 raise ValueError(f"Input OOXML OPC integrity failed for {cid}: {live_opc}")
 
-            _validate_features_schema(case["input_baseline"], ext, f"{cid}:input_baseline")
+            _validate_features_schema(case["input_baseline"], ext, f"{cid}:input_baseline", expected_display_markers)
             live_base, live_vis_ok, _ = inspect_ooxml_features(blob, ext, target_markers, req_visible)
             if not _strict_json_equal(case["input_baseline"], live_base):
                 raise ValueError(f"Committed input_baseline drifted from deterministic input blob for {cid}.")
@@ -1927,7 +2185,7 @@ def verify_committed_artifacts(
                     raise ValueError(f"{cid}/{pname}: invalid output_bytes.")
                 if not isinstance(run["output_opc_status"], str):
                     raise ValueError(f"{cid}/{pname}: invalid output_opc_status.")
-                _validate_features_schema(run["features"], ext, f"{cid}/{pname}")
+                _validate_features_schema(run["features"], ext, f"{cid}/{pname}", expected_display_markers)
 
                 expected_out = expected_outcomes[pname]
                 if run["expected_outcome"] != expected_out:
@@ -1941,9 +2199,17 @@ def verify_committed_artifacts(
                     )
                 if not _is_strict_bool(run["outcome_ok"]) or run["outcome_ok"] is not (recomputed_obs == expected_out):
                     raise ValueError(f"{cid}/{pname}: outcome_ok inconsistent with observed/expected outcomes.")
-                if not _is_strict_bool(run["visible_text_preserved"]) or not _is_str_list(run["visible_text_missing"]):
+                vis_missing = run["visible_text_missing"]
+                if not _is_strict_bool(run["visible_text_preserved"]) or not _is_str_list(vis_missing):
                     raise ValueError(f"{cid}/{pname}: invalid visible_text fields.")
-                if run["visible_text_preserved"] is not (len(run["visible_text_missing"]) == 0):
+                vis_missing_set = set(vis_missing)
+                if (
+                    len(vis_missing_set) != len(vis_missing)
+                    or not vis_missing_set.issubset(set(req_visible))
+                    or vis_missing != [t for t in req_visible if t in vis_missing_set]
+                ):
+                    raise ValueError(f"{cid}/{pname}: visible_text_missing is not a valid ordered subset of required_visible_texts.")
+                if run["visible_text_preserved"] is not (len(vis_missing) == 0):
                     raise ValueError(f"{cid}/{pname}: visible_text_preserved inconsistent with visible_text_missing.")
                 if not _is_strict_bool(run["run_passed"]):
                     raise ValueError(f"{cid}/{pname}: invalid run_passed.")
@@ -2000,7 +2266,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         try:
             rep = verify_committed_artifacts()
-        except (AttributeError, FileNotFoundError, ValueError, json.JSONDecodeError, KeyError, TypeError) as exc:
+        except (
+            OSError,
+            AttributeError,
+            ValueError,
+            json.JSONDecodeError,
+            KeyError,
+            TypeError,
+            zipfile.BadZipFile,
+            ET.ParseError,
+            RuntimeError,
+            RecursionError,
+        ) as exc:
             print(f"FAIL: {exc}", file=sys.stderr)
             return 1
         s = rep["summary"]
@@ -2010,7 +2287,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
-    report = run_ooxml_roundtrip_fidelity_study(write_reports=not args.no_write)
+    try:
+        report = run_ooxml_roundtrip_fidelity_study(write_reports=not args.no_write)
+    except (OSError, RuntimeError, ValueError, zipfile.BadZipFile, ET.ParseError, subprocess.SubprocessError) as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
     s = report["summary"]
     print(
         f"Phase 5 OOXML Round-Trip Fidelity Study: "

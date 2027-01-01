@@ -222,9 +222,9 @@
       "ext": "docx",
       "group": "structural_fidelity",
       "category": "wrapped_table_gridspan_control",
-      "description": "Causal control wrapping the identical `DOCX-03` `<w:tbl>` + `<w:gridSpan w:val=\"2\"/>` with leading/trailing `<w:p>` paragraphs: survives all three pipelines including `.doc`.",
-      "input_bytes": 2249,
-      "input_sha256": "70296bc37b8b41fa815ed376a2359f7b490f47cd3ce052fadcfbfbfac51f9b75",
+      "description": "Single-variable causal control adding ONLY a trailing `<w:p>` between `DOCX-03`'s `<w:tbl>` and `<w:sectPr>`: survives all three pipelines including `.doc`.",
+      "input_bytes": 2242,
+      "input_sha256": "fb08f8d04194b7f16c42c766af1633b80b3cd2b04e0fa52597dfba055761fd41",
       "input_opc_status": "ok",
       "input_baseline": {
         "part_count": 6,
@@ -271,7 +271,7 @@
           "exit_codes": [
             0
           ],
-          "output_bytes": 5362,
+          "output_bytes": 5350,
           "output_opc_status": "ok",
           "features": {
             "part_count": 10,
@@ -325,7 +325,7 @@
             0,
             0
           ],
-          "output_bytes": 5501,
+          "output_bytes": 5488,
           "output_opc_status": "ok",
           "features": {
             "part_count": 10,
@@ -379,7 +379,7 @@
             0,
             0
           ],
-          "output_bytes": 6035,
+          "output_bytes": 6023,
           "output_opc_status": "ok",
           "features": {
             "part_count": 11,
@@ -1640,12 +1640,12 @@
       "ext": "docx",
       "group": "hidden_data_and_state",
       "category": "custom_xml_datastore",
-      "description": "Enterprise `customXml/item1.xml` datastore is silently stripped across all three pipelines (contrasting with `docProps/custom.xml` survival in `DOCX-06`).",
-      "input_bytes": 2520,
-      "input_sha256": "f973c0d08610bd25a50a842cb3d9cc5b8dc81706c35cbb741adb5661722a8660",
+      "description": "Valid ECMA-376 `customXml/item1.xml` + `customXml/itemProps1.xml` datastore persists on native `docx->docx` resave (`InteropGrabBag`), but is stripped by `.odt` and `.doc` round-trips.",
+      "input_bytes": 3127,
+      "input_sha256": "acca94b4ece7839edcda4a4ad5dd1d690d65aff3c9aec89f961913b8382b7f8e",
       "input_opc_status": "ok",
       "input_baseline": {
-        "part_count": 7,
+        "part_count": 9,
         "core_creator": "Sophon Open Benchmark Harness",
         "target_markers_found": [
           "SYNTH-CANARY-CUSTOMXML-501"
@@ -1685,15 +1685,15 @@
           "exit_codes": [
             0
           ],
-          "output_bytes": 5250,
+          "output_bytes": 6129,
           "output_opc_status": "ok",
           "features": {
-            "part_count": 10,
+            "part_count": 13,
             "core_creator": "Sophon Open Benchmark Harness",
-            "target_markers_found": [],
-            "target_markers_missing": [
+            "target_markers_found": [
               "SYNTH-CANARY-CUSTOMXML-501"
             ],
+            "target_markers_missing": [],
             "docx_table_count": 0,
             "docx_grid_span_values": [],
             "docx_has_w_del": false,
@@ -1701,7 +1701,7 @@
             "docx_has_comments_part": false,
             "docx_has_vanish_run": false,
             "docx_has_custom_props_part": false,
-            "docx_has_custom_xml_part": false,
+            "docx_has_custom_xml_part": true,
             "docx_external_rel_targets": [],
             "docx_unicode_tag_char_count": 0,
             "xlsx_sheets": null,
@@ -1717,8 +1717,8 @@
             "pptx_hidden_slide_indices": null,
             "pptx_notes_slide_count": null
           },
-          "expected_outcome": "hidden_data_stripped",
-          "observed_outcome": "hidden_data_stripped",
+          "expected_outcome": "hidden_data_persisted",
+          "observed_outcome": "hidden_data_persisted",
           "outcome_ok": true,
           "visible_text_preserved": true,
           "visible_text_missing": [],
@@ -2591,7 +2591,7 @@
             0,
             0
           ],
-          "output_bytes": 10525,
+          "output_bytes": 10526,
           "output_opc_status": "ok",
           "features": {
             "part_count": 19,
@@ -2644,7 +2644,7 @@
             0,
             0
           ],
-          "output_bytes": 10613,
+          "output_bytes": 10615,
           "output_opc_status": "ok",
           "features": {
             "part_count": 19,
@@ -2907,6 +2907,7 @@
     "total_cases": 14,
     "structural_cases": 4,
     "hidden_data_cases": 10,
+    "pptx_cases": 3,
     "expected_total_runs": 42,
     "total_runs": 42,
     "ids_exact": true,
@@ -2921,9 +2922,10 @@
         "runs_passed": 14,
         "structural_preserved": 4,
         "structural_degraded": 0,
-        "hidden_data_persisted": 7,
-        "hidden_data_stripped": 2,
+        "hidden_data_persisted": 8,
+        "hidden_data_stripped": 1,
         "hidden_state_downgraded": 1,
+        "hidden_unexpected": 0,
         "pptx_geometry_drift_count": 0
       },
       "odf_roundtrip": {
@@ -2933,6 +2935,7 @@
         "hidden_data_persisted": 7,
         "hidden_data_stripped": 2,
         "hidden_state_downgraded": 1,
+        "hidden_unexpected": 0,
         "pptx_geometry_drift_count": 0
       },
       "legacy_bin_roundtrip": {
@@ -2942,6 +2945,7 @@
         "hidden_data_persisted": 7,
         "hidden_data_stripped": 2,
         "hidden_state_downgraded": 1,
+        "hidden_unexpected": 0,
         "pptx_geometry_drift_count": 3
       }
     },
@@ -2949,7 +2953,7 @@
     "xls_col261_truncated_odf_preserved": true,
     "ppt_geometry_drift_odf_exact": true,
     "veryhidden_downgraded_all_pipelines": true,
-    "customxml_stripped_customprops_persisted": true,
+    "customxml_resave_persisted_crossformat_stripped": true,
     "unicode_tag_persisted_all_pipelines": true,
     "verification_passed": true
   }
