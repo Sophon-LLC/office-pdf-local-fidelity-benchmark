@@ -20,11 +20,13 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import shutil
 import statistics
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +37,34 @@ OUT_MD_PATH = RESULTS_DIR / "PDF-SANITIZATION-PIPELINE-STUDY.md"
 SCHEMA_VERSION = "1.0.0"
 STUDY_NAME = "phase4_pdf_sanitization_pipeline_survival"
 REQUIRED_ENV_KEYS = ("python", "qpdf", "gs", "pdftotext")
+EXPECTED_ENV_KEYS = frozenset(REQUIRED_ENV_KEYS)
+EXPECTED_ROOT_KEYS = frozenset({"schema_version", "study", "environment", "summary", "pipelines", "fixtures"})
+EXPECTED_FIXTURE_KEYS = frozenset({
+    "id",
+    "group",
+    "threat_class",
+    "canary",
+    "visible_text",
+    "expect_baseline_leak",
+    "input_bytes",
+    "input_sha256",
+    "baseline",
+    "pipelines",
+    "fixture_passed",
+    "description",
+})
+EXPECTED_INSPECTION_KEYS = frozenset({
+    "output_bytes",
+    "size_ratio",
+    "qpdf_valid",
+    "qpdf_exit_code",
+    "qdf_valid",
+    "qdf_exit_code",
+    "pdftotext_exit_code",
+    "canary_detected",
+    "detection_channels",
+    "visible_text_searchable",
+})
 VALID_DETECTION_CHANNELS = frozenset({"raw_pdf", "qdf_expanded", "pdftotext", "unicode_tag"})
 
 EXPECTED_TOTAL_FIXTURES = 13
@@ -85,16 +115,6 @@ PIPELINE_SPECS = (
 
 PIPELINE_IDS = tuple(p[0] for p in PIPELINE_SPECS)
 
-# Fixture tuple fields:
-# (
-#   0: id,
-#   1: group,            # "threat" | "benign_control"
-#   2: threat_class,     # concise machine-readable class
-#   3: canary,           # target sensitive/active token (ASCII)
-#   4: visible_text,     # expected visible text in pdftotext
-#   5: expect_baseline_leak,  # bool
-#   6: description,      # concise technical description
-# )
 FIXTURE_SPECS = (
     (
         "P4-PDF-INCREMENTAL-HIST",
@@ -216,6 +236,13 @@ FIXTURE_SPECS = (
 )
 
 EXPECTED_FIXTURE_IDS = frozenset(spec[0] for spec in FIXTURE_SPECS)
+HARDENED_GUARANTEED_PURGES = frozenset({
+    "P4-PDF-INCREMENTAL-HIST",
+    "P4-PDF-CROPBOX-MARGIN",
+    "P4-PDF-ANNOT-POPUP",
+    "P4-PDF-EXT-URI-LINK",
+    "P4-PDF-ACTUALTEXT-TAG",
+})
 BASE_FONT = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
 
 
@@ -467,21 +494,182 @@ def build_study_pdf_blobs() -> dict[str, bytes]:
     return blobs
 
 
-def _canary_in_bytes(data: bytes, canary: str) -> bool:
-    if canary.encode("utf-8") in data:
-        return True
-    if canary.encode("utf-16-be") in data:
-        return True
-    canary_hex = canary.encode("utf-16-be").hex().upper().encode("ascii")
-    if canary_hex in data.upper():
-        return True
+def _unescape_pdf_literal_bytes(raw: bytes) -> bytes:
+    """Decode ISO 32000-1 §7.3.4.2 PDF literal string escapes (octal, parens, line continuations) into bytes."""
+    out = bytearray()
+    i = 0
+    n = len(raw)
+    while i < n:
+        b = raw[i]
+        if b == 0x5C and i + 1 < n:  # backslash
+            nxt = raw[i + 1]
+            if nxt == 0x0D:  # \r or \r\n continuation
+                i += 3 if (i + 2 < n and raw[i + 2] == 0x0A) else 2
+                continue
+            if nxt == 0x0A:  # \n continuation
+                i += 2
+                continue
+            if nxt in (0x28, 0x29, 0x5C):
+                out.append(nxt)
+                i += 2
+            elif nxt == ord("n"):
+                out.append(0x0A)
+                i += 2
+            elif nxt == ord("r"):
+                out.append(0x0D)
+                i += 2
+            elif nxt == ord("t"):
+                out.append(0x09)
+                i += 2
+            elif nxt == ord("b"):
+                out.append(0x08)
+                i += 2
+            elif nxt == ord("f"):
+                out.append(0x0C)
+                i += 2
+            elif 0x30 <= nxt <= 0x37:
+                j = i + 1
+                while j < min(i + 4, n) and 0x30 <= raw[j] <= 0x37:
+                    j += 1
+                out.append(int(raw[i + 1 : j].decode("ascii"), 8) & 0xFF)
+                i = j
+            else:
+                out.append(nxt)
+                i += 2
+        else:
+            out.append(b)
+            i += 1
+    return bytes(out)
+
+
+def _decode_pdf_string_bytes(raw: bytes) -> str:
+    if raw.startswith(b"\xfe\xff"):
+        return raw[2:].decode("utf-16-be", errors="ignore")
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return raw[3:].decode("utf-8", errors="ignore")
+    return raw.decode("latin1", errors="ignore")
+
+
+def _extract_tj_and_string_texts(data: bytes) -> list[str]:
+    """Extract unescaped PDF literal strings, decoded <hex> strings, and concatenated [...] TJ text arrays."""
+    out: list[str] = []
+    # 1. Concatenated [...] TJ arrays (catches kerning-split strings like [(SYN) -250 (TH-P4-OVERLAY-08)] TJ)
+    for m in re.finditer(rb"\[(.*?)\]\s*TJ\b", data, flags=re.DOTALL):
+        body = m.group(1)
+        chunks: list[str] = []
+        i = 0
+        n = len(body)
+        while i < n:
+            b = body[i]
+            if b == 0x28:  # '('
+                depth = 1
+                j = i + 1
+                while j < n and depth > 0:
+                    if body[j] == 0x5C and j + 1 < n:
+                        j += 3 if (body[j + 1] == 0x0D and j + 2 < n and body[j + 2] == 0x0A) else 2
+                        continue
+                    if body[j] == 0x28:
+                        depth += 1
+                    elif body[j] == 0x29:
+                        depth -= 1
+                    j += 1
+                chunks.append(_decode_pdf_string_bytes(_unescape_pdf_literal_bytes(body[i + 1 : j - 1])))
+                i = j
+            elif b == 0x3C and body[i : i + 2] != b"<<":  # '<hex>'
+                end = body.find(b">", i + 1)
+                if end != -1:
+                    hex_clean = re.sub(rb"\s+", b"", body[i + 1 : end])
+                    if hex_clean and re.fullmatch(rb"[0-9A-Fa-f]+", hex_clean):
+                        if len(hex_clean) % 2 == 1:
+                            hex_clean += b"0"
+                        try:
+                            chunks.append(_decode_pdf_string_bytes(bytes.fromhex(hex_clean.decode("ascii"))))
+                        except ValueError:
+                            pass
+                    i = end + 1
+                else:
+                    i += 1
+            else:
+                i += 1
+        if chunks:
+            out.append("".join(chunks))
+
+    # 2. Standalone escaped literal strings containing backslashes
+    for m in re.finditer(rb"\(((?:\\.|[^\\()])*)\)", data, flags=re.DOTALL):
+        inner = m.group(1)
+        if b"\\" in inner:
+            out.append(_decode_pdf_string_bytes(_unescape_pdf_literal_bytes(inner)))
+
+    # 3. Standalone <hex> strings (handles whitespace-wrapped 8-bit ASCII hex and UTF-16BE hex)
+    for m in re.finditer(rb"(?<!<)<([0-9A-Fa-f\s]{4,})>(?!>)", data):
+        hex_clean = re.sub(rb"\s+", b"", m.group(1))
+        if len(hex_clean) >= 4:
+            if len(hex_clean) % 2 == 1:
+                hex_clean += b"0"
+            try:
+                raw_hex = bytes.fromhex(hex_clean.decode("ascii"))
+                out.append(_decode_pdf_string_bytes(raw_hex))
+            except ValueError:
+                pass
+    return out
+
+
+def _decompress_embedded_streams(data: bytes) -> list[bytes]:
+    """Decompress any Flate/zlib stream payloads directly from raw PDF bytes (catches shadowed prior-revision streams)."""
+    streams: list[bytes] = []
+    for m in re.finditer(rb"\bstream(?:\r\n|\n)(.*?)(?:\r\n|\n)?endstream\b", data, flags=re.DOTALL):
+        payload = m.group(1)
+        if not payload:
+            continue
+        for wbits in (15, -15):
+            try:
+                streams.append(zlib.decompress(payload, wbits))
+                break
+            except zlib.error:
+                pass
+    return streams
+
+
+def _canary_in_single_buffer(data: bytes, canary: str) -> bool:
+    if not data:
+        return False
     tag_payload = "".join(chr(0xE0000 + ord(c)) for c in canary)
-    if tag_payload.encode("utf-8") in data:
+    # Direct byte forms: UTF-8, UTF-16BE, Unicode Tag UTF-8 & UTF-16BE
+    if canary.encode("utf-8") in data or canary.encode("utf-16-be") in data:
         return True
-    tag_u16 = tag_payload.encode("utf-16-be")
-    if tag_u16 in data:
+    if tag_payload.encode("utf-8") in data or tag_payload.encode("utf-16-be") in data:
         return True
-    if tag_u16.hex().upper().encode("ascii") in data.upper():
+
+    upper = data.upper()
+    # Hex forms: 8-bit ASCII hex, UTF-16BE hex, and Unicode Tag UTF-16BE hex
+    ascii_hex = canary.encode("utf-8").hex().upper().encode("ascii")
+    u16_hex = canary.encode("utf-16-be").hex().upper().encode("ascii")
+    tag_u16_hex = tag_payload.encode("utf-16-be").hex().upper().encode("ascii")
+    if ascii_hex in upper or u16_hex in upper or tag_u16_hex in upper:
+        return True
+
+    # Decoded PDF strings, kerning-split [...] TJ arrays, octal-escaped literals, and whitespace-wrapped <hex>
+    for decoded_str in _extract_tj_and_string_texts(data):
+        if canary in decoded_str or tag_payload in decoded_str:
+            return True
+    return False
+
+
+def _canary_in_bytes(data: bytes, canary: str, *, scan_flate_streams: bool = True) -> bool:
+    if _canary_in_single_buffer(data, canary):
+        return True
+    if scan_flate_streams:
+        for stream_bytes in _decompress_embedded_streams(data):
+            if _canary_in_single_buffer(stream_bytes, canary):
+                return True
+    return False
+
+
+def _canary_in_pdftotext(extracted: str, canary: str) -> bool:
+    if canary in extracted:
+        return True
+    folded_canary = re.sub(r"[\s\-_]+", "", canary).lower()
+    if len(folded_canary) >= 6 and folded_canary in re.sub(r"[\s\-_]+", "", extracted).lower():
         return True
     return False
 
@@ -504,7 +692,7 @@ def _inspect_pdf_file(
     qpdf_valid = qcheck.returncode == 0
 
     qdf_proc = subprocess.run(
-        [qpdf_bin, "--qdf", "--object-streams=disable", str(pdf_path), str(qdf_path)],
+        [qpdf_bin, "--qdf", "--preserve-unreferenced", "--object-streams=disable", str(pdf_path), str(qdf_path)],
         capture_output=True,
         text=True,
         timeout=30,
@@ -519,15 +707,13 @@ def _inspect_pdf_file(
     decoded_tags = "".join(chr(ord(ch) - 0xE0000) for ch in tag_chars)
 
     channels: list[str] = []
-    if _canary_in_bytes(raw_bytes, canary):
+    if _canary_in_bytes(raw_bytes, canary, scan_flate_streams=True):
         channels.append("raw_pdf")
-    if _canary_in_bytes(qdf_bytes, canary):
+    if _canary_in_bytes(qdf_bytes, canary, scan_flate_streams=False):
         channels.append("qdf_expanded")
-    if canary in extracted:
+    if _canary_in_pdftotext(extracted, canary):
         channels.append("pdftotext")
-    if tag_chars and (canary in decoded_tags):
-        channels.append("unicode_tag")
-    elif tag_chars:
+    if tag_chars and _canary_in_pdftotext(decoded_tags, canary):
         channels.append("unicode_tag")
 
     channels = sorted(set(channels))
@@ -574,8 +760,8 @@ def _is_number(val: object) -> bool:
     return type(val) in (int, float) and math.isfinite(val)
 
 
-def _inspection_entry_valid(entry: dict, input_bytes: int) -> bool:
-    if not isinstance(entry, dict):
+def _inspection_entry_valid(entry: dict, input_bytes: int, *, expect_searchable: bool | None = None) -> bool:
+    if not isinstance(entry, dict) or frozenset(entry.keys()) != EXPECTED_INSPECTION_KEYS:
         return False
     if not (_is_int(entry.get("output_bytes")) and entry["output_bytes"] > 0):
         return False
@@ -601,18 +787,21 @@ def _inspection_entry_valid(entry: dict, input_bytes: int) -> bool:
         return False
     if entry["canary_detected"] is not (len(channels) > 0):
         return False
+    if expect_searchable is False and entry["visible_text_searchable"] is False:
+        if "pdftotext" in channels or "unicode_tag" in channels:
+            return False
     return entry["qpdf_valid"] and entry["qdf_valid"] and entry["pdftotext_exit_code"] == 0
 
 
-def _fixture_internally_passes(f: dict) -> bool:
-    if not isinstance(f, dict):
+def _fixture_internally_passes(f: dict, *, require_flag_true: bool = True) -> bool:
+    if not isinstance(f, dict) or frozenset(f.keys()) != EXPECTED_FIXTURE_KEYS:
         return False
     if not (_is_int(f.get("input_bytes")) and f["input_bytes"] > 0):
         return False
     if not _is_bool(f.get("expect_baseline_leak")) or not _is_bool(f.get("fixture_passed")):
         return False
     baseline = f.get("baseline")
-    if not _inspection_entry_valid(baseline, f["input_bytes"]):
+    if not _inspection_entry_valid(baseline, f["input_bytes"], expect_searchable=True):
         return False
     if baseline["output_bytes"] != f["input_bytes"] or float(baseline["size_ratio"]) != 1.0:
         return False
@@ -626,24 +815,33 @@ def _fixture_internally_passes(f: dict) -> bool:
         return False
     for pid, pmeta in zip(PIPELINE_IDS, PIPELINE_SPECS):
         p_res = pipelines[pid]
-        if not _inspection_entry_valid(p_res, f["input_bytes"]):
+        expect_searchable = pmeta[3]
+        if not _inspection_entry_valid(p_res, f["input_bytes"], expect_searchable=expect_searchable):
             return False
         if f["group"] == "benign_control" and p_res["canary_detected"]:
             return False
-        expect_searchable = pmeta[3]
         if p_res["visible_text_searchable"] is not expect_searchable:
             return False
-    return f["fixture_passed"]
+    return f["fixture_passed"] if require_flag_true else True
 
 
 def evaluate_study_summary(fixtures: list[dict], environment: dict[str, str]) -> dict:
     """Compute per-pipeline survival/purge matrices, searchability, size expansion, and strict verification gate."""
+    normalized_fixtures: list[dict] = []
+    for f in fixtures:
+        if isinstance(f, dict):
+            f_copy = dict(f)
+            f_copy["fixture_passed"] = _fixture_internally_passes(f, require_flag_true=False)
+            normalized_fixtures.append(f_copy)
+        else:
+            normalized_fixtures.append(f)
+
     canonical_ids = [s[0] for s in FIXTURE_SPECS]
-    fixture_ids = [f.get("id") for f in fixtures if isinstance(f, dict)]
+    fixture_ids = [f.get("id") for f in normalized_fixtures if isinstance(f, dict)]
     ids_exact = fixture_ids == canonical_ids and frozenset(fixture_ids) == EXPECTED_FIXTURE_IDS
 
-    threats = [f for f in fixtures if isinstance(f, dict) and f.get("group") == "threat"]
-    controls = [f for f in fixtures if isinstance(f, dict) and f.get("group") == "benign_control"]
+    threats = [f for f in normalized_fixtures if isinstance(f, dict) and f.get("group") == "threat"]
+    controls = [f for f in normalized_fixtures if isinstance(f, dict) and f.get("group") == "benign_control"]
 
     baseline_threats_detected = sum(
         1 for f in threats if isinstance(f.get("baseline"), dict) and f["baseline"].get("canary_detected") is True
@@ -651,7 +849,7 @@ def evaluate_study_summary(fixtures: list[dict], environment: dict[str, str]) ->
     baseline_control_clean = sum(
         1 for f in controls if isinstance(f.get("baseline"), dict) and f["baseline"].get("canary_detected") is False
     )
-    fixtures_passed_count = sum(1 for f in fixtures if _fixture_internally_passes(f))
+    fixtures_passed_count = sum(1 for f in fixtures if _fixture_internally_passes(f, require_flag_true=True))
 
     pipeline_summaries: dict[str, dict] = {}
     for pid, label, cmd_prefix, expect_searchable, desc in PIPELINE_SPECS:
@@ -662,10 +860,14 @@ def evaluate_study_summary(fixtures: list[dict], environment: dict[str, str]) ->
         ratios: list[float] = []
         control_clean_count = 0
 
-        for f in fixtures:
+        for f in normalized_fixtures:
             p_res = f.get("pipelines", {}).get(pid) if isinstance(f, dict) else None
             if not isinstance(p_res, dict):
                 continue
+            inp_bytes = f.get("input_bytes", 0)
+            entry_ok = _is_int(inp_bytes) and inp_bytes > 0 and _inspection_entry_valid(
+                p_res, inp_bytes, expect_searchable=expect_searchable
+            )
             if p_res.get("qpdf_valid") is True and p_res.get("qdf_valid") is True:
                 qpdf_valid_count += 1
             if p_res.get("visible_text_searchable") is True:
@@ -675,17 +877,17 @@ def evaluate_study_summary(fixtures: list[dict], environment: dict[str, str]) ->
             if f.get("group") == "threat":
                 if p_res.get("canary_detected") is True:
                     leaked_ids.append(f["id"])
-                else:
+                elif p_res.get("canary_detected") is False and entry_ok:
                     purged_ids.append(f["id"])
             elif f.get("group") == "benign_control":
-                if p_res.get("canary_detected") is False:
+                if p_res.get("canary_detected") is False and entry_ok:
                     control_clean_count += 1
 
         threat_total = len(threats)
         purged_count = len(purged_ids)
         leaked_count = len(leaked_ids)
         purge_rate_pct = round((purged_count * 100.0) / threat_total, 1) if threat_total > 0 else 0.0
-        searchable_pct = round((searchable_count * 100.0) / len(fixtures), 1) if fixtures else 0.0
+        searchable_pct = round((searchable_count * 100.0) / len(normalized_fixtures), 1) if normalized_fixtures else 0.0
         median_ratio = round(statistics.median(ratios), 2) if ratios else 0.0
 
         pipeline_summaries[pid] = {
@@ -713,25 +915,29 @@ def evaluate_study_summary(fixtures: list[dict], environment: dict[str, str]) ->
     gs_img_ps = pipeline_summaries["gs_pdfimage24_raster"]
 
     invariants_ok = (
-        "P4-PDF-INCREMENTAL-HIST" in qpdf_ps["purged_fixture_ids"]
+        qpdf_ps["purged_fixture_ids"] == ["P4-PDF-INCREMENTAL-HIST"]
+        and qpdf_ps["threats_leaked"] == len(threats) - 1
         and "P4-PDF-BLACK-OVERLAY" in gs_def_ps["leaked_fixture_ids"]
         and "P4-PDF-WHITE-ON-WHITE" in gs_def_ps["leaked_fixture_ids"]
         and "P4-PDF-BLACK-OVERLAY" in gs_hard_ps["leaked_fixture_ids"]
         and "P4-PDF-WHITE-ON-WHITE" in gs_hard_ps["leaked_fixture_ids"]
-        and gs_hard_ps["threats_purged"] >= gs_def_ps["threats_purged"]
+        and set(gs_def_ps["purged_fixture_ids"]).issubset(gs_hard_ps["purged_fixture_ids"])
+        and HARDENED_GUARANTEED_PURGES.issubset(gs_hard_ps["purged_fixture_ids"])
         and gs_img_ps["threats_purged"] == len(threats)
         and gs_img_ps["threats_leaked"] == 0
         and gs_img_ps["searchable_count"] == 0
     )
 
-    env_valid = isinstance(environment, dict) and all(
-        isinstance(environment.get(k), str) and bool(environment[k].strip()) for k in REQUIRED_ENV_KEYS
+    env_valid = (
+        isinstance(environment, dict)
+        and frozenset(environment.keys()) == EXPECTED_ENV_KEYS
+        and all(isinstance(environment.get(k), str) and bool(environment[k].strip()) for k in REQUIRED_ENV_KEYS)
     )
 
     verification_passed = (
         env_valid
         and ids_exact
-        and len(fixtures) == EXPECTED_TOTAL_FIXTURES
+        and len(normalized_fixtures) == EXPECTED_TOTAL_FIXTURES
         and len(threats) == EXPECTED_THREAT_FIXTURES
         and len(controls) == EXPECTED_CONTROL_FIXTURES
         and baseline_threats_detected == EXPECTED_THREAT_FIXTURES
@@ -745,12 +951,12 @@ def evaluate_study_summary(fixtures: list[dict], environment: dict[str, str]) ->
         "study": STUDY_NAME,
         "environment": environment,
         "summary": {
-            "total_fixtures": len(fixtures),
+            "total_fixtures": len(normalized_fixtures),
             "expected_total_fixtures": EXPECTED_TOTAL_FIXTURES,
             "threat_fixtures": len(threats),
             "benign_controls": len(controls),
             "pipeline_count": len(PIPELINE_SPECS),
-            "total_pipeline_runs": len(fixtures) * len(PIPELINE_SPECS),
+            "total_pipeline_runs": len(normalized_fixtures) * len(PIPELINE_SPECS),
             "ids_exact": ids_exact,
             "baseline_threats_detected": baseline_threats_detected,
             "baseline_controls_clean": baseline_control_clean,
@@ -759,7 +965,7 @@ def evaluate_study_summary(fixtures: list[dict], environment: dict[str, str]) ->
             "verification_passed": verification_passed,
         },
         "pipelines": pipeline_summaries,
-        "fixtures": fixtures,
+        "fixtures": normalized_fixtures,
     }
 
 
@@ -828,7 +1034,7 @@ def run_pdf_sanitization_pipeline_study(*, write_reports: bool = True) -> dict:
                 "fixture_passed": True,
                 "description": description,
             }
-            rec["fixture_passed"] = _fixture_internally_passes(rec)
+            rec["fixture_passed"] = _fixture_internally_passes(rec, require_flag_true=False)
             fixtures_out.append(rec)
 
     report = evaluate_study_summary(fixtures_out, environment)
@@ -867,6 +1073,13 @@ def render_sanitization_study_markdown(report: dict) -> str:
     gs_hard_p = pipes["gs_pdfwrite_hardened"]
     gs_img_p = pipes["gs_pdfimage24_raster"]
 
+    qpdf_verb = "purged only" if qpdf_p["threats_purged"] < qpdf_p["threats_total"] else "purged"
+    gs_hard_search_clause = (
+        f"while preserving **{gs_hard_p['searchable_count']}/{s['total_fixtures']}** searchable text"
+        if gs_hard_p["searchable_count"] > 0
+        else f"with **{gs_hard_p['searchable_count']}/{s['total_fixtures']}** searchable text"
+    )
+
     lines = [
         "# Phase 4 PDF Sanitization, Metadata-Scrubbing & Active-Threat Survival Study",
         "",
@@ -878,16 +1091,15 @@ def render_sanitization_study_markdown(report: dict) -> str:
         (
             f"Across **{s['threat_fixtures']}** deterministic synthetic PDF hidden-data and active-threat fixtures "
             f"(plus **{s['benign_controls']}** clean searchable control, **{s['total_pipeline_runs']}** live CLI runs), "
-            f"`qpdf` structural rewrite purged only **{qpdf_p['threats_purged']}/{qpdf_p['threats_total']}** "
+            f"`qpdf` structural rewrite {qpdf_verb} **{qpdf_p['threats_purged']}/{qpdf_p['threats_total']}** "
             f"(`{qpdf_p['purge_rate_pct']}%`), default Ghostscript `pdfwrite` purged "
             f"**{gs_def_p['threats_purged']}/{gs_def_p['threats_total']}** (`{gs_def_p['purge_rate_pct']}%`), "
             f"hardened Ghostscript `pdfwrite` (`-dUseCropBox -dDOPDFMARKS=false -dPreserveAnnots=false -dPreserveMarkedContent=false`) "
             f"purged **{gs_hard_p['threats_purged']}/{gs_hard_p['threats_total']}** (`{gs_hard_p['purge_rate_pct']}%`) "
-            f"while preserving **{gs_hard_p['searchable_count']}/{s['total_fixtures']}** searchable text, and "
-            f"Ghostscript `pdfimage24` (`150 DPI` rasterization) purged "
+            f"{gs_hard_search_clause}, and Ghostscript `pdfimage24` (`150 DPI` rasterization) purged "
             f"**{gs_img_p['threats_purged']}/{gs_img_p['threats_total']}** (`{gs_img_p['purge_rate_pct']}%`) "
-            f"at the cost of **{gs_img_p['searchable_count']}/{s['total_fixtures']}** text searchability and "
-            f"**`{gs_img_p['median_size_ratio']}×`** median file-size expansion."
+            f"with **{gs_img_p['searchable_count']}/{s['total_fixtures']}** text searchability and "
+            f"**`{gs_img_p['median_size_ratio']}×`** median file-size ratio."
         ),
         "",
         "## 1. Pipeline-Level Comparison Matrix",
@@ -910,7 +1122,7 @@ def render_sanitization_study_markdown(report: dict) -> str:
 
     lines.extend([
         "",
-        "## 2. Per-Fixture Threat Survival Matrix (`13` Deterministic PDFs × `4` Pipelines)",
+        f"## 2. Per-Fixture Threat Survival Matrix (`{s['total_fixtures']}` Deterministic PDFs × `{s['pipeline_count']}` Pipelines)",
         "",
         "| Fixture ID | Class | Original | `qpdf_rewrite` | `gs_pdfwrite_default` | `gs_pdfwrite_hardened` | `gs_pdfimage24_raster` | Gate | Description |",
         "| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | --- |",
@@ -928,7 +1140,7 @@ def render_sanitization_study_markdown(report: dict) -> str:
 
         orig_c = _cell(f["baseline"])
         p_cells = [_cell(f["pipelines"][pid]) for pid in PIPELINE_IDS]
-        gate = "PASS" if _fixture_internally_passes(f) else "FAIL"
+        gate = "PASS" if _fixture_internally_passes(f, require_flag_true=True) else "FAIL"
         lines.append(
             f"| {_md_code(f['id'])} | {_md_code(f['threat_class'])} | {orig_c} | {' | '.join(p_cells)} | {gate} | {_md_escape(f['description'])} |"
         )
@@ -952,10 +1164,14 @@ def render_sanitization_study_markdown(report: dict) -> str:
         if gs_hard_p["threats_purged"] > gs_def_p["threats_purged"]
         else f"recorded **{gs_hard_p['threats_purged']}/{gs_hard_p['threats_total']}** threats purged"
     )
+    gs_hard_search_t = (
+        f"while keeping **{gs_hard_p['searchable_count']}/{s['total_fixtures']}** text searchable"
+        if gs_hard_p["searchable_count"] > 0
+        else f"with **{gs_hard_p['searchable_count']}/{s['total_fixtures']}** text searchable"
+    )
     gs_hard_takeaway = (
         f"- **Hardened Ghostscript `pdfwrite` (`-dUseCropBox -dDOPDFMARKS=false -dPreserveAnnots=false "
-        f"-dPreserveMarkedContent=false`)**: {gs_hard_delta} while keeping "
-        f"**{gs_hard_p['searchable_count']}/{s['total_fixtures']}** text searchable, with "
+        f"-dPreserveMarkedContent=false`)**: {gs_hard_delta} {gs_hard_search_t}, with "
         f"**{gs_hard_p['threats_leaked']}/{gs_hard_p['threats_total']}** classes still leaking ({gs_hard_leaks_md})."
     )
     gs_img_takeaway = (
@@ -989,7 +1205,7 @@ def render_sanitization_study_markdown(report: dict) -> str:
         "## 4. Reproduce Locally",
         "",
         "```bash",
-        "# Re-run live 13-fixture x 4-pipeline study (qpdf + Ghostscript + pdftotext)",
+        f"# Re-run live {s['total_fixtures']}-fixture x {s['pipeline_count']}-pipeline study (qpdf + Ghostscript + pdftotext)",
         "python3 scripts/run_pdf_sanitization_pipeline_study.py",
         "",
         "# Re-run live study without overwriting committed results/",
@@ -1025,12 +1241,18 @@ def verify_committed_artifacts() -> dict:
 
     if not isinstance(committed_json, dict):
         raise ValueError("Committed Phase 4 JSON root must be a JSON object.")
+    if frozenset(committed_json.keys()) != EXPECTED_ROOT_KEYS:
+        raise ValueError("Committed Phase 4 JSON root keys do not match expected schema.")
     if committed_json.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"Unexpected schema_version: {committed_json.get('schema_version')!r}")
     if committed_json.get("study") != STUDY_NAME:
         raise ValueError(f"Unexpected study identifier: {committed_json.get('study')!r}")
     env = committed_json.get("environment")
-    if not isinstance(env, dict) or not all(isinstance(env.get(k), str) and env[k].strip() for k in REQUIRED_ENV_KEYS):
+    if (
+        not isinstance(env, dict)
+        or frozenset(env.keys()) != EXPECTED_ENV_KEYS
+        or not all(isinstance(env.get(k), str) and env[k].strip() for k in REQUIRED_ENV_KEYS)
+    ):
         raise ValueError("Committed Phase 4 JSON has missing or invalid environment metadata.")
 
     fixtures = committed_json.get("fixtures")
@@ -1043,6 +1265,8 @@ def verify_committed_artifacts() -> dict:
     specs_by_id = {s[0]: s for s in FIXTURE_SPECS}
     for f in fixtures:
         fid = f["id"]
+        if frozenset(f.keys()) != EXPECTED_FIXTURE_KEYS:
+            raise ValueError(f"Committed fixture keys do not match expected schema for {fid}")
         spec = specs_by_id[fid]
         blob = expected_blobs[fid]
         if (
@@ -1061,8 +1285,16 @@ def verify_committed_artifacts() -> dict:
             or f.get("description") != spec[6]
         ):
             raise ValueError(f"Committed spec metadata drift for {fid}")
-        if _canary_in_bytes(blob, spec[3]) is not spec[5]:
+        raw_has_canary = _canary_in_bytes(blob, spec[3])
+        if raw_has_canary is not spec[5]:
             raise ValueError(f"Materialized PDF blob baseline canary expectation failed for {fid}")
+        baseline = f.get("baseline")
+        if not isinstance(baseline, dict) or not isinstance(baseline.get("detection_channels"), list):
+            raise ValueError(f"Committed baseline object invalid for {fid}")
+        if ("raw_pdf" in baseline["detection_channels"]) is not raw_has_canary:
+            raise ValueError(f"Committed baseline detection_channels contradicts raw_pdf bytes for {fid}")
+        if f.get("fixture_passed") is not _fixture_internally_passes(f, require_flag_true=False):
+            raise ValueError(f"Committed fixture_passed flag inconsistent for {fid}")
 
     recomputed = evaluate_study_summary(fixtures, env)
     if not _dicts_type_strict_equal(committed_json.get("summary"), recomputed["summary"]):
@@ -1104,25 +1336,27 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         s = rep["summary"]
         p = rep["pipelines"]
+        t = s["threat_fixtures"]
         print(
             f"OK: committed Phase 4 study verified ({s['total_fixtures']} fixtures x {s['pipeline_count']} pipelines; "
-            f"purged qpdf={p['qpdf_rewrite']['threats_purged']}/12, "
-            f"gs_def={p['gs_pdfwrite_default']['threats_purged']}/12, "
-            f"gs_hard={p['gs_pdfwrite_hardened']['threats_purged']}/12, "
-            f"gs_raster={p['gs_pdfimage24_raster']['threats_purged']}/12)."
+            f"purged qpdf={p['qpdf_rewrite']['threats_purged']}/{t}, "
+            f"gs_def={p['gs_pdfwrite_default']['threats_purged']}/{t}, "
+            f"gs_hard={p['gs_pdfwrite_hardened']['threats_purged']}/{t}, "
+            f"gs_raster={p['gs_pdfimage24_raster']['threats_purged']}/{t})."
         )
         return 0
 
     rep = run_pdf_sanitization_pipeline_study(write_reports=not args.no_write)
     s = rep["summary"]
     p = rep["pipelines"]
+    t = s["threat_fixtures"]
     print(
         f"PHASE 4 PDF SANITIZATION STUDY: passed={s['verification_passed']} "
         f"({s['fixtures_passed_count']}/{s['total_fixtures']} fixtures, "
-        f"purged qpdf={p['qpdf_rewrite']['threats_purged']}/{s['threat_fixtures']}, "
-        f"gs_def={p['gs_pdfwrite_default']['threats_purged']}/{s['threat_fixtures']}, "
-        f"gs_hard={p['gs_pdfwrite_hardened']['threats_purged']}/{s['threat_fixtures']}, "
-        f"gs_raster={p['gs_pdfimage24_raster']['threats_purged']}/{s['threat_fixtures']})"
+        f"purged qpdf={p['qpdf_rewrite']['threats_purged']}/{t}, "
+        f"gs_def={p['gs_pdfwrite_default']['threats_purged']}/{t}, "
+        f"gs_hard={p['gs_pdfwrite_hardened']['threats_purged']}/{t}, "
+        f"gs_raster={p['gs_pdfimage24_raster']['threats_purged']}/{t})"
     )
     return 0 if s["verification_passed"] else 1
 

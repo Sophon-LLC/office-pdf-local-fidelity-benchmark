@@ -166,6 +166,7 @@
         "pdftotext_exit_code": 0,
         "canary_detected": true,
         "detection_channels": [
+          "qdf_expanded",
           "raw_pdf"
         ],
         "visible_text_searchable": true
@@ -184,7 +185,7 @@
           "visible_text_searchable": true
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 2617,
+          "output_bytes": 2616,
           "size_ratio": 2.74,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -196,7 +197,7 @@
           "visible_text_searchable": true
         },
         "gs_pdfwrite_hardened": {
-          "output_bytes": 2703,
+          "output_bytes": 2702,
           "size_ratio": 2.83,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -264,7 +265,7 @@
           "visible_text_searchable": true
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 2615,
+          "output_bytes": 2614,
           "size_ratio": 2.46,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -276,7 +277,7 @@
           "visible_text_searchable": true
         },
         "gs_pdfwrite_hardened": {
-          "output_bytes": 2702,
+          "output_bytes": 2701,
           "size_ratio": 2.54,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -338,12 +339,13 @@
           "pdftotext_exit_code": 0,
           "canary_detected": true,
           "detection_channels": [
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 2842,
+          "output_bytes": 2841,
           "size_ratio": 4.02,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -358,7 +360,7 @@
           "visible_text_searchable": true
         },
         "gs_pdfwrite_hardened": {
-          "output_bytes": 2928,
+          "output_bytes": 2927,
           "size_ratio": 4.14,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -423,7 +425,8 @@
           "pdftotext_exit_code": 0,
           "canary_detected": true,
           "detection_channels": [
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
@@ -437,7 +440,8 @@
           "pdftotext_exit_code": 0,
           "canary_detected": true,
           "detection_channels": [
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
@@ -451,7 +455,8 @@
           "pdftotext_exit_code": 0,
           "canary_detected": true,
           "detection_channels": [
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
@@ -506,7 +511,8 @@
           "pdftotext_exit_code": 0,
           "canary_detected": true,
           "detection_channels": [
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
@@ -520,12 +526,13 @@
           "pdftotext_exit_code": 0,
           "canary_detected": true,
           "detection_channels": [
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
         "gs_pdfwrite_hardened": {
-          "output_bytes": 2705,
+          "output_bytes": 2704,
           "size_ratio": 3.58,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -589,7 +596,8 @@
           "canary_detected": true,
           "detection_channels": [
             "pdftotext",
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
@@ -670,7 +678,8 @@
           "canary_detected": true,
           "detection_channels": [
             "pdftotext",
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
@@ -687,7 +696,7 @@
           "visible_text_searchable": true
         },
         "gs_pdfwrite_hardened": {
-          "output_bytes": 2706,
+          "output_bytes": 2705,
           "size_ratio": 4.03,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -751,12 +760,13 @@
           "canary_detected": true,
           "detection_channels": [
             "pdftotext",
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 2667,
+          "output_bytes": 2666,
           "size_ratio": 3.92,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -766,12 +776,13 @@
           "canary_detected": true,
           "detection_channels": [
             "pdftotext",
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
         "gs_pdfwrite_hardened": {
-          "output_bytes": 2753,
+          "output_bytes": 2752,
           "size_ratio": 4.05,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -781,7 +792,8 @@
           "canary_detected": true,
           "detection_channels": [
             "pdftotext",
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
@@ -838,12 +850,13 @@
           "canary_detected": true,
           "detection_channels": [
             "pdftotext",
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 2656,
+          "output_bytes": 2655,
           "size_ratio": 3.96,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -853,12 +866,13 @@
           "canary_detected": true,
           "detection_channels": [
             "pdftotext",
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
         "gs_pdfwrite_hardened": {
-          "output_bytes": 2739,
+          "output_bytes": 2738,
           "size_ratio": 4.08,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -868,7 +882,8 @@
           "canary_detected": true,
           "detection_channels": [
             "pdftotext",
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
@@ -925,12 +940,13 @@
           "canary_detected": true,
           "detection_channels": [
             "qdf_expanded",
+            "raw_pdf",
             "unicode_tag"
           ],
           "visible_text_searchable": true
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 2756,
+          "output_bytes": 2754,
           "size_ratio": 3.57,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -940,12 +956,13 @@
           "canary_detected": true,
           "detection_channels": [
             "qdf_expanded",
+            "raw_pdf",
             "unicode_tag"
           ],
           "visible_text_searchable": true
         },
         "gs_pdfwrite_hardened": {
-          "output_bytes": 2704,
+          "output_bytes": 2703,
           "size_ratio": 3.51,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -1007,12 +1024,13 @@
           "pdftotext_exit_code": 0,
           "canary_detected": true,
           "detection_channels": [
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 2678,
+          "output_bytes": 2677,
           "size_ratio": 4.0,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -1027,7 +1045,7 @@
           "visible_text_searchable": true
         },
         "gs_pdfwrite_hardened": {
-          "output_bytes": 2764,
+          "output_bytes": 2763,
           "size_ratio": 4.13,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -1092,12 +1110,13 @@
           "pdftotext_exit_code": 0,
           "canary_detected": true,
           "detection_channels": [
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 2728,
+          "output_bytes": 2727,
           "size_ratio": 3.49,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -1106,7 +1125,8 @@
           "pdftotext_exit_code": 0,
           "canary_detected": true,
           "detection_channels": [
-            "qdf_expanded"
+            "qdf_expanded",
+            "raw_pdf"
           ],
           "visible_text_searchable": true
         },
@@ -1173,7 +1193,7 @@
           "visible_text_searchable": true
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 2640,
+          "output_bytes": 2639,
           "size_ratio": 4.24,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,
@@ -1185,7 +1205,7 @@
           "visible_text_searchable": true
         },
         "gs_pdfwrite_hardened": {
-          "output_bytes": 2724,
+          "output_bytes": 2723,
           "size_ratio": 4.37,
           "qpdf_valid": true,
           "qpdf_exit_code": 0,

@@ -2,7 +2,7 @@
 
 > **Measured Host Environment**: `qpdf version 12.2.0` · `Ghostscript 10.08.0` · `pdftotext version 25.11.0` · `Python 3.15.2`. Machine-readable data: [`pdf-sanitization-pipeline-study.json`](pdf-sanitization-pipeline-study.json).
 
-Across **12** deterministic synthetic PDF hidden-data and active-threat fixtures (plus **1** clean searchable control, **52** live CLI runs), `qpdf` structural rewrite purged only **1/12** (`8.3%`), default Ghostscript `pdfwrite` purged **4/12** (`33.3%`), hardened Ghostscript `pdfwrite` (`-dUseCropBox -dDOPDFMARKS=false -dPreserveAnnots=false -dPreserveMarkedContent=false`) purged **7/12** (`58.3%`) while preserving **13/13** searchable text, and Ghostscript `pdfimage24` (`150 DPI` rasterization) purged **12/12** (`100.0%`) at the cost of **0/13** text searchability and **`10.27×`** median file-size expansion.
+Across **12** deterministic synthetic PDF hidden-data and active-threat fixtures (plus **1** clean searchable control, **52** live CLI runs), `qpdf` structural rewrite purged only **1/12** (`8.3%`), default Ghostscript `pdfwrite` purged **4/12** (`33.3%`), hardened Ghostscript `pdfwrite` (`-dUseCropBox -dDOPDFMARKS=false -dPreserveAnnots=false -dPreserveMarkedContent=false`) purged **7/12** (`58.3%`) while preserving **13/13** searchable text, and Ghostscript `pdfimage24` (`150 DPI` rasterization) purged **12/12** (`100.0%`) with **0/13** text searchability and **`10.27×`** median file-size ratio.
 
 ## 1. Pipeline-Level Comparison Matrix
 
