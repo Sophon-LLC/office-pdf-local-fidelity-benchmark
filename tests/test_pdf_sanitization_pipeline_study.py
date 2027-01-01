@@ -315,6 +315,118 @@ class PdfSanitizationPipelineStudyTests(unittest.TestCase):
                 self.assertTrue(db_insp["qpdf_valid"])
                 self.assertFalse(db_insp["canary_detected"])
 
+                # R4 P1-2 & P2-1: O(N) performance on backslash-escaped open parens `\\(` * 50_000
+                t2 = time.monotonic()
+                self.assertFalse(p4._canary_in_bytes(b"\\(" * 50_000, "SYNTH-P4-NONE"))
+                self.assertLess(time.monotonic() - t2, 0.5)
+
+                # R4 P1-1 & P1-2: 150-DPI #5C2833 (RGB 0x5C 0x28 0x33 = `\(`) image with nested /DecodeParms dict
+                plum_pixels = zlib.compress(b"\x5c\x28\x33" * (100 * 100))
+                plum_img_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: (
+                            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                            b"/Resources << /Font << /F1 4 0 R >> /XObject << /Im1 5 0 R >> >> /Contents 6 0 R >>"
+                        ),
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(
+                            plum_pixels,
+                            "/Type /XObject /Subtype /Image /Width 100 /Height 100 /ColorSpace /DeviceRGB "
+                            "/BitsPerComponent 8 /Filter /FlateDecode "
+                            "/DecodeParms << /Predictor 1 /Colors 3 /Columns 100 >>",
+                        ),
+                        6: p4._stream_obj(b"q 100 0 0 100 72 600 cm /Im1 Do Q\nBT /F1 12 Tf 72 500 Td (Plum Check) Tj ET"),
+                    },
+                    1,
+                )
+                plum_path = tdp / "plum.pdf"
+                plum_path.write_bytes(plum_img_pdf)
+                t3 = time.monotonic()
+                plum_insp = p4._inspect_pdf_file(
+                    plum_path,
+                    tdp / "plum.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-NONE",
+                    visible_text="Plum Check",
+                    input_bytes=len(plum_img_pdf),
+                )
+                self.assertLess(time.monotonic() - t3, 2.0)
+                self.assertTrue(plum_insp["qpdf_valid"])
+                self.assertFalse(plum_insp["canary_detected"])
+
+                # R4 P1-1 Repro 1: /Title (See >> stream\nAttachment) + inner `endstream` inside Flate /EmbeddedFile
+                inner_attachment = (
+                    b"Attached snippet:\nendstream\n"
+                    b"<< /Subtype /Image >>\nstream\n"
+                    b"BT [(SYN) -250 (TH-P4-ATTACH-04)] TJ ET\n"
+                )
+                dual_blind_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(secret.pdf) 6 0 R] >> >> >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Attachment Host Document) Tj ET"),
+                        6: b"<< /Type /Filespec /F (secret.pdf) /UF (secret.pdf) /EF << /F 8 0 R >> >>",
+                        7: b"<< /Title (See >> stream\nAttachment) >>",
+                        8: p4._stream_obj(zlib.compress(inner_attachment), "/Type /EmbeddedFile /Filter /FlateDecode"),
+                    },
+                    1,
+                    info_obj=7,
+                )
+                dual_path = tdp / "dual_blind.pdf"
+                dual_path.write_bytes(dual_blind_pdf)
+                dual_insp = p4._inspect_pdf_file(
+                    dual_path,
+                    tdp / "dual_blind.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-ATTACH-04",
+                    visible_text="Attachment Host Document",
+                    input_bytes=len(dual_blind_pdf),
+                )
+                self.assertTrue(dual_insp["qpdf_valid"])
+                self.assertEqual(dual_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
+
+                # R4 P1-1 Repro 2: Stream-dict string spoofing `/Note (/Subtype /Image)` on orphaned Rev-1 TJ stream
+                spoof_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(
+                            b"BT /F1 12 Tf 72 720 Td [(Public Draft - SYN) -15 (TH-P4-INCR-01)] TJ ET",
+                            "/Note (/Subtype /Image)",
+                        ),
+                    },
+                    1,
+                    incremental=(
+                        {
+                            3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>",
+                            6: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Public Final Report) Tj ET"),
+                        },
+                        1,
+                        None,
+                    ),
+                )
+                spoof_path = tdp / "spoof.pdf"
+                spoof_path.write_bytes(spoof_pdf)
+                spoof_insp = p4._inspect_pdf_file(
+                    spoof_path,
+                    tdp / "spoof.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-INCR-01",
+                    visible_text="Public Final Report",
+                    input_bytes=len(spoof_pdf),
+                )
+                self.assertTrue(spoof_insp["qpdf_valid"])
+                self.assertEqual(spoof_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
+
     def test_markdown_and_summary_dynamically_reflect_case_mutations(self):
         committed = p4.verify_committed_artifacts()
         mutated = copy.deepcopy(committed["fixtures"])
