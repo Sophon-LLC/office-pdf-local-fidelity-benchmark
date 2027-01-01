@@ -548,9 +548,17 @@ _LIT_STEP_RE = re.compile(rb"[\\()]")
 _HEX_RUN_RE = re.compile(rb"[0-9a-fA-F \t\r\n\x00\x0c]*")
 _HEX_WS_STRIP_RE = re.compile(rb"[ \t\r\n\x00\x0c]+")
 _STREAM_KW_ANY_RE = re.compile(rb"stream[ \t]*(?:\r\n|\n)")
-_PLAIN_SEGMENT_SPLIT_RE = re.compile(
-    rb"stream[ \t]*(?:\r\n|\n)|endstream|(?:^|(?<=[\x00 \t\r\n\x0c()<>[\]{}/%]))(?:BI|EI|BT|ET)(?=$|[\x00 \t\r\n\x0c()<>[\]{}/%])"
+_STREAM_SPLIT_RE = re.compile(rb"stream[ \t]*(?:\r\n|\n)|endstream")
+_ID_OP_RE = re.compile(rb"(?:^|(?<=[\x00 \t\r\n\x0c()<>[\]{}/%]))ID[ \t\r\n\x00\x0c]")
+_EI_OP_RE = re.compile(rb"[\x00 \t\r\n\x0c]EI(?=$|[\x00 \t\r\n\x0c()<>[\]{}/%])")
+_STRIP_BI_STEP_RE = re.compile(
+    rb"[%(<]|(?:^|(?<=[\x00 \t\r\n\x0c()<>[\]{}/%]))BI(?=$|[\x00 \t\r\n\x0c()<>[\]{}/%])"
 )
+_BT_OP_RE = re.compile(rb"(?:^|(?<=[\x00 \t\r\n\x0c<>[\]{}/%]))BT(?=$|[\x00 \t\r\n\x0c<>[\]{}/%])")
+_BT_INNER_STEP_RE = re.compile(
+    rb"[%(<]|(?:^|(?<=[\x00 \t\r\n\x0c<>[\]{}/%]))ET(?=$|[\x00 \t\r\n\x0c<>[\]{}/%])"
+)
+_DIRECT_LEN_NEAR_STREAM_RE = re.compile(rb"/Length[ \t\r\n\x00\x0c]+\+?(\d+)(?=[ \t\r\n\x00\x0c/<>[\]%])")
 
 
 def _strip_bom_bytes(raw: bytes) -> bytes:
@@ -724,18 +732,47 @@ def _has_valid_zlib_header(data: bytes, pos: int) -> bool:
     return (cmf & 0x0F) == 8 and (cmf >> 4) <= 7 and (flg & 0x20) == 0 and ((cmf << 8) + flg) % 31 == 0
 
 
+def _is_valid_deflate_prefix(data: bytes, pos: int, n: int) -> bool:
+    """O(1) pre-validator rejecting invalid BTYPE=3 and truncated/corrupt BTYPE=0 stored-block chains."""
+    if pos + 3 > n:
+        return False
+    cur = pos + 2
+    for _ in range(1024):
+        if cur >= n:
+            return False
+        hdr = data[cur]
+        btype = (hdr >> 1) & 0x03
+        if btype == 3:
+            return False
+        if btype != 0:
+            return True
+        if cur + 5 > n:
+            return False
+        blen = data[cur + 1] | (data[cur + 2] << 8)
+        bnlen = data[cur + 3] | (data[cur + 4] << 8)
+        if (blen ^ bnlen) != 0xFFFF:
+            return False
+        next_cur = cur + 5 + blen
+        if hdr & 1:  # BFINAL=1: must fit 4-byte Adler-32 trailer within `n`
+            return next_cur + 4 <= n
+        if next_cur >= n:  # BFINAL=0 stored block extends to/past EOF -> truncated decoy
+            return False
+        cur = next_cur
+    return True
+
+
 def _decompress_zlib_bounded(
     view: memoryview,
     pos: int,
     end_limit: int,
     stream_cap: int,
-) -> tuple[bool, int, bytes, bool]:
+) -> tuple[bool, int, bytes, bool, bool, int]:
     """Decompress RFC 1950 zlib stream in `view[pos:end_limit]` capped at `stream_cap` output bytes.
 
-    Returns `(ok_eof, end_pos, decompressed_bytes, needs_more_input)`.
+    Returns `(ok_eof, end_pos, decompressed_bytes, needs_more_input, hit_out_cap, out_total)`.
     """
     if pos >= end_limit or stream_cap <= 0:
-        return False, pos, b"", False
+        return False, pos, b"", False, False, 0
     dobj = zlib.decompressobj(15)
     out_chunks: list[bytes] = []
     out_total = 0
@@ -751,70 +788,151 @@ def _decompress_zlib_bounded(
                 out_chunks.append(piece)
                 out_total += len(piece)
             if dobj.unconsumed_tail:
-                return False, end_c, b"", False
+                return False, end_c, b"", False, True, out_total
             cursor = end_c
             if dobj.eof:
                 tail = dobj.flush()
                 if tail and out_total + len(tail) <= stream_cap:
                     out_chunks.append(tail)
+                    out_total += len(tail)
                 stream_end = cursor - len(dobj.unused_data)
-                return True, stream_end, b"".join(out_chunks), False
+                return True, stream_end, b"".join(out_chunks), False, False, out_total
             if out_total >= stream_cap:
-                return False, cursor, b"", False
+                return False, cursor, b"", False, True, out_total
     except zlib.error:
-        return False, cursor, b"", False
-    return False, cursor, b"", True
+        return False, cursor, b"", False, False, out_total
+    return False, cursor, b"", True, False, out_total
+
+
+def _extract_anchored_direct_length(data: bytes, kw_start: int, pos: int, n: int) -> int | None:
+    """Return exact direct `/Length` if the dictionary immediately before `stream` anchors at `endstream`."""
+    hdr_slice = data[max(0, kw_start - 512) : kw_start]
+    if b">>" not in hdr_slice:
+        return None
+    matches = list(_DIRECT_LEN_NEAR_STREAM_RE.finditer(hdr_slice))
+    if not matches:
+        return None
+    length = int(matches[-1].group(1))
+    if 0 < length <= n - pos and data[pos + length : pos + length + 16].lstrip(b" \t\r\n\x00\x0c").startswith(
+        b"endstream"
+    ):
+        return length
+    return None
 
 
 def _iter_flate_streams(data: bytes, budget: list[int]):
-    """Two-phase O(N) / O(1)-zlib-RAM self-delimiting RFC 1950 Flate extractor immune to probe starvation and straddling skips."""
+    """Progressive waterfilling two-phase O(N) Flate extractor immune to Phase A/B starvation and straddling skips."""
     n = len(data)
     if n < 10 or budget[0] <= 0:
         return
     view = memoryview(data)
-    starts = [
-        m.end()
+    start_entries = [
+        (m.start(), m.end())
         for m in _STREAM_KW_ANY_RE.finditer(data)
         if not (m.start() >= 3 and data[m.start() - 3 : m.start()] == b"end")
         and m.end() < n
         and _has_valid_zlib_header(data, m.end())
     ]
-    if not starts:
+    if not start_entries:
         return
 
-    # Phase A: disjoint [pos_i, pos_{i+1}) spans (sum <= N bytes, zero probe budget limit, zero flate_cursor skip)
-    overflow_starts: list[int] = []
-    for idx, pos in enumerate(starts):
-        if budget[0] <= 0:
-            break
-        next_pos = starts[idx + 1] if idx + 1 < len(starts) else n
-        ok, stream_end, decompressed, needs_more = _decompress_zlib_bounded(view, pos, next_pos, budget[0])
-        if ok and stream_end > pos:
-            budget[0] = max(0, budget[0] - len(decompressed))
-            yield pos, stream_end, decompressed
-        elif needs_more and next_pos < n:
-            overflow_starts.append(pos)
+    # Phase A: disjoint [pos_i, pos_{i+1}) spans with progressive output-cap waterfilling & complete-stream deduplication
+    seen_spans: set[bytes] = set()
+    phase_a_pending: list[tuple[int, int, int]] = []
+    for idx, (kw_start, pos) in enumerate(start_entries):
+        next_pos = start_entries[idx + 1][1] if idx + 1 < len(start_entries) else n
+        es_idx = data.find(b"endstream", pos, next_pos)
+        if es_idx >= 0:
+            span_key = hashlib.blake2b(view[pos:es_idx], digest_size=16).digest()
+            if span_key in seen_spans:
+                continue
+            seen_spans.add(span_key)
+        phase_a_pending.append((kw_start, pos, next_pos))
 
-    # Phase B: bounded exponential-cap rounds for multi-trigger stored-block streams spanning across inner `stream\n` markers
-    if overflow_starts and budget[0] > 0:
-        overflow_budget = max(262144, n * 4)
-        cap = 1024
-        pending = overflow_starts
-        while pending and overflow_budget > 0 and budget[0] > 0:
-            next_pending: list[int] = []
-            for pos in pending:
-                if overflow_budget <= 0 or budget[0] <= 0:
-                    break
-                end_limit = min(pos + cap, n)
-                ok, stream_end, decompressed, needs_more = _decompress_zlib_bounded(view, pos, end_limit, budget[0])
-                overflow_budget -= max(1, stream_end - pos)
-                if ok and stream_end > pos:
-                    budget[0] = max(0, budget[0] - len(decompressed))
-                    yield pos, stream_end, decompressed
-                elif needs_more and end_limit < n:
-                    next_pending.append(pos)
-            pending = next_pending
-            cap *= 4
+    overflow_entries: list[tuple[int, int]] = []
+    for round_cap in (4096, 65536, 1048576, None):
+        if not phase_a_pending or budget[0] <= 0:
+            break
+        next_round_pending: list[tuple[int, int, int]] = []
+        for kw_start, pos, next_pos in phase_a_pending:
+            if budget[0] <= 0:
+                break
+            cap = min(round_cap, budget[0]) if round_cap is not None else budget[0]
+            ok, stream_end, decompressed, needs_more, hit_cap, out_total = _decompress_zlib_bounded(
+                view, pos, next_pos, cap
+            )
+            if out_total > 0:
+                budget[0] = max(0, budget[0] - out_total)
+            if ok and stream_end > pos:
+                yield pos, stream_end, decompressed
+            elif hit_cap and round_cap is not None:
+                next_round_pending.append((kw_start, pos, next_pos))
+            elif needs_more and next_pos < n:
+                overflow_entries.append((kw_start, pos))
+        phase_a_pending = next_round_pending
+
+    # Phase B: pre-reject truncated stored-block decoys, deduplicate 64B prefixes, prioritize Tier 0 anchored/`>>`-dict streams
+    if overflow_entries and budget[0] > 0:
+        tier0_direct: list[tuple[int, int]] = []
+        tier0_dict: list[int] = []
+        tier1: list[int] = []
+        seen_prefixes: set[bytes] = set()
+        for kw_start, pos in overflow_entries:
+            if not _is_valid_deflate_prefix(data, pos, n):
+                continue
+            anchored_len = _extract_anchored_direct_length(data, kw_start, pos, n)
+            if anchored_len is not None:
+                tier0_direct.append((pos, anchored_len))
+                continue
+            pfx = data[pos : min(pos + 64, n)]
+            if pfx in seen_prefixes:
+                continue
+            seen_prefixes.add(pfx)
+            if data[max(0, kw_start - 64) : kw_start].rstrip(b" \t\r\n\x00\x0c").endswith(b">>"):
+                tier0_dict.append(pos)
+            else:
+                tier1.append(pos)
+
+        # Tier 0a: direct `/Length`-anchored multi-block Flate streams
+        for pos, anchored_len in tier0_direct:
+            if budget[0] <= 0:
+                break
+            ok, stream_end, decompressed, _, _, out_total = _decompress_zlib_bounded(
+                view, pos, min(pos + anchored_len, n), budget[0]
+            )
+            if out_total > 0:
+                budget[0] = max(0, budget[0] - out_total)
+            if ok and stream_end > pos:
+                yield pos, stream_end, decompressed
+
+        # Tier 0b (`>>`-preceded streams) then Tier 1 (other unique valid-prefix overflow starts)
+        for group, group_budget in (
+            (tier0_dict, max(524288, n * 6)),
+            (tier1, max(262144, n * 4)),
+        ):
+            if not group or budget[0] <= 0:
+                continue
+            overflow_budget = group_budget
+            cap = 256
+            pending = group
+            while pending and overflow_budget > 0 and budget[0] > 0:
+                next_pending: list[int] = []
+                for pos in pending:
+                    if overflow_budget <= 0 or budget[0] <= 0:
+                        break
+                    end_limit = min(pos + cap, n)
+                    ok, stream_end, decompressed, needs_more, _, out_total = _decompress_zlib_bounded(
+                        view, pos, end_limit, budget[0]
+                    )
+                    overflow_budget -= max(1, stream_end - pos)
+                    if out_total > 0:
+                        budget[0] = max(0, budget[0] - out_total)
+                    if ok and stream_end > pos:
+                        yield pos, stream_end, decompressed
+                    elif needs_more and end_limit < n:
+                        next_pending.append(pos)
+                pending = next_pending
+                cap *= 4
 
 
 def _direct_byte_match(data: bytes, canary: str) -> bool:
@@ -858,15 +976,145 @@ def _tokens_match_canary(data: bytes, canary: str) -> bool:
     return False
 
 
+def _strip_inline_images(seg: bytes) -> bytes | None:
+    """C-accelerated linear O(N) top-level stripper removing ISO 32000-1 §8.9.7 `BI ... ID <pixels> EI` blocks."""
+    if b"BI" not in seg or b"EI" not in seg:
+        return None
+    n = len(seg)
+    parts: list[bytes] = []
+    max_drop: dict[int, int] = {}
+    last_rparen = seg.rfind(b")")
+    cursor = 0
+    i = 0
+    stripped_any = False
+
+    while i < n:
+        m = _STRIP_BI_STEP_RE.search(seg, i)
+        if m is None:
+            break
+        i = m.start()
+        b = seg[i]
+        if b == 0x25:  # '%'
+            nl = seg.find(b"\n", i + 1)
+            cr = seg.find(b"\r", i + 1)
+            if nl < 0 and cr < 0:
+                break
+            i = (nl if cr < 0 else (cr if nl < 0 else min(nl, cr))) + 1
+            continue
+        if b == 0x28:  # '('
+            if i <= last_rparen and max_drop.get(i + 1) != 0:
+                cp = _find_literal_close(seg, i, max_drop)
+                if cp is not None:
+                    i = cp
+                    continue
+            i += 1
+            continue
+        if b == 0x3C:
+            if i + 1 < n and seg[i + 1] == 0x3C:
+                i += 2
+                continue
+            hm = _HEX_RUN_RE.match(seg, i + 1)
+            j = hm.end() if hm else i + 1
+            if j < n and seg[j] == 0x3E:
+                i = j + 1
+                continue
+            i += 1
+            continue
+        # Matched top-level `BI` operator
+        id_m = _ID_OP_RE.search(seg, i + 2)
+        if id_m is None:
+            break
+        ei_m = _EI_OP_RE.search(seg, id_m.end())
+        if ei_m is None:
+            break
+        if i > cursor:
+            parts.append(seg[cursor:i])
+        parts.append(b"\n")
+        cursor = ei_m.end()
+        i = cursor
+        stripped_any = True
+
+    if not stripped_any:
+        return None
+    if cursor < n:
+        parts.append(seg[cursor:])
+    return b"".join(parts)
+
+
+def _iter_bt_et_blocks(seg: bytes):
+    """C-accelerated linear O(N) extractor of balanced `BT ... ET` text objects skipping `(ET)` inside strings/comments."""
+    if b"BT" not in seg or b"ET" not in seg:
+        return
+    n = len(seg)
+    max_drop: dict[int, int] = {}
+    last_rparen = seg.rfind(b")")
+    pos = 0
+    while pos < n:
+        bt_m = _BT_OP_RE.search(seg, pos)
+        if bt_m is None:
+            break
+        start = bt_m.start()
+        j = bt_m.end()
+        found_end: int | None = None
+        while j < n:
+            m = _BT_INNER_STEP_RE.search(seg, j)
+            if m is None:
+                break
+            j = m.start()
+            c = seg[j]
+            if c == 0x25:
+                nl = seg.find(b"\n", j + 1)
+                cr = seg.find(b"\r", j + 1)
+                if nl < 0 and cr < 0:
+                    break
+                j = (nl if cr < 0 else (cr if nl < 0 else min(nl, cr))) + 1
+                continue
+            if c == 0x28:
+                if j <= last_rparen and max_drop.get(j + 1) != 0:
+                    cp = _find_literal_close(seg, j, max_drop)
+                    if cp is not None:
+                        j = cp
+                        continue
+                j += 1
+                continue
+            if c == 0x3C:
+                if j + 1 < n and seg[j + 1] == 0x3C:
+                    j += 2
+                    continue
+                hm = _HEX_RUN_RE.match(seg, j + 1)
+                k = hm.end() if hm else j + 1
+                if k < n and seg[k] == 0x3E:
+                    j = k + 1
+                    continue
+                j += 1
+                continue
+            # Matched top-level `ET` operator
+            found_end = m.end()
+            break
+        if found_end is not None:
+            yield seg[start:found_end]
+            pos = found_end
+        else:
+            break
+
+
 def _tokens_or_segments_match(buf: bytes, canary: str) -> bool:
-    """Scan full buffer first, then isolated stream/BI/EI/BT/ET segments so bracketed inline images cannot swallow TJ/hex."""
+    """Scan full buffer, stream-isolated segments, inline-image-stripped segments, and balanced `BT...ET` blocks."""
     if not buf:
         return False
     if _tokens_match_canary(buf, canary):
         return True
-    if _PLAIN_SEGMENT_SPLIT_RE.search(buf):
-        for seg in _PLAIN_SEGMENT_SPLIT_RE.split(buf):
-            if seg and _tokens_match_canary(seg, canary):
+    segments = _STREAM_SPLIT_RE.split(buf) if _STREAM_SPLIT_RE.search(buf) else [buf]
+    for seg in segments:
+        if not seg:
+            continue
+        if len(segments) > 1 and _tokens_match_canary(seg, canary):
+            return True
+        stripped = _strip_inline_images(seg)
+        if stripped is not None and _tokens_match_canary(stripped, canary):
+            return True
+        for bt_block in _iter_bt_et_blocks(seg):
+            if _tokens_match_canary(bt_block, canary):
                 return True
     return False
 
@@ -885,13 +1133,15 @@ def _canary_in_bytes(
     if _direct_byte_match(data, canary):
         return True
 
-    budget = _budget if _budget is not None else [max(64 * 1024 * 1024, len(data) * 16)]
+    budget = _budget if _budget is not None else [max(128 * 1024 * 1024, len(data) * 32)]
 
     # Zero-skip two-phase self-delimiting Flate scan + chained RFC 1950 `/Filter [/FlateDecode ...]` unwrapping
     flate_spans: list[tuple[int, int]] = []
     if scan_flate_streams and budget[0] > 0:
         for start, end, decompressed in _iter_flate_streams(data, budget):
-            if b"endstream" not in data[start:end]:
+            if b"endstream" not in data[start:end] and data[end : end + 16].lstrip(b" \t\r\n\x00\x0c").startswith(
+                b"endstream"
+            ):
                 flate_spans.append((start, end))
             layer_buf = decompressed
             for _ in range(8):
@@ -908,15 +1158,16 @@ def _canary_in_bytes(
                         return True
                 if budget[0] <= 0 or not _has_valid_zlib_header(layer_buf, 0):
                     break
-                ok_chain, inner_end, next_layer, _ = _decompress_zlib_bounded(
+                ok_chain, inner_end, next_layer, _, _, chain_out = _decompress_zlib_bounded(
                     memoryview(layer_buf), 0, len(layer_buf), budget[0]
                 )
+                if chain_out > 0:
+                    budget[0] = max(0, budget[0] - chain_out)
                 if not ok_chain or inner_end <= 0 or layer_buf[inner_end:].strip(b" \t\r\n\x00\x0c"):
                     break
-                budget[0] = max(0, budget[0] - len(next_layer))
                 layer_buf = next_layer
 
-    # Excise verified non-straddling Flate binary slices monotonically so compressed bytes never pollute top-level balancing
+    # Excise verified `endstream`-terminated Flate slices monotonically; keep excision strictly monotone-additive
     if flate_spans:
         parts: list[bytes] = []
         cursor = 0
@@ -932,7 +1183,11 @@ def _canary_in_bytes(
     else:
         plain_pdf = data
 
-    return _tokens_or_segments_match(plain_pdf, canary)
+    if _tokens_or_segments_match(plain_pdf, canary):
+        return True
+    if plain_pdf is not data and _tokens_or_segments_match(data, canary):
+        return True
+    return False
 
 
 def _canary_in_pdftotext(extracted: str, canary: str) -> bool:

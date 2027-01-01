@@ -1259,6 +1259,172 @@ class PdfSanitizationPipelineStudyTests(unittest.TestCase):
                 self.assertTrue(bracket_insp["qdf_valid"])
                 self.assertEqual(bracket_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
 
+                # R10 P1-1 (a): Pure Phase A `budget[0]` starvation via multi-MB high-ratio `'A'` Flate streams inside `/EmbeddedFiles`
+                pad_objs: dict[int, bytes] = {
+                    1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                    2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 26 0 R >>",
+                    4: p4.BASE_FONT,
+                }
+                oid_cur = 5
+                for exp in range(25, 5, -1):  # 32 MiB down to 64 B -> drains >64 MiB if processed greedily
+                    pad_objs[oid_cur] = p4._stream_obj(zlib.compress(b"A" * (1 << exp), 9), "/Filter /FlateDecode")
+                    oid_cur += 1
+                pad_objs[25] = p4._stream_obj(zlib.compress(b"A" * 64, 9), "/Filter /FlateDecode")
+                pad_objs[26] = p4._stream_obj(
+                    zlib.compress(b"BT /F1 12 Tf 72 720 Td (Pad Paddington Text) Tj [(SYN) -250 (TH-P4-ATTACH-04)] TJ ET"),
+                    "/Filter /FlateDecode",
+                )
+                phase_a_inner = p4._build_pdf(pad_objs, 1)
+                phase_a_host = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(secret.pdf) 6 0 R] >> >> >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Attachment Host Document) Tj ET"),
+                        6: b"<< /Type /Filespec /F (secret.pdf) /UF (secret.pdf) /EF << /F 7 0 R >> >>",
+                        7: p4._stream_obj(zlib.compress(phase_a_inner), "/Type /EmbeddedFile /Subtype /application#2Fpdf /Filter /FlateDecode"),
+                    },
+                    1,
+                )
+                pa_path = tdp / "phase_a_starve.pdf"
+                pa_path.write_bytes(phase_a_host)
+                pa_insp = p4._inspect_pdf_file(
+                    pa_path,
+                    tdp / "phase_a_starve.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-ATTACH-04",
+                    visible_text="Attachment Host Document",
+                    input_bytes=len(phase_a_host),
+                )
+                self.assertTrue(pa_insp["qpdf_valid"])
+                self.assertTrue(pa_insp["qdf_valid"])
+                self.assertEqual(pa_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
+
+                # R10 P1-1 (b): Phase B `overflow_budget` starvation (260 stored-block decoys + 2-block RFC 1950 Flate stream)
+                b1_plain = b"/Span << /Alt (stream\n\x78\x01) >> BDC EMC\n"
+                b2_plain = b"BT /F1 12 Tf 72 720 Td [(SYN) -250 (TH-P4-ATTACH-04)] TJ ET"
+                c_raw = zlib.compressobj(level=9, wbits=-15)
+                b2_raw_deflate = c_raw.compress(b2_plain) + c_raw.flush()
+                two_block_flate = (
+                    b"\x78\x01\x00"
+                    + _struct.pack("<HH", len(b1_plain), (~len(b1_plain)) & 0xFFFF)
+                    + b1_plain
+                    + b2_raw_deflate
+                    + _struct.pack(">I", zlib.adler32(b1_plain + b2_plain) & 0xFFFFFFFF)
+                )
+                pb_decoys = (b"stream\n\x78\x01\x00\xff\xff\x00\x00") * 260
+                pb_inner = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(pb_decoys),
+                        6: p4._stream_obj(two_block_flate, "/Filter /FlateDecode"),
+                        7: p4._stream_obj(b"P" * 2000),
+                    },
+                    1,
+                )
+                pb_host = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(secret.pdf) 6 0 R] >> >> >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Attachment Host Document) Tj ET"),
+                        6: b"<< /Type /Filespec /F (secret.pdf) /UF (secret.pdf) /EF << /F 7 0 R >> >>",
+                        7: p4._stream_obj(zlib.compress(pb_inner), "/Type /EmbeddedFile /Subtype /application#2Fpdf /Filter /FlateDecode"),
+                    },
+                    1,
+                )
+                pb_path = tdp / "phase_b_starve.pdf"
+                pb_path.write_bytes(pb_host)
+                pb_insp = p4._inspect_pdf_file(
+                    pb_path,
+                    tdp / "phase_b_starve.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-ATTACH-04",
+                    visible_text="Attachment Host Document",
+                    input_bytes=len(pb_host),
+                )
+                self.assertTrue(pb_insp["qpdf_valid"])
+                self.assertTrue(pb_insp["qdf_valid"])
+                self.assertEqual(pb_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
+
+                # R10 P1-2: Surgical `flate_spans` excision amputation gadget inside uncompressed orphaned Rev-1 TJ array
+                amp_inner = b") -15 (SYN) %0002"
+                co_amp = zlib.compressobj(level=0)
+                amp_gadget = co_amp.compress(amp_inner) + co_amp.flush()
+                amp_stream = b"BT /F1 12 Tf 72 720 Td [(Draft stream\n" + amp_gadget + b"\n(TH-P4-INCR-01)] TJ ET"
+                amp_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(amp_stream),
+                    },
+                    1,
+                    incremental=(
+                        {
+                            3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>",
+                            6: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Public Final Report) Tj ET"),
+                        },
+                        1,
+                        None,
+                    ),
+                )
+                amp_path = tdp / "amp_excision.pdf"
+                amp_path.write_bytes(amp_pdf)
+                amp_insp = p4._inspect_pdf_file(
+                    amp_path,
+                    tdp / "amp_excision.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-INCR-01",
+                    visible_text="Public Final Report",
+                    input_bytes=len(amp_pdf),
+                )
+                self.assertTrue(amp_insp["qpdf_valid"])
+                self.assertTrue(amp_insp["qdf_valid"])
+                self.assertEqual(amp_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
+
+                # R10 P1-3: Bracketed inline images + `(ET)` literal string inside `[...] TJ` array
+                et_inline_stream = zlib.compress(
+                    b"q 2 0 0 1 72 600 cm BI /W 2 /H 1 /BPC 8 /CS /G ID\n\x28\x80\nEI Q\n"
+                    b"BT /F1 12 Tf 72 720 Td [(ET) -20 ( AL. - SYN) -15 (TH-P4-INCR-01)] TJ ET\n"
+                    b"q 2 0 0 1 72 580 cm BI /W 2 /H 1 /BPC 8 /CS /G ID\n\x29\x80\nEI Q"
+                )
+                et_inline_pdf = p4._build_pdf(
+                    {
+                        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                        4: p4.BASE_FONT,
+                        5: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Public Final Report) Tj ET"),
+                        6: p4._stream_obj(et_inline_stream, "/Filter /FlateDecode"),
+                    },
+                    1,
+                )
+                et_path = tdp / "et_inline.pdf"
+                et_path.write_bytes(et_inline_pdf)
+                et_insp = p4._inspect_pdf_file(
+                    et_path,
+                    tdp / "et_inline.qdf",
+                    qpdf_bin=qpdf_bin,
+                    pdftotext_bin=pdftotext_bin,
+                    canary="SYNTH-P4-INCR-01",
+                    visible_text="Public Final Report",
+                    input_bytes=len(et_inline_pdf),
+                )
+                self.assertTrue(et_insp["qpdf_valid"])
+                self.assertTrue(et_insp["qdf_valid"])
+                self.assertEqual(et_insp["detection_channels"], ["qdf_expanded", "raw_pdf"])
+
     def test_markdown_and_summary_dynamically_reflect_case_mutations(self):
         committed = p4.verify_committed_artifacts()
         mutated = copy.deepcopy(committed["fixtures"])
