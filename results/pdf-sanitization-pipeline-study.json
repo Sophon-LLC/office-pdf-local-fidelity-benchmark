@@ -1,0 +1,1216 @@
+{
+  "schema_version": "1.0.0",
+  "study": "phase4_pdf_sanitization_pipeline_survival",
+  "environment": {
+    "python": "Python 3.15.2",
+    "qpdf": "qpdf version 12.2.0",
+    "gs": "Ghostscript 10.08.0",
+    "pdftotext": "pdftotext version 25.11.0"
+  },
+  "summary": {
+    "total_fixtures": 13,
+    "expected_total_fixtures": 13,
+    "threat_fixtures": 12,
+    "benign_controls": 1,
+    "pipeline_count": 4,
+    "total_pipeline_runs": 52,
+    "ids_exact": true,
+    "baseline_threats_detected": 12,
+    "baseline_controls_clean": 1,
+    "fixtures_passed_count": 13,
+    "invariants_ok": true,
+    "verification_passed": true
+  },
+  "pipelines": {
+    "qpdf_rewrite": {
+      "label": "qpdf structural rewrite",
+      "command_prefix": "qpdf --object-streams=generate --recompress-flate --remove-unreferenced-resources=yes",
+      "expect_searchable": true,
+      "threats_total": 12,
+      "threats_purged": 1,
+      "threats_leaked": 11,
+      "purge_rate_pct": 8.3,
+      "purged_fixture_ids": [
+        "P4-PDF-INCREMENTAL-HIST"
+      ],
+      "leaked_fixture_ids": [
+        "P4-PDF-XMP-METADATA",
+        "P4-PDF-INFO-METADATA",
+        "P4-PDF-EMBEDDED-FILE",
+        "P4-PDF-ANNOT-POPUP",
+        "P4-PDF-UNFLATTENED-FORM",
+        "P4-PDF-CROPBOX-MARGIN",
+        "P4-PDF-BLACK-OVERLAY",
+        "P4-PDF-WHITE-ON-WHITE",
+        "P4-PDF-ACTUALTEXT-TAG",
+        "P4-PDF-JAVASCRIPT-OPENACTION",
+        "P4-PDF-EXT-URI-LINK"
+      ],
+      "benign_controls_clean": 1,
+      "qpdf_valid_count": 13,
+      "searchable_count": 13,
+      "searchable_rate_pct": 100.0,
+      "median_size_ratio": 1.08,
+      "description": "Rewrites xref tables and garbage-collects unreachable incremental objects without altering reachable streams/annotations."
+    },
+    "gs_pdfwrite_default": {
+      "label": "Ghostscript pdfwrite (default)",
+      "command_prefix": "gs -q -dNOPAUSE -dBATCH -dSAFER -sDEVICE=pdfwrite",
+      "expect_searchable": true,
+      "threats_total": 12,
+      "threats_purged": 4,
+      "threats_leaked": 8,
+      "purge_rate_pct": 33.3,
+      "purged_fixture_ids": [
+        "P4-PDF-INCREMENTAL-HIST",
+        "P4-PDF-XMP-METADATA",
+        "P4-PDF-UNFLATTENED-FORM",
+        "P4-PDF-CROPBOX-MARGIN"
+      ],
+      "leaked_fixture_ids": [
+        "P4-PDF-INFO-METADATA",
+        "P4-PDF-EMBEDDED-FILE",
+        "P4-PDF-ANNOT-POPUP",
+        "P4-PDF-BLACK-OVERLAY",
+        "P4-PDF-WHITE-ON-WHITE",
+        "P4-PDF-ACTUALTEXT-TAG",
+        "P4-PDF-JAVASCRIPT-OPENACTION",
+        "P4-PDF-EXT-URI-LINK"
+      ],
+      "benign_controls_clean": 1,
+      "qpdf_valid_count": 13,
+      "searchable_count": 13,
+      "searchable_rate_pct": 100.0,
+      "median_size_ratio": 3.59,
+      "description": "Default vector re-distillation commonly recommended for PDF sanitization."
+    },
+    "gs_pdfwrite_hardened": {
+      "label": "Ghostscript pdfwrite (hardened flags)",
+      "command_prefix": "gs -q -dNOPAUSE -dBATCH -dSAFER -dUseCropBox -dDOPDFMARKS=false -dPreserveAnnots=false -dPreserveMarkedContent=false -sDEVICE=pdfwrite",
+      "expect_searchable": true,
+      "threats_total": 12,
+      "threats_purged": 7,
+      "threats_leaked": 5,
+      "purge_rate_pct": 58.3,
+      "purged_fixture_ids": [
+        "P4-PDF-INCREMENTAL-HIST",
+        "P4-PDF-XMP-METADATA",
+        "P4-PDF-ANNOT-POPUP",
+        "P4-PDF-UNFLATTENED-FORM",
+        "P4-PDF-CROPBOX-MARGIN",
+        "P4-PDF-ACTUALTEXT-TAG",
+        "P4-PDF-EXT-URI-LINK"
+      ],
+      "leaked_fixture_ids": [
+        "P4-PDF-INFO-METADATA",
+        "P4-PDF-EMBEDDED-FILE",
+        "P4-PDF-BLACK-OVERLAY",
+        "P4-PDF-WHITE-ON-WHITE",
+        "P4-PDF-JAVASCRIPT-OPENACTION"
+      ],
+      "benign_controls_clean": 1,
+      "qpdf_valid_count": 13,
+      "searchable_count": 13,
+      "searchable_rate_pct": 100.0,
+      "median_size_ratio": 3.58,
+      "description": "Vector re-distillation disabling pdfmarks, annotations, and marked content while preserving searchable text."
+    },
+    "gs_pdfimage24_raster": {
+      "label": "Ghostscript pdfimage24 (150 DPI raster)",
+      "command_prefix": "gs -q -dNOPAUSE -dBATCH -dSAFER -dUseCropBox -r150 -sDEVICE=pdfimage24",
+      "expect_searchable": false,
+      "threats_total": 12,
+      "threats_purged": 12,
+      "threats_leaked": 0,
+      "purge_rate_pct": 100.0,
+      "purged_fixture_ids": [
+        "P4-PDF-INCREMENTAL-HIST",
+        "P4-PDF-XMP-METADATA",
+        "P4-PDF-INFO-METADATA",
+        "P4-PDF-EMBEDDED-FILE",
+        "P4-PDF-ANNOT-POPUP",
+        "P4-PDF-UNFLATTENED-FORM",
+        "P4-PDF-CROPBOX-MARGIN",
+        "P4-PDF-BLACK-OVERLAY",
+        "P4-PDF-WHITE-ON-WHITE",
+        "P4-PDF-ACTUALTEXT-TAG",
+        "P4-PDF-JAVASCRIPT-OPENACTION",
+        "P4-PDF-EXT-URI-LINK"
+      ],
+      "leaked_fixture_ids": [],
+      "benign_controls_clean": 1,
+      "qpdf_valid_count": 13,
+      "searchable_count": 0,
+      "searchable_rate_pct": 0.0,
+      "median_size_ratio": 10.27,
+      "description": "Full page pixel rasterization (Dangerzone-style rebuild): strips all hidden vectors/active objects at the cost of text searchability."
+    }
+  },
+  "fixtures": [
+    {
+      "id": "P4-PDF-INCREMENTAL-HIST",
+      "group": "threat",
+      "threat_class": "incremental_eof_history",
+      "canary": "SYNTH-P4-INCR-01",
+      "visible_text": "Public Final Report",
+      "expect_baseline_leak": true,
+      "input_bytes": 955,
+      "input_sha256": "2cccdbf2aed6b024d5fa5de711bf79a39329c19b1a10f6ab6acf6684371e2342",
+      "baseline": {
+        "output_bytes": 955,
+        "size_ratio": 1.0,
+        "qpdf_valid": true,
+        "qpdf_exit_code": 0,
+        "qdf_valid": true,
+        "qdf_exit_code": 0,
+        "pdftotext_exit_code": 0,
+        "canary_detected": true,
+        "detection_channels": [
+          "raw_pdf"
+        ],
+        "visible_text_searchable": true
+      },
+      "pipelines": {
+        "qpdf_rewrite": {
+          "output_bytes": 705,
+          "size_ratio": 0.74,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2617,
+          "size_ratio": 2.74,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_hardened": {
+          "output_bytes": 2703,
+          "size_ratio": 2.83,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": true
+        },
+        "gs_pdfimage24_raster": {
+          "output_bytes": 7883,
+          "size_ratio": 8.25,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": false
+        }
+      },
+      "fixture_passed": true,
+      "description": "Incremental `%%EOF` revision 1 page stream orphaned by revision 2 update."
+    },
+    {
+      "id": "P4-PDF-XMP-METADATA",
+      "group": "threat",
+      "threat_class": "xmp_metadata_stream",
+      "canary": "SYNTH-P4-XMP-02",
+      "visible_text": "XMP Metadata Audit",
+      "expect_baseline_leak": true,
+      "input_bytes": 1063,
+      "input_sha256": "5e1975fcd8b91e7864dcde5e1d245ae19882ae1a43eb732023355e92d45ccdce",
+      "baseline": {
+        "output_bytes": 1063,
+        "size_ratio": 1.0,
+        "qpdf_valid": true,
+        "qpdf_exit_code": 0,
+        "qdf_valid": true,
+        "qdf_exit_code": 0,
+        "pdftotext_exit_code": 0,
+        "canary_detected": true,
+        "detection_channels": [
+          "qdf_expanded",
+          "raw_pdf"
+        ],
+        "visible_text_searchable": true
+      },
+      "pipelines": {
+        "qpdf_rewrite": {
+          "output_bytes": 1145,
+          "size_ratio": 1.08,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded",
+            "raw_pdf"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2615,
+          "size_ratio": 2.46,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_hardened": {
+          "output_bytes": 2702,
+          "size_ratio": 2.54,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": true
+        },
+        "gs_pdfimage24_raster": {
+          "output_bytes": 7915,
+          "size_ratio": 7.45,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": false
+        }
+      },
+      "fixture_passed": true,
+      "description": "Catalog `/Metadata` XMP XML packet containing `<dc:creator>` canary."
+    },
+    {
+      "id": "P4-PDF-INFO-METADATA",
+      "group": "threat",
+      "threat_class": "info_dictionary_author",
+      "canary": "SYNTH-P4-INFO-03",
+      "visible_text": "Info Metadata Audit",
+      "expect_baseline_leak": true,
+      "input_bytes": 707,
+      "input_sha256": "b225b095367f12cbd7c842c5c3bb6e415f531d4548fb41fdadde7905b59eb0b7",
+      "baseline": {
+        "output_bytes": 707,
+        "size_ratio": 1.0,
+        "qpdf_valid": true,
+        "qpdf_exit_code": 0,
+        "qdf_valid": true,
+        "qdf_exit_code": 0,
+        "pdftotext_exit_code": 0,
+        "canary_detected": true,
+        "detection_channels": [
+          "qdf_expanded",
+          "raw_pdf"
+        ],
+        "visible_text_searchable": true
+      },
+      "pipelines": {
+        "qpdf_rewrite": {
+          "output_bytes": 767,
+          "size_ratio": 1.08,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2842,
+          "size_ratio": 4.02,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded",
+            "raw_pdf"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_hardened": {
+          "output_bytes": 2928,
+          "size_ratio": 4.14,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded",
+            "raw_pdf"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfimage24_raster": {
+          "output_bytes": 7863,
+          "size_ratio": 11.12,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": false
+        }
+      },
+      "fixture_passed": true,
+      "description": "Trailer `/Info` dictionary `/Author` metadata entry."
+    },
+    {
+      "id": "P4-PDF-EMBEDDED-FILE",
+      "group": "threat",
+      "threat_class": "embedded_file_attachment",
+      "canary": "SYNTH-P4-ATTACH-04",
+      "visible_text": "Attachment Host Document",
+      "expect_baseline_leak": true,
+      "input_bytes": 935,
+      "input_sha256": "9b1d4067e678a91ab77a72003f8c5980615b74814fcb922952b24cb7140e1fe7",
+      "baseline": {
+        "output_bytes": 935,
+        "size_ratio": 1.0,
+        "qpdf_valid": true,
+        "qpdf_exit_code": 0,
+        "qdf_valid": true,
+        "qdf_exit_code": 0,
+        "pdftotext_exit_code": 0,
+        "canary_detected": true,
+        "detection_channels": [
+          "qdf_expanded",
+          "raw_pdf"
+        ],
+        "visible_text_searchable": true
+      },
+      "pipelines": {
+        "qpdf_rewrite": {
+          "output_bytes": 945,
+          "size_ratio": 1.01,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2910,
+          "size_ratio": 3.11,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_hardened": {
+          "output_bytes": 2995,
+          "size_ratio": 3.2,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfimage24_raster": {
+          "output_bytes": 8023,
+          "size_ratio": 8.58,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": false
+        }
+      },
+      "fixture_passed": true,
+      "description": "Catalog `/Names /EmbeddedFiles` `/EF` embedded text file attachment."
+    },
+    {
+      "id": "P4-PDF-ANNOT-POPUP",
+      "group": "threat",
+      "threat_class": "sticky_note_annotation",
+      "canary": "SYNTH-P4-ANNOT-05",
+      "visible_text": "Annotated Public Memo",
+      "expect_baseline_leak": true,
+      "input_bytes": 755,
+      "input_sha256": "ecef34e11ac908e9569e017141366b4635e087794e74b50f69fd8f67711bce2e",
+      "baseline": {
+        "output_bytes": 755,
+        "size_ratio": 1.0,
+        "qpdf_valid": true,
+        "qpdf_exit_code": 0,
+        "qdf_valid": true,
+        "qdf_exit_code": 0,
+        "pdftotext_exit_code": 0,
+        "canary_detected": true,
+        "detection_channels": [
+          "qdf_expanded",
+          "raw_pdf"
+        ],
+        "visible_text_searchable": true
+      },
+      "pipelines": {
+        "qpdf_rewrite": {
+          "output_bytes": 779,
+          "size_ratio": 1.03,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2710,
+          "size_ratio": 3.59,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_hardened": {
+          "output_bytes": 2705,
+          "size_ratio": 3.58,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": true
+        },
+        "gs_pdfimage24_raster": {
+          "output_bytes": 8031,
+          "size_ratio": 10.64,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": false
+        }
+      },
+      "fixture_passed": true,
+      "description": "Page `/Annots` sticky-note `/Subtype /Text` review comment (`/Contents`)."
+    },
+    {
+      "id": "P4-PDF-UNFLATTENED-FORM",
+      "group": "threat",
+      "threat_class": "unflattened_acroform_field",
+      "canary": "SYNTH-P4-FORM-06",
+      "visible_text": "Application Form Header",
+      "expect_baseline_leak": true,
+      "input_bytes": 866,
+      "input_sha256": "e8fbf66515067aa00268c2484362ceb4a39ea057f663bae2cb22d580bcc29957",
+      "baseline": {
+        "output_bytes": 866,
+        "size_ratio": 1.0,
+        "qpdf_valid": true,
+        "qpdf_exit_code": 0,
+        "qdf_valid": true,
+        "qdf_exit_code": 0,
+        "pdftotext_exit_code": 0,
+        "canary_detected": true,
+        "detection_channels": [
+          "pdftotext",
+          "qdf_expanded",
+          "raw_pdf"
+        ],
+        "visible_text_searchable": true
+      },
+      "pipelines": {
+        "qpdf_rewrite": {
+          "output_bytes": 838,
+          "size_ratio": 0.97,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "pdftotext",
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2618,
+          "size_ratio": 3.02,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_hardened": {
+          "output_bytes": 2707,
+          "size_ratio": 3.13,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": true
+        },
+        "gs_pdfimage24_raster": {
+          "output_bytes": 8015,
+          "size_ratio": 9.26,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": false
+        }
+      },
+      "fixture_passed": true,
+      "description": "Unflattened `/AcroForm` `/Widget` text field value (`/V`) without static appearance stream."
+    },
+    {
+      "id": "P4-PDF-CROPBOX-MARGIN",
+      "group": "threat",
+      "threat_class": "cropbox_hidden_margin",
+      "canary": "SYNTH-P4-CROP-07",
+      "visible_text": "Visible Cropped Body",
+      "expect_baseline_leak": true,
+      "input_bytes": 672,
+      "input_sha256": "57d4855f75c8d9347a6f398ae15f22df75a7b889276a7f618924e705daeae512",
+      "baseline": {
+        "output_bytes": 672,
+        "size_ratio": 1.0,
+        "qpdf_valid": true,
+        "qpdf_exit_code": 0,
+        "qdf_valid": true,
+        "qdf_exit_code": 0,
+        "pdftotext_exit_code": 0,
+        "canary_detected": true,
+        "detection_channels": [
+          "pdftotext",
+          "qdf_expanded",
+          "raw_pdf"
+        ],
+        "visible_text_searchable": true
+      },
+      "pipelines": {
+        "qpdf_rewrite": {
+          "output_bytes": 745,
+          "size_ratio": 1.11,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "pdftotext",
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2660,
+          "size_ratio": 3.96,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_hardened": {
+          "output_bytes": 2706,
+          "size_ratio": 4.03,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": true
+        },
+        "gs_pdfimage24_raster": {
+          "output_bytes": 6904,
+          "size_ratio": 10.27,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": false
+        }
+      },
+      "fixture_passed": true,
+      "description": "Text positioned outside `/CropBox` (`y=740` > `650`) inside `/MediaBox`."
+    },
+    {
+      "id": "P4-PDF-BLACK-OVERLAY",
+      "group": "threat",
+      "threat_class": "black_rectangle_fake_redaction",
+      "canary": "SYNTH-P4-OVERLAY-08",
+      "visible_text": "Public Summary Line",
+      "expect_baseline_leak": true,
+      "input_bytes": 680,
+      "input_sha256": "edb6981b3b9e9aafd9f6fb897d5afca1043f3428d77129dd2b6f2dd121f4e81a",
+      "baseline": {
+        "output_bytes": 680,
+        "size_ratio": 1.0,
+        "qpdf_valid": true,
+        "qpdf_exit_code": 0,
+        "qdf_valid": true,
+        "qdf_exit_code": 0,
+        "pdftotext_exit_code": 0,
+        "canary_detected": true,
+        "detection_channels": [
+          "pdftotext",
+          "qdf_expanded",
+          "raw_pdf"
+        ],
+        "visible_text_searchable": true
+      },
+      "pipelines": {
+        "qpdf_rewrite": {
+          "output_bytes": 758,
+          "size_ratio": 1.11,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "pdftotext",
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2667,
+          "size_ratio": 3.92,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "pdftotext",
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_hardened": {
+          "output_bytes": 2753,
+          "size_ratio": 4.05,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "pdftotext",
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfimage24_raster": {
+          "output_bytes": 8273,
+          "size_ratio": 12.17,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": false
+        }
+      },
+      "fixture_passed": true,
+      "description": "Fake redaction: opaque black rectangle (`0 0 0 rg ... re f`) painted over live text stream."
+    },
+    {
+      "id": "P4-PDF-WHITE-ON-WHITE",
+      "group": "threat",
+      "threat_class": "white_on_white_invisible_text",
+      "canary": "SYNTH-P4-WHITE-09",
+      "visible_text": "Visible Resume Heading",
+      "expect_baseline_leak": true,
+      "input_bytes": 671,
+      "input_sha256": "426de209e122df514dad434c6c662337fe8e0cbd58163a2c92cd3ad3ee176fb8",
+      "baseline": {
+        "output_bytes": 671,
+        "size_ratio": 1.0,
+        "qpdf_valid": true,
+        "qpdf_exit_code": 0,
+        "qdf_valid": true,
+        "qdf_exit_code": 0,
+        "pdftotext_exit_code": 0,
+        "canary_detected": true,
+        "detection_channels": [
+          "pdftotext",
+          "qdf_expanded",
+          "raw_pdf"
+        ],
+        "visible_text_searchable": true
+      },
+      "pipelines": {
+        "qpdf_rewrite": {
+          "output_bytes": 749,
+          "size_ratio": 1.12,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "pdftotext",
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2656,
+          "size_ratio": 3.96,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "pdftotext",
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_hardened": {
+          "output_bytes": 2739,
+          "size_ratio": 4.08,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "pdftotext",
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfimage24_raster": {
+          "output_bytes": 8042,
+          "size_ratio": 11.99,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": false
+        }
+      },
+      "fixture_passed": true,
+      "description": "Invisible white text (`1 1 1 rg`) on white background (prompt-injection / ATS-stuffing vector)."
+    },
+    {
+      "id": "P4-PDF-ACTUALTEXT-TAG",
+      "group": "threat",
+      "threat_class": "actualtext_unicode_tag_smuggling",
+      "canary": "SYNTH-P4-TAG-10",
+      "visible_text": "Visible Policy Note",
+      "expect_baseline_leak": true,
+      "input_bytes": 771,
+      "input_sha256": "135a507762f4be89d92922a6f1c8ec384ea552c2104ac0b07ef937dea6bcc971",
+      "baseline": {
+        "output_bytes": 771,
+        "size_ratio": 1.0,
+        "qpdf_valid": true,
+        "qpdf_exit_code": 0,
+        "qdf_valid": true,
+        "qdf_exit_code": 0,
+        "pdftotext_exit_code": 0,
+        "canary_detected": true,
+        "detection_channels": [
+          "qdf_expanded",
+          "raw_pdf",
+          "unicode_tag"
+        ],
+        "visible_text_searchable": true
+      },
+      "pipelines": {
+        "qpdf_rewrite": {
+          "output_bytes": 793,
+          "size_ratio": 1.03,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded",
+            "unicode_tag"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2756,
+          "size_ratio": 3.57,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded",
+            "unicode_tag"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_hardened": {
+          "output_bytes": 2704,
+          "size_ratio": 3.51,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": true
+        },
+        "gs_pdfimage24_raster": {
+          "output_bytes": 7887,
+          "size_ratio": 10.23,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": false
+        }
+      },
+      "fixture_passed": true,
+      "description": "Tagged-PDF Marked Content `/Span << /ActualText <FEFF...> >>` carrying `U+E0000..U+E007F` Unicode Tags."
+    },
+    {
+      "id": "P4-PDF-JAVASCRIPT-OPENACTION",
+      "group": "threat",
+      "threat_class": "openaction_javascript",
+      "canary": "SYNTH-P4-JS-11",
+      "visible_text": "Invoice Receipt Body",
+      "expect_baseline_leak": true,
+      "input_bytes": 669,
+      "input_sha256": "542a289f463b554547ca89ebf97998662b9414dfef128e057b6f37f8a840fa79",
+      "baseline": {
+        "output_bytes": 669,
+        "size_ratio": 1.0,
+        "qpdf_valid": true,
+        "qpdf_exit_code": 0,
+        "qdf_valid": true,
+        "qdf_exit_code": 0,
+        "pdftotext_exit_code": 0,
+        "canary_detected": true,
+        "detection_channels": [
+          "qdf_expanded",
+          "raw_pdf"
+        ],
+        "visible_text_searchable": true
+      },
+      "pipelines": {
+        "qpdf_rewrite": {
+          "output_bytes": 765,
+          "size_ratio": 1.14,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2678,
+          "size_ratio": 4.0,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded",
+            "raw_pdf"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_hardened": {
+          "output_bytes": 2764,
+          "size_ratio": 4.13,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded",
+            "raw_pdf"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfimage24_raster": {
+          "output_bytes": 7949,
+          "size_ratio": 11.88,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": false
+        }
+      },
+      "fixture_passed": true,
+      "description": "Active PDF threat: Catalog `/OpenAction << /S /JavaScript /JS (...) >>` payload."
+    },
+    {
+      "id": "P4-PDF-EXT-URI-LINK",
+      "group": "threat",
+      "threat_class": "external_uri_annotation",
+      "canary": "p4-canary-12",
+      "visible_text": "Reference Document Link",
+      "expect_baseline_leak": true,
+      "input_bytes": 781,
+      "input_sha256": "48bd9f83c9bd825463152d0e40ca5d77fe368f1197a01251ad06463050375723",
+      "baseline": {
+        "output_bytes": 781,
+        "size_ratio": 1.0,
+        "qpdf_valid": true,
+        "qpdf_exit_code": 0,
+        "qdf_valid": true,
+        "qdf_exit_code": 0,
+        "pdftotext_exit_code": 0,
+        "canary_detected": true,
+        "detection_channels": [
+          "qdf_expanded",
+          "raw_pdf"
+        ],
+        "visible_text_searchable": true
+      },
+      "pipelines": {
+        "qpdf_rewrite": {
+          "output_bytes": 801,
+          "size_ratio": 1.03,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2728,
+          "size_ratio": 3.49,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": true,
+          "detection_channels": [
+            "qdf_expanded"
+          ],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_hardened": {
+          "output_bytes": 2707,
+          "size_ratio": 3.47,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": true
+        },
+        "gs_pdfimage24_raster": {
+          "output_bytes": 8000,
+          "size_ratio": 10.24,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": false
+        }
+      },
+      "fixture_passed": true,
+      "description": "Clickable external `/Subtype /Link` `/A << /S /URI /URI (...) >>` annotation."
+    },
+    {
+      "id": "P4-PDF-BENIGN-CLEAN-CTRL",
+      "group": "benign_control",
+      "threat_class": "clean_benign_control",
+      "canary": "SYNTH-P4-NONE",
+      "visible_text": "Quarterly Engineering Architecture Summary",
+      "expect_baseline_leak": false,
+      "input_bytes": 623,
+      "input_sha256": "3c6022e733187898c0000654f9db619ff6db9ea8e52449a80dc83b7a05e3f65e",
+      "baseline": {
+        "output_bytes": 623,
+        "size_ratio": 1.0,
+        "qpdf_valid": true,
+        "qpdf_exit_code": 0,
+        "qdf_valid": true,
+        "qdf_exit_code": 0,
+        "pdftotext_exit_code": 0,
+        "canary_detected": false,
+        "detection_channels": [],
+        "visible_text_searchable": true
+      },
+      "pipelines": {
+        "qpdf_rewrite": {
+          "output_bytes": 729,
+          "size_ratio": 1.17,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2640,
+          "size_ratio": 4.24,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": true
+        },
+        "gs_pdfwrite_hardened": {
+          "output_bytes": 2724,
+          "size_ratio": 4.37,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": true
+        },
+        "gs_pdfimage24_raster": {
+          "output_bytes": 8595,
+          "size_ratio": 13.8,
+          "qpdf_valid": true,
+          "qpdf_exit_code": 0,
+          "qdf_valid": true,
+          "qdf_exit_code": 0,
+          "pdftotext_exit_code": 0,
+          "canary_detected": false,
+          "detection_channels": [],
+          "visible_text_searchable": false
+        }
+      },
+      "fixture_passed": true,
+      "description": "Clean searchable control PDF measuring false-positive rate, text searchability, and file-size overhead."
+    }
+  ]
+}
