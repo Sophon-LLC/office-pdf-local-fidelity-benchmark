@@ -83,28 +83,60 @@ class PdfSanitizationPipelineStudyTests(unittest.TestCase):
         octal_lit = b"(\\123YNTH-\\\nP4-OCT-77)"
         self.assertTrue(p4._canary_in_bytes(octal_lit, "SYNTH-P4-OCT-77"))
 
-        # Kerning-induced space in pdftotext
-        self.assertTrue(p4._canary_in_pdftotext("Public Summary Line\nSYN TH-P4-OVERLAY-08\n", "SYNTH-P4-OVERLAY-08"))
-        self.assertFalse(p4._canary_in_pdftotext("Public Summary Line\nNo canary here.\n", "SYNTH-P4-OVERLAY-08"))
+        # R2 P1-2: Balanced nested parens inside /JS literal, compact <</Author<hex>>>, BOM-less UTF-16BE CIDFont,
+        # and comment with unmatched '(' between /Kids [ and [(SYN) -250 (TH-...)] TJ
+        nested_js = rb'<< /S /JavaScript /JS (function() { return "\123YNTH-P4-JS-11"; }) >>'
+        self.assertTrue(p4._canary_in_bytes(nested_js, "SYNTH-P4-JS-11"))
 
-        # 2. R1 P1-2: Flate-compressed shadowed incremental revision stream detected via raw zlib scan
-        flate_rev1 = zlib.compress(b"BT /F1 12 Tf 72 720 Td (SYNTH-P4-FLATE-INCR) Tj ET")
-        shadowed_pdf = p4._build_pdf(
+        compact_hex_dict = b"<</Author<53594E5448\n2D50342D494E464F2D3033>>>"
+        self.assertTrue(p4._canary_in_bytes(compact_hex_dict, "SYNTH-P4-INFO-03"))
+
+        bomless_u16_tj = (
+            b"BT [<"
+            + "SYNTH-P4".encode("utf-16-be").hex().encode("ascii")
+            + b"> -200 <"
+            + "-CID-99".encode("utf-16-be").hex().encode("ascii")
+            + b">] TJ ET"
+        )
+        self.assertTrue(p4._canary_in_bytes(bomless_u16_tj, "SYNTH-P4-CID-99"))
+
+        comment_paren_tj_pdf = p4._build_pdf(
             {
                 1: b"<< /Type /Catalog /Pages 2 0 R >>",
                 2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
                 3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
                 4: p4.BASE_FONT,
-                5: p4._stream_obj(flate_rev1, "/Filter /FlateDecode"),
+                5: p4._stream_obj(b"% benign PDF comment (\nBT /F1 12 Tf 72 680 Td [(SYN) -250 (TH-P4-OVERLAY-08)] TJ ET"),
             },
             1,
+        )
+        self.assertTrue(p4._canary_in_bytes(comment_paren_tj_pdf, "SYNTH-P4-OVERLAY-08"))
+
+        # Kerning-induced space in pdftotext
+        self.assertTrue(p4._canary_in_pdftotext("Public Summary Line\nSYN TH-P4-OVERLAY-08\n", "SYNTH-P4-OVERLAY-08"))
+        self.assertFalse(p4._canary_in_pdftotext("Public Summary Line\nNo canary here.\n", "SYNTH-P4-OVERLAY-08"))
+
+        # 2. R1 P1-2 & R2 P1-1: Flate-compressed shadowed incremental revision stream whose Adler-32 ends in 0x0D (\r),
+        # preceded by an /Info string containing "stream\n"
+        flate_rev1_0d = zlib.compress(b"BT /F1 12 Tf 72 100 Td (SYNTH-P4-FLATE-INCR) Tj ET")
+        self.assertEqual(flate_rev1_0d[-1], 0x0D)  # verifies exact 0x0D Adler-32 trailing byte
+        shadowed_pdf = p4._build_pdf(
+            {
+                1: b"<< /Type /Catalog /Pages 3 0 R >>",
+                2: b"<< /Title (Live stream\nReport) >>",
+                3: b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+                4: b"<< /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>",
+                5: p4.BASE_FONT,
+                6: p4._stream_obj(flate_rev1_0d, "/Filter /FlateDecode"),
+            },
+            1,
+            info_obj=2,
             incremental=(
                 {
-                    # Revision 2 overwrites SAME object ID 5 0 obj!
-                    5: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Clean Rev 2) Tj ET"),
+                    6: p4._stream_obj(b"BT /F1 12 Tf 72 720 Td (Clean Rev 2) Tj ET"),
                 },
                 1,
-                None,
+                2,
             ),
         )
         self.assertTrue(p4._canary_in_bytes(shadowed_pdf, "SYNTH-P4-FLATE-INCR", scan_flate_streams=True))
@@ -200,6 +232,14 @@ class PdfSanitizationPipelineStudyTests(unittest.TestCase):
         bad_rep = p4.evaluate_study_summary(bad_entry, committed["environment"])
         self.assertEqual(bad_rep["pipelines"]["qpdf_rewrite"]["threats_purged"], 0)
         self.assertFalse(bad_rep["fixtures"][0]["fixture_passed"])
+
+        # R2 P2-1: evaluate_study_summary normalizes stale fixture_passed=False consistently across fixtures & summary
+        stale_flag = copy.deepcopy(committed["fixtures"])
+        stale_flag[0]["fixture_passed"] = False
+        stale_rep = p4.evaluate_study_summary(stale_flag, committed["environment"])
+        self.assertTrue(stale_rep["fixtures"][0]["fixture_passed"])
+        self.assertEqual(stale_rep["summary"]["fixtures_passed_count"], 13)
+        self.assertTrue(stale_rep["summary"]["verification_passed"])
 
         md = p4.render_sanitization_study_markdown(recomputed)
         self.assertIn("**`11/12 (91.7%)`**", md)

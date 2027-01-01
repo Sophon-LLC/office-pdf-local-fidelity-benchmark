@@ -542,91 +542,127 @@ def _unescape_pdf_literal_bytes(raw: bytes) -> bytes:
     return bytes(out)
 
 
-def _decode_pdf_string_bytes(raw: bytes) -> str:
+def _strip_bom_bytes(raw: bytes) -> bytes:
     if raw.startswith(b"\xfe\xff"):
-        return raw[2:].decode("utf-16-be", errors="ignore")
+        return raw[2:]
     if raw.startswith(b"\xef\xbb\xbf"):
-        return raw[3:].decode("utf-8", errors="ignore")
-    return raw.decode("latin1", errors="ignore")
+        return raw[3:]
+    return raw
 
 
-def _extract_tj_and_string_texts(data: bytes) -> list[str]:
-    """Extract unescaped PDF literal strings, decoded <hex> strings, and concatenated [...] TJ text arrays."""
-    out: list[str] = []
-    # 1. Concatenated [...] TJ arrays (catches kerning-split strings like [(SYN) -250 (TH-P4-OVERLAY-08)] TJ)
-    for m in re.finditer(rb"\[(.*?)\]\s*TJ\b", data, flags=re.DOTALL):
-        body = m.group(1)
-        chunks: list[str] = []
-        i = 0
-        n = len(body)
-        while i < n:
-            b = body[i]
-            if b == 0x28:  # '('
-                depth = 1
-                j = i + 1
-                while j < n and depth > 0:
-                    if body[j] == 0x5C and j + 1 < n:
-                        j += 3 if (body[j + 1] == 0x0D and j + 2 < n and body[j + 2] == 0x0A) else 2
-                        continue
-                    if body[j] == 0x28:
-                        depth += 1
-                    elif body[j] == 0x29:
-                        depth -= 1
-                    j += 1
-                chunks.append(_decode_pdf_string_bytes(_unescape_pdf_literal_bytes(body[i + 1 : j - 1])))
+def _extract_tj_and_string_bytes(data: bytes) -> list[bytes]:
+    """Linear ISO 32000-1 byte tokenizer extracting literal strings, `<hex>` strings, and `[...]` TJ array concatenations."""
+    out: list[bytes] = []
+    array_stack: list[list[bytes]] = []
+    i = 0
+    n = len(data)
+
+    while i < n:
+        b = data[i]
+        # Skip PDF `%...` comments outside strings
+        if b == 0x25:  # '%'
+            while i < n and data[i] not in (0x0A, 0x0D):
+                i += 1
+            continue
+        # Handle `<<` and `>>` dictionary delimiters explicitly so `<</Key<hex>>>` never truncates
+        if b == 0x3C and i + 1 < n and data[i + 1] == 0x3C:
+            i += 2
+            continue
+        if b == 0x3E and i + 1 < n and data[i + 1] == 0x3E:
+            i += 2
+            continue
+        # Balanced PDF literal string `(...)` with backslash escapes & line continuations
+        if b == 0x28:  # '('
+            depth = 1
+            j = i + 1
+            while j < n and depth > 0:
+                c = data[j]
+                if c == 0x5C and j + 1 < n:
+                    j += 3 if (data[j + 1] == 0x0D and j + 2 < n and data[j + 2] == 0x0A) else 2
+                    continue
+                if c == 0x28:
+                    depth += 1
+                elif c == 0x29:
+                    depth -= 1
+                j += 1
+            if depth == 0:
+                decoded = _unescape_pdf_literal_bytes(data[i + 1 : j - 1])
+                if decoded:
+                    out.append(decoded)
+                    if array_stack:
+                        array_stack[-1].append(decoded)
                 i = j
-            elif b == 0x3C and body[i : i + 2] != b"<<":  # '<hex>'
-                end = body.find(b">", i + 1)
-                if end != -1:
-                    hex_clean = re.sub(rb"\s+", b"", body[i + 1 : end])
-                    if hex_clean and re.fullmatch(rb"[0-9A-Fa-f]+", hex_clean):
-                        if len(hex_clean) % 2 == 1:
-                            hex_clean += b"0"
-                        try:
-                            chunks.append(_decode_pdf_string_bytes(bytes.fromhex(hex_clean.decode("ascii"))))
-                        except ValueError:
-                            pass
-                    i = end + 1
-                else:
-                    i += 1
             else:
                 i += 1
-        if chunks:
-            out.append("".join(chunks))
+            continue
+        # PDF `<hex>` string (handles whitespace-wrapped 8-bit ASCII hex, BOM-less UTF-16BE, and `>>>` closers)
+        if b == 0x3C:  # '<'
+            end = data.find(b">", i + 1)
+            if end != -1:
+                inner = data[i + 1 : end]
+                hex_clean = re.sub(rb"\s+", b"", inner)
+                if hex_clean and re.fullmatch(rb"[0-9A-Fa-f]+", hex_clean):
+                    if len(hex_clean) % 2 == 1:
+                        hex_clean += b"0"
+                    try:
+                        decoded = bytes.fromhex(hex_clean.decode("ascii"))
+                        if decoded:
+                            out.append(decoded)
+                            if array_stack:
+                                array_stack[-1].append(decoded)
+                    except ValueError:
+                        pass
+                    i = end + 1
+                    continue
+            i += 1
+            continue
+        # Array boundaries `[` ... `]` for kerning-split `[...] TJ` concatenation
+        if b == 0x5B:  # '['
+            array_stack.append([])
+            i += 1
+            continue
+        if b == 0x5D:  # ']'
+            if array_stack:
+                chunks = array_stack.pop()
+                if len(chunks) >= 2:
+                    joined = b"".join(chunks)
+                    out.append(joined)
+                    stripped_joined = b"".join(_strip_bom_bytes(c) for c in chunks)
+                    if stripped_joined != joined:
+                        out.append(stripped_joined)
+            i += 1
+            continue
+        i += 1
 
-    # 2. Standalone escaped literal strings containing backslashes
-    for m in re.finditer(rb"\(((?:\\.|[^\\()])*)\)", data, flags=re.DOTALL):
-        inner = m.group(1)
-        if b"\\" in inner:
-            out.append(_decode_pdf_string_bytes(_unescape_pdf_literal_bytes(inner)))
-
-    # 3. Standalone <hex> strings (handles whitespace-wrapped 8-bit ASCII hex and UTF-16BE hex)
-    for m in re.finditer(rb"(?<!<)<([0-9A-Fa-f\s]{4,})>(?!>)", data):
-        hex_clean = re.sub(rb"\s+", b"", m.group(1))
-        if len(hex_clean) >= 4:
-            if len(hex_clean) % 2 == 1:
-                hex_clean += b"0"
-            try:
-                raw_hex = bytes.fromhex(hex_clean.decode("ascii"))
-                out.append(_decode_pdf_string_bytes(raw_hex))
-            except ValueError:
-                pass
     return out
 
 
 def _decompress_embedded_streams(data: bytes) -> list[bytes]:
-    """Decompress any Flate/zlib stream payloads directly from raw PDF bytes (catches shadowed prior-revision streams)."""
+    """Decompress Flate/zlib stream payloads anchored to `>> stream` headers without amputating trailing 0x0D bytes."""
     streams: list[bytes] = []
-    for m in re.finditer(rb"\bstream(?:\r\n|\n)(.*?)(?:\r\n|\n)?endstream\b", data, flags=re.DOTALL):
-        payload = m.group(1)
-        if not payload:
+    for m in re.finditer(rb">>\s*stream[ \t]*(?:\r\n|\n)", data):
+        start = m.end()
+        end_m = re.search(rb"endstream(?=$|[\r\n\s/<>(\[\]%])", data[start:])
+        if not end_m:
             continue
-        for wbits in (15, -15):
-            try:
-                streams.append(zlib.decompress(payload, wbits))
+        raw_slice = data[start : start + end_m.start()]
+        if not raw_slice:
+            continue
+        candidates = (raw_slice, raw_slice.rstrip(b"\n"), raw_slice.rstrip(b"\r\n"))
+        decompressed = None
+        for cand in candidates:
+            if not cand:
+                continue
+            for wbits in (15, -15):
+                try:
+                    decompressed = zlib.decompress(cand, wbits)
+                    break
+                except zlib.error:
+                    pass
+            if decompressed is not None:
                 break
-            except zlib.error:
-                pass
+        if decompressed is not None:
+            streams.append(decompressed)
     return streams
 
 
@@ -634,23 +670,32 @@ def _canary_in_single_buffer(data: bytes, canary: str) -> bool:
     if not data:
         return False
     tag_payload = "".join(chr(0xE0000 + ord(c)) for c in canary)
+    canary_utf8 = canary.encode("utf-8")
+    canary_u16 = canary.encode("utf-16-be")
+    tag_utf8 = tag_payload.encode("utf-8")
+    tag_u16 = tag_payload.encode("utf-16-be")
+
     # Direct byte forms: UTF-8, UTF-16BE, Unicode Tag UTF-8 & UTF-16BE
-    if canary.encode("utf-8") in data or canary.encode("utf-16-be") in data:
-        return True
-    if tag_payload.encode("utf-8") in data or tag_payload.encode("utf-16-be") in data:
+    if canary_utf8 in data or canary_u16 in data or tag_utf8 in data or tag_u16 in data:
         return True
 
     upper = data.upper()
-    # Hex forms: 8-bit ASCII hex, UTF-16BE hex, and Unicode Tag UTF-16BE hex
-    ascii_hex = canary.encode("utf-8").hex().upper().encode("ascii")
-    u16_hex = canary.encode("utf-16-be").hex().upper().encode("ascii")
-    tag_u16_hex = tag_payload.encode("utf-16-be").hex().upper().encode("ascii")
-    if ascii_hex in upper or u16_hex in upper or tag_u16_hex in upper:
+    # Direct hex forms: 8-bit ASCII hex, UTF-16BE hex, and Unicode Tag UTF-16BE hex
+    if (
+        canary_utf8.hex().upper().encode("ascii") in upper
+        or canary_u16.hex().upper().encode("ascii") in upper
+        or tag_u16.hex().upper().encode("ascii") in upper
+    ):
         return True
 
-    # Decoded PDF strings, kerning-split [...] TJ arrays, octal-escaped literals, and whitespace-wrapped <hex>
-    for decoded_str in _extract_tj_and_string_texts(data):
-        if canary in decoded_str or tag_payload in decoded_str:
+    # Decoded PDF strings, kerning-split [...] TJ arrays, nested-paren literals, `<hex>>>`, and BOM-less UTF-16BE
+    for decoded_bytes in _extract_tj_and_string_bytes(data):
+        if (
+            canary_utf8 in decoded_bytes
+            or canary_u16 in decoded_bytes
+            or tag_utf8 in decoded_bytes
+            or tag_u16 in decoded_bytes
+        ):
             return True
     return False
 
@@ -700,7 +745,13 @@ def _inspect_pdf_file(
     qdf_valid = qdf_proc.returncode == 0 and qdf_path.is_file()
     qdf_bytes = qdf_path.read_bytes() if qdf_valid else b""
 
-    txt_proc = subprocess.run([pdftotext_bin, str(pdf_path), "-"], capture_output=True, text=True, timeout=30)
+    txt_proc = subprocess.run(
+        [pdftotext_bin, "-enc", "UTF-8", str(pdf_path), "-"],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+    )
     extracted = txt_proc.stdout if txt_proc.returncode == 0 else ""
 
     tag_chars = [ch for ch in extracted if 0xE0000 <= ord(ch) <= 0xE007F]
@@ -849,7 +900,7 @@ def evaluate_study_summary(fixtures: list[dict], environment: dict[str, str]) ->
     baseline_control_clean = sum(
         1 for f in controls if isinstance(f.get("baseline"), dict) and f["baseline"].get("canary_detected") is False
     )
-    fixtures_passed_count = sum(1 for f in fixtures if _fixture_internally_passes(f, require_flag_true=True))
+    fixtures_passed_count = sum(1 for f in normalized_fixtures if _fixture_internally_passes(f, require_flag_true=True))
 
     pipeline_summaries: dict[str, dict] = {}
     for pid, label, cmd_prefix, expect_searchable, desc in PIPELINE_SPECS:
