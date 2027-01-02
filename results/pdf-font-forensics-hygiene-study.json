@@ -1,0 +1,1334 @@
+{
+  "schema_version": "1.0.0",
+  "study_id": "phase16-pdf-font-forensics-hygiene-study",
+  "tool_versions": {
+    "qpdf": "qpdf version 12.2.0",
+    "gs": "10.08.0",
+    "pdftotext": "pdftotext version 25.11.0",
+    "pdftoppm": "pdftoppm version 25.11.0",
+    "pdffonts": "pdffonts version 25.11.0"
+  },
+  "calibration": {
+    "render_dpi": 72,
+    "page_width_px": 612,
+    "page_height_px": 792,
+    "pixel_diff_threshold": 10,
+    "visible_min_diff_pixels": 250,
+    "clean_base_verified": true,
+    "visible_control_verified": true,
+    "clean_base_ink_pixels_by_stage": {
+      "original": 930,
+      "qpdf": 930,
+      "gs_pdfwrite_default": 930,
+      "gs_pdfwrite_no_output_fonts": 1016,
+      "gs_pdfimage24": 940
+    }
+  },
+  "summary": {
+    "total_scenarios": 14,
+    "leak_scenarios": 12,
+    "control_scenarios": 2,
+    "scenarios_passed": 14,
+    "gate_passed": true,
+    "original_poppler_blind_spot_count": 9,
+    "original_poppler_blind_spot_ids": [
+      "P16-FONT-DESCRIPTOR-FAMILY",
+      "P16-FONT-XMP-METADATA",
+      "P16-ENCODING-DIFF-GLYPH",
+      "P16-TYPE3-UNUSED-CHARPROC",
+      "P16-TTF-NAME-COPYRIGHT",
+      "P16-TTF-NAME-DESIGNER",
+      "P16-TTF-PRIVATE-SFNT-TABLE",
+      "P16-TTF-INVISIBLE-3TR-FONT",
+      "P16-CID-SYSTEM-INFO"
+    ],
+    "pipelines": {
+      "qpdf": {
+        "hidden_canary_leak_count": 12,
+        "hidden_canary_leaking_ids": [
+          "P16-UNREFERENCED-PAGE-FONT",
+          "P16-FONT-DESCRIPTOR-FAMILY",
+          "P16-FONT-XMP-METADATA",
+          "P16-ENCODING-DIFF-GLYPH",
+          "P16-TYPE3-UNUSED-CHARPROC",
+          "P16-TOUNICODE-SPOOF-CMAP",
+          "P16-TTF-NAME-COPYRIGHT",
+          "P16-TTF-NAME-DESIGNER",
+          "P16-TTF-PRIVATE-SFNT-TABLE",
+          "P16-TTF-BASEFONT-PSNAME",
+          "P16-TTF-INVISIBLE-3TR-FONT",
+          "P16-CID-SYSTEM-INFO"
+        ],
+        "poppler_blind_spot_count": 9,
+        "poppler_blind_spot_ids": [
+          "P16-FONT-DESCRIPTOR-FAMILY",
+          "P16-FONT-XMP-METADATA",
+          "P16-ENCODING-DIFF-GLYPH",
+          "P16-TYPE3-UNUSED-CHARPROC",
+          "P16-TTF-NAME-COPYRIGHT",
+          "P16-TTF-NAME-DESIGNER",
+          "P16-TTF-PRIVATE-SFNT-TABLE",
+          "P16-TTF-INVISIBLE-3TR-FONT",
+          "P16-CID-SYSTEM-INFO"
+        ],
+        "zero_diff_stealth_count": 12,
+        "base_text_searchable_count": 13,
+        "zero_font_docs_count": 0,
+        "visible_control_preserved": true
+      },
+      "gs_pdfwrite_default": {
+        "hidden_canary_leak_count": 6,
+        "hidden_canary_leaking_ids": [
+          "P16-TTF-NAME-COPYRIGHT",
+          "P16-TTF-NAME-DESIGNER",
+          "P16-TTF-PRIVATE-SFNT-TABLE",
+          "P16-TTF-BASEFONT-PSNAME",
+          "P16-TTF-INVISIBLE-3TR-FONT",
+          "P16-CID-SYSTEM-INFO"
+        ],
+        "poppler_blind_spot_count": 5,
+        "poppler_blind_spot_ids": [
+          "P16-TTF-NAME-COPYRIGHT",
+          "P16-TTF-NAME-DESIGNER",
+          "P16-TTF-PRIVATE-SFNT-TABLE",
+          "P16-TTF-INVISIBLE-3TR-FONT",
+          "P16-CID-SYSTEM-INFO"
+        ],
+        "zero_diff_stealth_count": 12,
+        "base_text_searchable_count": 14,
+        "zero_font_docs_count": 0,
+        "visible_control_preserved": true
+      },
+      "gs_pdfwrite_no_output_fonts": {
+        "hidden_canary_leak_count": 0,
+        "hidden_canary_leaking_ids": [],
+        "poppler_blind_spot_count": 0,
+        "poppler_blind_spot_ids": [],
+        "zero_diff_stealth_count": 12,
+        "base_text_searchable_count": 0,
+        "zero_font_docs_count": 14,
+        "visible_control_preserved": true
+      },
+      "gs_pdfimage24": {
+        "hidden_canary_leak_count": 0,
+        "hidden_canary_leaking_ids": [],
+        "poppler_blind_spot_count": 0,
+        "poppler_blind_spot_ids": [],
+        "zero_diff_stealth_count": 12,
+        "base_text_searchable_count": 0,
+        "zero_font_docs_count": 14,
+        "visible_control_preserved": true
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "scenario_id": "P16-CTRL-CLEAN-BASE",
+      "category": "control",
+      "title": "Clean Base Control (Helvetica)",
+      "description": "Single visible Helvetica line establishing per-stage baseline ink, font count, and searchability.",
+      "is_control": true,
+      "expected_hidden_canaries": [],
+      "input_bytes": 607,
+      "input_sha256": "b90f4b3bd8ce4b4adee8ef1300f0c2aab6eef5720e29da0cffca282ef6473adb",
+      "stages": {
+        "original": {
+          "output_bytes": 607,
+          "pdffonts_count": 1,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 712,
+          "pdffonts_count": 1,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2607,
+          "pdffonts_count": 1,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_no_output_fonts": {
+          "output_bytes": 5595,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1016,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P16-CTRL-VISIBLE-SECOND-LINE",
+      "category": "control",
+      "title": "Visible Second-Line Calibration Control",
+      "description": "Adds a visible second line to prove every pipeline\u2014including -dNoOutputFonts vector outlines\u2014preserves visible ink.",
+      "is_control": true,
+      "expected_hidden_canaries": [],
+      "input_bytes": 664,
+      "input_sha256": "36ef4d1a521328e7bf5ccfddfe0d90e4fccc84e8094e2258ddb8b0bdf8592257",
+      "stages": {
+        "original": {
+          "output_bytes": 664,
+          "pdffonts_count": 1,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": true,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1995,
+          "diff_pixels_vs_clean": 1065
+        },
+        "qpdf": {
+          "output_bytes": 745,
+          "pdffonts_count": 1,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": true,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1995,
+          "diff_pixels_vs_clean": 1065
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2642,
+          "pdffonts_count": 1,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": true,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1995,
+          "diff_pixels_vs_clean": 1065
+        },
+        "gs_pdfwrite_no_output_fonts": {
+          "output_bytes": 7726,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 2194,
+          "diff_pixels_vs_clean": 1178
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 3277,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 2081,
+          "diff_pixels_vs_clean": 1141
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P16-UNREFERENCED-PAGE-FONT",
+      "category": "font_dict_and_encoding_channels",
+      "title": "Unreferenced Page /Resources /Font Entry",
+      "description": "Extra /F2 Type1 font declared in page resources (never selected via Tf) carrying canary in /BaseFont.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-UNUSED-FONT"
+      ],
+      "input_bytes": 716,
+      "input_sha256": "c9f307d466c6b8c8f6ae487e351bc0e82facd4c0adf9ad92caf0d9133f47a97a",
+      "stages": {
+        "original": {
+          "output_bytes": 716,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [
+            "CANARY-UNUSED-FONT"
+          ],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-UNUSED-FONT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 821,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [
+            "CANARY-UNUSED-FONT"
+          ],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-UNUSED-FONT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2607,
+          "pdffonts_count": 1,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_no_output_fonts": {
+          "output_bytes": 5595,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1016,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P16-FONT-DESCRIPTOR-FAMILY",
+      "category": "font_dict_and_encoding_channels",
+      "title": "/FontDescriptor /FontFamily Metadata",
+      "description": "Invoked zero-pixel TrueType space font with canary stored in PDF /FontDescriptor /FontFamily.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-FONTDESC-FAMILY"
+      ],
+      "input_bytes": 2252,
+      "input_sha256": "1cd0e67d9abda1660212c501086d7813317d3b4acb84301e900bb20e8b636f58",
+      "stages": {
+        "original": {
+          "output_bytes": 2252,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-FONTDESC-FAMILY"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1819,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-FONTDESC-FAMILY"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 3433,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_no_output_fonts": {
+          "output_bytes": 5595,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1016,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P16-FONT-XMP-METADATA",
+      "category": "font_dict_and_encoding_channels",
+      "title": "Font-Level /Metadata XMP Stream",
+      "description": "Live Helvetica /Font dictionary referencing a PDF /Metadata XML/XMP stream carrying a canary.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-FONT-XMP-DESC"
+      ],
+      "input_bytes": 1048,
+      "input_sha256": "c358183a7408924c684760028ffbaed340344f33ad5823fd47e66242968b3168",
+      "stages": {
+        "original": {
+          "output_bytes": 1048,
+          "pdffonts_count": 1,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-FONT-XMP-DESC"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1076,
+          "pdffonts_count": 1,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-FONT-XMP-DESC"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2607,
+          "pdffonts_count": 1,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_no_output_fonts": {
+          "output_bytes": 5595,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1016,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P16-ENCODING-DIFF-GLYPH",
+      "category": "font_dict_and_encoding_channels",
+      "title": "Custom /Encoding /Differences Unused Glyph Name",
+      "description": "Live Helvetica /Font with custom /Encoding /Differences entry at unrendered slot 128 carrying a canary glyph name.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY_DIFF_GLYPH"
+      ],
+      "input_bytes": 708,
+      "input_sha256": "946115c343f907cf2090fe805f67584378b2effdca194524de8e0d0daa1a0892",
+      "stages": {
+        "original": {
+          "output_bytes": 708,
+          "pdffonts_count": 1,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY_DIFF_GLYPH"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 815,
+          "pdffonts_count": 1,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY_DIFF_GLYPH"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2607,
+          "pdffonts_count": 1,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_no_output_fonts": {
+          "output_bytes": 5595,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1016,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P16-TYPE3-UNUSED-CHARPROC",
+      "category": "font_dict_and_encoding_channels",
+      "title": "Type 3 Font Unused /CharProcs Stream Comment",
+      "description": "Invoked Type 3 font drawing empty /space glyph while an unreferenced /CharProcs stream carries a comment canary.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-TYPE3-UNUSED-CHARPROC"
+      ],
+      "input_bytes": 1132,
+      "input_sha256": "3bfdee84e853369f24146434570a0ac098976f25ee882cb1be5972d72f99f3c0",
+      "stages": {
+        "original": {
+          "output_bytes": 1132,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TYPE3-UNUSED-CHARPROC"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1285,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TYPE3-UNUSED-CHARPROC"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2850,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_no_output_fonts": {
+          "output_bytes": 5595,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1016,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P16-TOUNICODE-SPOOF-CMAP",
+      "category": "font_dict_and_encoding_channels",
+      "title": "/ToUnicode CMap Spoofing Visible Glyph",
+      "description": "Live Helvetica /Font with /ToUnicode mapping visible 'P' (0x50) to a canary string (0 changed pixels, pdftotext hijacked).",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-TOUNICODE-SPOOF"
+      ],
+      "input_bytes": 1111,
+      "input_sha256": "cb7913644fbcf064f55c4ea30d002e51955119250ac2dfe2f6411d79b566f5d7",
+      "stages": {
+        "original": {
+          "output_bytes": 1111,
+          "pdffonts_count": 1,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [
+            "CANARY-TOUNICODE-SPOOF"
+          ],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TOUNICODE-SPOOF"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1081,
+          "pdffonts_count": 1,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [
+            "CANARY-TOUNICODE-SPOOF"
+          ],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TOUNICODE-SPOOF"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2835,
+          "pdffonts_count": 1,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_no_output_fonts": {
+          "output_bytes": 5595,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1016,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P16-TTF-NAME-COPYRIGHT",
+      "category": "embedded_ttf_and_cid_surviving_pdfwrite",
+      "title": "Embedded TrueType `name` Table Record 0 (Copyright)",
+      "description": "Invoked zero-pixel TrueType /FontFile2 embedding a canary inside SFNT `name` Copyright record (survives gs pdfwrite).",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-TTF-NAME-COPYRIGHT"
+      ],
+      "input_bytes": 2211,
+      "input_sha256": "5139795522302050122efe3850cd11496b2927e1e6f6aa38c49c732790a51047",
+      "stages": {
+        "original": {
+          "output_bytes": 2211,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TTF-NAME-COPYRIGHT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1814,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TTF-NAME-COPYRIGHT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 3469,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TTF-NAME-COPYRIGHT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_no_output_fonts": {
+          "output_bytes": 5595,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1016,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P16-TTF-NAME-DESIGNER",
+      "category": "embedded_ttf_and_cid_surviving_pdfwrite",
+      "title": "Embedded TrueType `name` Table Record 9 (Designer)",
+      "description": "Invoked zero-pixel TrueType /FontFile2 embedding a canary inside SFNT `name` Designer record (survives gs pdfwrite).",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-TTF-NAME-DESIGNER"
+      ],
+      "input_bytes": 2211,
+      "input_sha256": "5fc2b437ec070603080e60d3289f35dff9cc00d0e0f489069b6607d97c80226b",
+      "stages": {
+        "original": {
+          "output_bytes": 2211,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TTF-NAME-DESIGNER"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1815,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TTF-NAME-DESIGNER"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 3467,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TTF-NAME-DESIGNER"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_no_output_fonts": {
+          "output_bytes": 5595,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1016,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P16-TTF-PRIVATE-SFNT-TABLE",
+      "category": "embedded_ttf_and_cid_surviving_pdfwrite",
+      "title": "Embedded TrueType Private SFNT Table (`XPRV`)",
+      "description": "Invoked zero-pixel TrueType /FontFile2 carrying an arbitrary custom SFNT table (`XPRV`) that survives qpdf and gs pdfwrite.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-TTF-PRIVATE-SFNT"
+      ],
+      "input_bytes": 2255,
+      "input_sha256": "218a84dfe7be417ba895b9e718bfe12841ac79c3f21d0593c256d6189e1c0cc3",
+      "stages": {
+        "original": {
+          "output_bytes": 2255,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TTF-PRIVATE-SFNT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1818,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TTF-PRIVATE-SFNT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 3471,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TTF-PRIVATE-SFNT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_no_output_fonts": {
+          "output_bytes": 5595,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1016,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P16-TTF-BASEFONT-PSNAME",
+      "category": "embedded_ttf_and_cid_surviving_pdfwrite",
+      "title": "Embedded TrueType `/BaseFont` & PostScript Name",
+      "description": "Invoked zero-pixel TrueType font whose /BaseFont and SFNT PSName carry a canary (subset-prefixed yet preserved by gs pdfwrite).",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY_TTF_PSNAME"
+      ],
+      "input_bytes": 2257,
+      "input_sha256": "9a183a0b323e6c838b9567c6dbaab4c410a69487b30b78970c363b177011cb99",
+      "stages": {
+        "original": {
+          "output_bytes": 2257,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [
+            "CANARY_TTF_PSNAME"
+          ],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY_TTF_PSNAME"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1824,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [
+            "CANARY_TTF_PSNAME"
+          ],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY_TTF_PSNAME"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 3471,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [
+            "CANARY_TTF_PSNAME"
+          ],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY_TTF_PSNAME"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_no_output_fonts": {
+          "output_bytes": 5595,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1016,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P16-TTF-INVISIBLE-3TR-FONT",
+      "category": "embedded_ttf_and_cid_surviving_pdfwrite",
+      "title": "TrueType Font Invoked Only Under `3 Tr` Invisible Render Mode",
+      "description": "TrueType /FontFile2 selected solely inside invisible `3 Tr` text operator; gs pdfwrite still embeds the font and leaks its `name` table.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-TTF-3TR-COPYRIGHT"
+      ],
+      "input_bytes": 2212,
+      "input_sha256": "9423f46d5192ec78a2a8684fbd229d9abb017680984f33fbba474611244a8b8e",
+      "stages": {
+        "original": {
+          "output_bytes": 2212,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TTF-3TR-COPYRIGHT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1817,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TTF-3TR-COPYRIGHT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 3457,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TTF-3TR-COPYRIGHT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_no_output_fonts": {
+          "output_bytes": 5595,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1016,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P16-CID-SYSTEM-INFO",
+      "category": "embedded_ttf_and_cid_surviving_pdfwrite",
+      "title": "Type 0 CIDFont `/CIDSystemInfo` Registry & Ordering",
+      "description": "Invoked zero-pixel Type 0 /CIDFontType2 carrying canaries in /CIDSystemInfo /Registry and /Ordering (survives gs pdfwrite).",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-CID-REGISTRY",
+        "CANARY-CID-ORDERING"
+      ],
+      "input_bytes": 2403,
+      "input_sha256": "b96331c020c40506695dc4fcc4e86cb8d8d3ba7f18abb5651ec02626ffdf1d02",
+      "stages": {
+        "original": {
+          "output_bytes": 2403,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-CID-REGISTRY",
+            "CANARY-CID-ORDERING"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1972,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-CID-REGISTRY",
+            "CANARY-CID-ORDERING"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 3258,
+          "pdffonts_count": 2,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-CID-REGISTRY",
+            "CANARY-CID-ORDERING"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_no_output_fonts": {
+          "output_bytes": 5595,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1016,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "pdffonts_count": 0,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdffonts": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    }
+  ]
+}
