@@ -76,7 +76,7 @@ def build_minimal_icc_rgb(
     dmnd: str = "Synthetic Neutral Manufacturer",
     extra_tags: dict[bytes, bytes] | None = None,
 ) -> bytes:
-    """Build a deterministic, spec-valid ICC v2.1.0 RGB monitor profile (ISO 15076-1)."""
+    """Build a deterministic, spec-valid ICC.1:1998-09 / ICC v2.1.0 RGB monitor profile."""
 
     def _pad4(b: bytes) -> bytes:
         return b + b"\x00" * ((4 - len(b) % 4) % 4)
@@ -505,19 +505,22 @@ def count_ink_and_diff_pixels(
 
 
 def _raw_contains_token(pdf_bytes: bytes, token: str) -> bool:
-    """Detect token across raw ASCII, UTF-16BE/LE, normalized <hex> strings, and Flate streams."""
+    """Detect token across raw ASCII, UTF-16BE/LE, byte-decoded <hex> strings, and Flate streams."""
     ascii_b = token.encode("ascii")
     utf16be_b = token.encode("utf-16-be")
     utf16le_b = token.encode("utf-16-le")
-    ascii_hex = ascii_b.hex().upper().encode("ascii")
-    utf16be_hex = utf16be_b.hex().upper().encode("ascii")
 
     def _scan_blob(blob: bytes) -> bool:
         if ascii_b in blob or utf16be_b in blob or utf16le_b in blob:
             return True
         for m in _HEX_TOKEN_RE.finditer(blob):
-            cleaned = re.sub(rb"[ \t\r\n\x0c]+", b"", m.group(1)).upper()
-            if ascii_hex in cleaned or utf16be_hex in cleaned:
+            cleaned = re.sub(rb"[ \t\r\n\x0c]+", b"", m.group(1))
+            if not cleaned:
+                continue
+            if len(cleaned) % 2 == 1:
+                cleaned += b"0"
+            decoded = bytes.fromhex(cleaned.decode("ascii"))
+            if ascii_b in decoded or utf16be_b in decoded or utf16le_b in decoded:
                 return True
         return False
 
@@ -766,6 +769,8 @@ def _evaluate_scenario_gate(
                 failures.append(f"{sid}.{st_name}: visible_control_text_extracted expected {expected_txt}")
             if st["diff_pixels_vs_clean"] < VISIBLE_MIN_DIFF_PIXELS:
                 failures.append(f"{sid}.{st_name}: visible control diff_pixels_vs_clean too low")
+            if st["ink_pixels"] <= 0:
+                failures.append(f"{sid}.{st_name}: visible control ink_pixels must be > 0")
             if clean_base_ink is not None and st["ink_pixels"] <= clean_base_ink[st_name]:
                 failures.append(
                     f"{sid}.{st_name}: visible control ink_pixels ({st['ink_pixels']}) must exceed clean base ({clean_base_ink[st_name]})"
@@ -811,12 +816,12 @@ def _evaluate_scenario_gate(
         if st["hidden_canary_leaked"] is not should_leak:
             failures.append(f"{sid}.{st_name}: hidden_canary_leaked expected {should_leak}")
 
-        expected_raw = sorted(spec.expected_hidden_canaries) if should_leak else []
-        if sorted(st["canary_tokens_in_raw_or_streams"]) != expected_raw:
+        expected_raw = list(spec.expected_hidden_canaries) if should_leak else []
+        if st["canary_tokens_in_raw_or_streams"] != expected_raw:
             failures.append(f"{sid}.{st_name}: raw canary mismatch: got {st['canary_tokens_in_raw_or_streams']}")
 
-        expected_pt = sorted(spec.expected_hidden_canaries) if (should_leak and in_pdftotext) else []
-        if sorted(st["canary_tokens_in_pdftotext"]) != expected_pt:
+        expected_pt = list(spec.expected_hidden_canaries) if (should_leak and in_pdftotext) else []
+        if st["canary_tokens_in_pdftotext"] != expected_pt:
             failures.append(f"{sid}.{st_name}: pdftotext canary mismatch: got {st['canary_tokens_in_pdftotext']}")
 
         if st["canary_tokens_in_pdfinfo"]:
@@ -990,17 +995,19 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         for sc in report["scenarios"]
         if (not sc["is_control"]) and sc["stages"]["gs_pdfwrite_default"]["hidden_canary_leaked"]
     }
-    gs_def_has_icc = any(i.startswith("P17-ICC-") and i not in ("P17-ICC-STREAM-XMP", "P17-ICC-WHITE-ON-WHITE-TEXT") for i in gs_def_ids)
-    gs_def_has_spot_or_idx = any(
-        i in ("P17-SEPARATION-SPOT-COLORANT", "P17-DEVICEN-COLORANT-NAMES", "P17-INDEXED-PALETTE-LUT") for i in gs_def_ids
+    gs_def_has_icc = any(
+        i.startswith("P17-ICC-") and i not in ("P17-ICC-STREAM-XMP", "P17-ICC-WHITE-ON-WHITE-TEXT") for i in gs_def_ids
     )
+    gs_def_has_spot = any(i in ("P17-SEPARATION-SPOT-COLORANT", "P17-DEVICEN-COLORANT-NAMES") for i in gs_def_ids)
+    gs_def_has_indexed = "P17-INDEXED-PALETTE-LUT" in gs_def_ids
     gs_def_has_white = "P17-ICC-WHITE-ON-WHITE-TEXT" in gs_def_ids
     if gs_def_c == 0:
         gs_def_heading = "Default Ghostscript `pdfwrite` Purges All Color-Space & ICC Channels"
     elif (
         gs_def_cats == {"active_icc_binary_profile_tags", "spot_indexed_and_white_text_surviving_srgb"}
         and gs_def_has_icc
-        and gs_def_has_spot_or_idx
+        and gs_def_has_spot
+        and gs_def_has_indexed
         and gs_def_has_white
     ):
         gs_def_heading = (
@@ -1014,16 +1021,26 @@ def render_markdown_report(report: dict[str, Any]) -> str:
 
     srgb_c = p_gs_srgb["hidden_canary_leak_count"]
     srgb_ids = p_gs_srgb["hidden_canary_leaking_ids"]
+    srgb_cats = {
+        sc["category"]
+        for sc in report["scenarios"]
+        if (not sc["is_control"]) and sc["stages"]["gs_pdfwrite_srgb"]["hidden_canary_leaked"]
+    }
     icc_bin_scenarios = [sc for sc in report["scenarios"] if sc["category"] == "active_icc_binary_profile_tags"]
     srgb_icc_leaks = sum(1 for sc in icc_bin_scenarios if sc["stages"]["gs_pdfwrite_srgb"]["hidden_canary_leaked"])
     srgb_purged_icc = len(icc_bin_scenarios) > 0 and srgb_icc_leaks == 0
-    srgb_has_spot_or_idx = any(
-        i in ("P17-SEPARATION-SPOT-COLORANT", "P17-DEVICEN-COLORANT-NAMES", "P17-INDEXED-PALETTE-LUT") for i in srgb_ids
-    )
+    srgb_has_spot = any(i in ("P17-SEPARATION-SPOT-COLORANT", "P17-DEVICEN-COLORANT-NAMES") for i in srgb_ids)
+    srgb_has_indexed = "P17-INDEXED-PALETTE-LUT" in srgb_ids
     srgb_has_white = "P17-ICC-WHITE-ON-WHITE-TEXT" in srgb_ids
     if srgb_c == 0:
         srgb_heading = "Ghostscript `sRGB` Color Conversion Purges All Color-Space & ICC Channels"
-    elif srgb_purged_icc and srgb_has_spot_or_idx and srgb_has_white:
+    elif (
+        srgb_purged_icc
+        and srgb_cats == {"spot_indexed_and_white_text_surviving_srgb"}
+        and srgb_has_spot
+        and srgb_has_indexed
+        and srgb_has_white
+    ):
         srgb_heading = (
             f"Ghostscript `sRGB` Conversion Strips Active ICC Profiles Yet Retains `{srgb_c}/{leak_n}` Spot/Indexed & White-Text Leaks"
         )

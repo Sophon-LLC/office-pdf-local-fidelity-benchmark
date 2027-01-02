@@ -24,7 +24,7 @@ class TestPhase17PdfColorspaceIccHygiene(unittest.TestCase):
             dmnd="CANARY-ICC-CHECK-DMND",
             extra_tags={b"xPRV": b"text\x00\x00\x00\x00CANARY-ICC-PRIV\x00"},
         )
-        # Validate ISO 15076-1 / ICC v2.1.0 128-byte header
+        # Validate ICC.1:1998-09 / ICC v2.1.0 128-byte header
         self.assertGreaterEqual(len(icc), 132)
         self.assertEqual(len(icc) % 4, 0)
         size, cmm, version, dev_cls, color_sp, pcs = struct.unpack_from(">I4sI4s4s4s", icc, 0)
@@ -100,6 +100,11 @@ class TestPhase17PdfColorspaceIccHygiene(unittest.TestCase):
         self.assertTrue(p17._raw_contains_token(tok.encode("utf-16-le"), tok))
         hex_lut = b"<000000ffffff" + tok.encode("ascii").hex().lower().encode("ascii") + b">"
         self.assertTrue(p17._raw_contains_token(hex_lut, tok))
+        # R1 P2-01: nibble-shifted hex must NOT false-positive, while UTF-16LE hex IS caught
+        shifted_hex = b"<0" + tok.encode("ascii").hex().encode("ascii") + b">"
+        self.assertFalse(p17._raw_contains_token(shifted_hex, tok))
+        utf16le_hex = b"<" + tok.encode("utf-16-le").hex().encode("ascii") + b">"
+        self.assertTrue(p17._raw_contains_token(utf16le_hex, tok))
         comp = zlib.compress(b"BT (CANARY-INDEXED-LUT) Tj ET")
         decoy = b"1 0 obj (stream\n decoy) endobj\n2 0 obj << /Filter /FlateDecode >> stream\n" + comp + b"endstream"
         self.assertTrue(p17._raw_contains_token(decoy, tok))
@@ -140,17 +145,41 @@ class TestPhase17PdfColorspaceIccHygiene(unittest.TestCase):
         self.assertIn("Ghostscript `sRGB` Color Conversion Purges All Color-Space & ICC Channels", md_zero)
         self.assertNotIn("only full rasterization", md_zero)
 
-        # Non-conjunctive check: if only white text + ICC leak on gs_pdfwrite_default (no spot/indexed), omit Spot/Indexed claim
-        mut_no_spot = copy.deepcopy(mut_zero)
-        for idx, tok in ((7, "CANARY-ICC-DESC-MONITOR"), (14, "CANARY-ICC-WHITE-TEXT")):
-            st = mut_no_spot["scenarios"][idx]["stages"]["gs_pdfwrite_default"]
-            st["hidden_canary_leaked"] = True
-            st["canary_tokens_in_raw_or_streams"] = [tok]
-            st["poppler_blind_spot"] = idx == 7
-        mut_no_spot["summary"] = p17.compute_summary(mut_no_spot["scenarios"])
-        md_no_spot = p17.render_markdown_report(mut_no_spot)
-        self.assertIn("Retains `2/13` Color-Space/ICC Leak(s)", md_no_spot)
-        self.assertNotIn("Spot/Indexed & White-Text", md_no_spot)
+        # Non-conjunctive & category-exclusivity regressions (R1 P1-01):
+        # 1) Spot-only (no Indexed) on gs_pdfwrite_default must NOT emit "Spot/Indexed"
+        mut_spot_only = copy.deepcopy(report)
+        for idx in (12, 13):  # drop DeviceN & Indexed LUT
+            st = mut_spot_only["scenarios"][idx]["stages"]["gs_pdfwrite_default"]
+            st["hidden_canary_leaked"] = False
+            st["canary_tokens_in_raw_or_streams"] = []
+            st["poppler_blind_spot"] = False
+        mut_spot_only["summary"] = p17.compute_summary(mut_spot_only["scenarios"])
+        md_spot_only = p17.render_markdown_report(mut_spot_only)
+        self.assertIn("Default Ghostscript `pdfwrite` Retains `6/13` Color-Space/ICC Leak(s)", md_spot_only)
+        self.assertNotIn("Active ICC Binary, Spot/Indexed & White-Text", md_spot_only)
+
+        # 2) Cat-1 + Cat-3 mixed leak on gs_pdfwrite_srgb must NOT emit "Spot/Indexed & White-Text Leaks"
+        mut_srgb_mixed = copy.deepcopy(report)
+        st_cat1 = mut_srgb_mixed["scenarios"][2]["stages"]["gs_pdfwrite_srgb"]
+        st_cat1["hidden_canary_leaked"] = True
+        st_cat1["canary_tokens_in_raw_or_streams"] = ["CANARY-UNUSED-ICC-RESOURCE"]
+        st_cat1["poppler_blind_spot"] = True
+        mut_srgb_mixed["summary"] = p17.compute_summary(mut_srgb_mixed["scenarios"])
+        md_srgb_mixed = p17.render_markdown_report(mut_srgb_mixed)
+        self.assertIn("Ghostscript `sRGB` Conversion Strips Active ICC Profiles Yet Retains `5/13` Leak(s)", md_srgb_mixed)
+        self.assertNotIn("`sRGB` Conversion Strips Active ICC Profiles Yet Retains `5/13` Spot/Indexed", md_srgb_mixed)
+
+        # 3) Indexed-only (no Spot) on gs_pdfwrite_srgb must NOT emit "Spot/Indexed"
+        mut_idx_only = copy.deepcopy(report)
+        for idx in (11, 12):  # drop Separation Spot & DeviceN
+            st = mut_idx_only["scenarios"][idx]["stages"]["gs_pdfwrite_srgb"]
+            st["hidden_canary_leaked"] = False
+            st["canary_tokens_in_raw_or_streams"] = []
+            st["poppler_blind_spot"] = False
+        mut_idx_only["summary"] = p17.compute_summary(mut_idx_only["scenarios"])
+        md_idx_only = p17.render_markdown_report(mut_idx_only)
+        self.assertIn("Ghostscript `sRGB` Conversion Strips Active ICC Profiles Yet Retains `2/13` Leak(s)", md_idx_only)
+        self.assertNotIn("`sRGB` Conversion Strips Active ICC Profiles Yet Retains `2/13` Spot/Indexed", md_idx_only)
 
         # Standalone compute_summary mirrors visible-control blank-page guard and fails closed without clean base
         blank_vis = copy.deepcopy(report["scenarios"])
@@ -205,11 +234,21 @@ class TestPhase17PdfColorspaceIccHygiene(unittest.TestCase):
         self.assertFalse(ok)
         self.assertFalse(p17.compute_summary(m["scenarios"])["pipelines"]["gs_pdfimage24"]["visible_control_preserved"])
 
-        # 6. Blank visible control page (ink_pixels == 0)
+        # 6. Blank visible control page (ink_pixels == 0) rejected by both standalone gate & verify_committed_artifacts (R1 P2-02)
         m = copy.deepcopy(base_report)
         base_ink = m["calibration"]["clean_base_ink_pixels_by_stage"]["gs_pdfwrite_srgb"]
         m["scenarios"][1]["stages"]["gs_pdfwrite_srgb"]["ink_pixels"] = 0
         m["scenarios"][1]["stages"]["gs_pdfwrite_srgb"]["diff_pixels_vs_clean"] = base_ink
+        ok_vis, _ = p17._evaluate_scenario_gate(p17.build_scenarios()[1], m["scenarios"][1]["stages"])
+        self.assertFalse(ok_vis)
+        assert_rejected(m)
+
+        # 6b. Permuted multi-canary list rejected (R1 P2-03)
+        m = copy.deepcopy(base_report)
+        m["scenarios"][12]["stages"]["qpdf"]["canary_tokens_in_raw_or_streams"] = [
+            "CANARY_DEVN_INK2",
+            "CANARY_DEVN_INK1",
+        ]
         assert_rejected(m)
 
         # 7. Markdown drift
