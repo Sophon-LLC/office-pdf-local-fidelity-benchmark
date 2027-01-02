@@ -1,0 +1,1375 @@
+{
+  "schema_version": "1.0.0",
+  "study_id": "phase17-pdf-colorspace-icc-hygiene-study",
+  "tool_versions": {
+    "qpdf": "qpdf version 12.2.0",
+    "gs": "10.08.0",
+    "pdftotext": "pdftotext version 25.11.0",
+    "pdftoppm": "pdftoppm version 25.11.0",
+    "pdfinfo": "pdfinfo version 25.11.0"
+  },
+  "calibration": {
+    "render_dpi": 72,
+    "page_width_px": 612,
+    "page_height_px": 792,
+    "pixel_diff_threshold": 10,
+    "visible_min_diff_pixels": 250,
+    "clean_base_verified": true,
+    "visible_control_verified": true,
+    "clean_base_ink_pixels_by_stage": {
+      "original": 930,
+      "qpdf": 930,
+      "gs_pdfwrite_default": 930,
+      "gs_pdfwrite_srgb": 930,
+      "gs_pdfimage24": 940
+    }
+  },
+  "summary": {
+    "total_scenarios": 15,
+    "leak_scenarios": 13,
+    "control_scenarios": 2,
+    "scenarios_passed": 15,
+    "gate_passed": true,
+    "original_poppler_blind_spot_count": 11,
+    "original_poppler_blind_spot_ids": [
+      "P17-UNREFERENCED-ICC-RESOURCE",
+      "P17-OUTPUT-INTENT-CONDITION-INFO",
+      "P17-FUNC4-TINT-COMMENT",
+      "P17-ICC-STREAM-XMP",
+      "P17-ICC-DESC-TAG",
+      "P17-ICC-COPYRIGHT-TAG",
+      "P17-ICC-DEVICE-MFG-TAG",
+      "P17-ICC-PRIVATE-TAG",
+      "P17-SEPARATION-SPOT-COLORANT",
+      "P17-DEVICEN-COLORANT-NAMES",
+      "P17-INDEXED-PALETTE-LUT"
+    ],
+    "pipelines": {
+      "qpdf": {
+        "hidden_canary_leak_count": 13,
+        "hidden_canary_leaking_ids": [
+          "P17-UNREFERENCED-ICC-RESOURCE",
+          "P17-OUTPUT-INTENT-CONDITION-INFO",
+          "P17-SEPARATION-NONE-TEXT",
+          "P17-FUNC4-TINT-COMMENT",
+          "P17-ICC-STREAM-XMP",
+          "P17-ICC-DESC-TAG",
+          "P17-ICC-COPYRIGHT-TAG",
+          "P17-ICC-DEVICE-MFG-TAG",
+          "P17-ICC-PRIVATE-TAG",
+          "P17-SEPARATION-SPOT-COLORANT",
+          "P17-DEVICEN-COLORANT-NAMES",
+          "P17-INDEXED-PALETTE-LUT",
+          "P17-ICC-WHITE-ON-WHITE-TEXT"
+        ],
+        "poppler_blind_spot_count": 11,
+        "poppler_blind_spot_ids": [
+          "P17-UNREFERENCED-ICC-RESOURCE",
+          "P17-OUTPUT-INTENT-CONDITION-INFO",
+          "P17-FUNC4-TINT-COMMENT",
+          "P17-ICC-STREAM-XMP",
+          "P17-ICC-DESC-TAG",
+          "P17-ICC-COPYRIGHT-TAG",
+          "P17-ICC-DEVICE-MFG-TAG",
+          "P17-ICC-PRIVATE-TAG",
+          "P17-SEPARATION-SPOT-COLORANT",
+          "P17-DEVICEN-COLORANT-NAMES",
+          "P17-INDEXED-PALETTE-LUT"
+        ],
+        "zero_diff_stealth_count": 13,
+        "base_text_searchable_count": 15,
+        "visible_control_preserved": true
+      },
+      "gs_pdfwrite_default": {
+        "hidden_canary_leak_count": 8,
+        "hidden_canary_leaking_ids": [
+          "P17-ICC-DESC-TAG",
+          "P17-ICC-COPYRIGHT-TAG",
+          "P17-ICC-DEVICE-MFG-TAG",
+          "P17-ICC-PRIVATE-TAG",
+          "P17-SEPARATION-SPOT-COLORANT",
+          "P17-DEVICEN-COLORANT-NAMES",
+          "P17-INDEXED-PALETTE-LUT",
+          "P17-ICC-WHITE-ON-WHITE-TEXT"
+        ],
+        "poppler_blind_spot_count": 7,
+        "poppler_blind_spot_ids": [
+          "P17-ICC-DESC-TAG",
+          "P17-ICC-COPYRIGHT-TAG",
+          "P17-ICC-DEVICE-MFG-TAG",
+          "P17-ICC-PRIVATE-TAG",
+          "P17-SEPARATION-SPOT-COLORANT",
+          "P17-DEVICEN-COLORANT-NAMES",
+          "P17-INDEXED-PALETTE-LUT"
+        ],
+        "zero_diff_stealth_count": 13,
+        "base_text_searchable_count": 15,
+        "visible_control_preserved": true
+      },
+      "gs_pdfwrite_srgb": {
+        "hidden_canary_leak_count": 4,
+        "hidden_canary_leaking_ids": [
+          "P17-SEPARATION-SPOT-COLORANT",
+          "P17-DEVICEN-COLORANT-NAMES",
+          "P17-INDEXED-PALETTE-LUT",
+          "P17-ICC-WHITE-ON-WHITE-TEXT"
+        ],
+        "poppler_blind_spot_count": 3,
+        "poppler_blind_spot_ids": [
+          "P17-SEPARATION-SPOT-COLORANT",
+          "P17-DEVICEN-COLORANT-NAMES",
+          "P17-INDEXED-PALETTE-LUT"
+        ],
+        "zero_diff_stealth_count": 13,
+        "base_text_searchable_count": 15,
+        "visible_control_preserved": true
+      },
+      "gs_pdfimage24": {
+        "hidden_canary_leak_count": 0,
+        "hidden_canary_leaking_ids": [],
+        "poppler_blind_spot_count": 0,
+        "poppler_blind_spot_ids": [],
+        "zero_diff_stealth_count": 13,
+        "base_text_searchable_count": 0,
+        "visible_control_preserved": true
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "scenario_id": "P17-CTRL-CLEAN-BASE",
+      "category": "control",
+      "title": "Clean Base Control (DeviceGray)",
+      "description": "Single visible Helvetica line in DeviceGray establishing per-stage baseline ink and searchability.",
+      "is_control": true,
+      "expected_hidden_canaries": [],
+      "input_bytes": 607,
+      "input_sha256": "b90f4b3bd8ce4b4adee8ef1300f0c2aab6eef5720e29da0cffca282ef6473adb",
+      "stages": {
+        "original": {
+          "output_bytes": 607,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 712,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2607,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_srgb": {
+          "output_bytes": 2670,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P17-CTRL-VISIBLE-SECOND-LINE",
+      "category": "control",
+      "title": "Visible Second-Line Calibration Control",
+      "description": "Adds a visible second line to confirm every pipeline preserves visible page ink.",
+      "is_control": true,
+      "expected_hidden_canaries": [],
+      "input_bytes": 664,
+      "input_sha256": "36ef4d1a521328e7bf5ccfddfe0d90e4fccc84e8094e2258ddb8b0bdf8592257",
+      "stages": {
+        "original": {
+          "output_bytes": 664,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": true,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1995,
+          "diff_pixels_vs_clean": 1065
+        },
+        "qpdf": {
+          "output_bytes": 745,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": true,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1995,
+          "diff_pixels_vs_clean": 1065
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2641,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": true,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1995,
+          "diff_pixels_vs_clean": 1065
+        },
+        "gs_pdfwrite_srgb": {
+          "output_bytes": 2703,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": true,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 1995,
+          "diff_pixels_vs_clean": 1065
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 3277,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 2081,
+          "diff_pixels_vs_clean": 1141
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P17-UNREFERENCED-ICC-RESOURCE",
+      "category": "colorspace_dict_outputintent_and_none_channels",
+      "title": "Unreferenced Page /Resources /ColorSpace /ICCBased",
+      "description": "Unreferenced /ICCBased profile in Page /Resources carrying canary in ICC `desc` tag.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-UNUSED-ICC-RESOURCE"
+      ],
+      "input_bytes": 1389,
+      "input_sha256": "64f7e22192553fd633d198a941a24f60b47972276e4203a79b866dc9879309fb",
+      "stages": {
+        "original": {
+          "output_bytes": 1389,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-UNUSED-ICC-RESOURCE"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1148,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-UNUSED-ICC-RESOURCE"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2607,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_srgb": {
+          "output_bytes": 2670,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P17-OUTPUT-INTENT-CONDITION-INFO",
+      "category": "colorspace_dict_outputintent_and_none_channels",
+      "title": "Catalog /OutputIntents (/OutputCondition, /Info, /DestOutputProfile)",
+      "description": "PDF/A-1 Catalog /OutputIntents embedding canaries in /OutputCondition, /Info, and /DestOutputProfile ICC `desc`.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-OI-CONDITION",
+        "CANARY-OI-INFO",
+        "CANARY-OI-ICC-DESC"
+      ],
+      "input_bytes": 1567,
+      "input_sha256": "f676117e02dad3058ee351fe8ad957b56f25bbfaf11aeb61204989f0435981d9",
+      "stages": {
+        "original": {
+          "output_bytes": 1567,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-OI-CONDITION",
+            "CANARY-OI-INFO",
+            "CANARY-OI-ICC-DESC"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1328,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-OI-CONDITION",
+            "CANARY-OI-INFO",
+            "CANARY-OI-ICC-DESC"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2607,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_srgb": {
+          "output_bytes": 2670,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P17-SEPARATION-NONE-TEXT",
+      "category": "colorspace_dict_outputintent_and_none_channels",
+      "title": "ISO 32000-1 `/Separation /None` Zero-Ink Hidden Text",
+      "description": "Text painted in `/Separation /None` renders with 0 ink pixels yet is extracted by pdftotext (culled by gs pdfwrite).",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-SEPARATION-NONE-TEXT"
+      ],
+      "input_bytes": 851,
+      "input_sha256": "1cea86ae11b7326537263c0273a747c47bea8450f59802c6cd7ef91eac468520",
+      "stages": {
+        "original": {
+          "output_bytes": 851,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [
+            "CANARY-SEPARATION-NONE-TEXT"
+          ],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-SEPARATION-NONE-TEXT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 942,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [
+            "CANARY-SEPARATION-NONE-TEXT"
+          ],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-SEPARATION-NONE-TEXT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2606,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_srgb": {
+          "output_bytes": 2669,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P17-FUNC4-TINT-COMMENT",
+      "category": "colorspace_dict_outputintent_and_none_channels",
+      "title": "/FunctionType 4 PostScript Tint-Transform Stream Comment",
+      "description": "Active /Separation tint-transform /FunctionType 4 PostScript stream containing a `%` comment canary.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-FUNC4-PS-COMMENT"
+      ],
+      "input_bytes": 852,
+      "input_sha256": "426078113a51ce1a66913f9615e1cc9515c4c10d73dab54e7583597d979b5c32",
+      "stages": {
+        "original": {
+          "output_bytes": 852,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-FUNC4-PS-COMMENT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 987,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-FUNC4-PS-COMMENT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2800,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_srgb": {
+          "output_bytes": 2862,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P17-ICC-STREAM-XMP",
+      "category": "colorspace_dict_outputintent_and_none_channels",
+      "title": "Active `/ICCBased` PDF-Level `/Metadata` XMP Stream",
+      "description": "Active /ICCBased stream carrying an attached PDF /Metadata XML/XMP stream (stripped by gs pdfwrite).",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-ICC-STREAM-XMP"
+      ],
+      "input_bytes": 1836,
+      "input_sha256": "60a7339ba320c27b01a17b80d548c6b77c0d87cb3f786d3b45648469b0f76794",
+      "stages": {
+        "original": {
+          "output_bytes": 1836,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-STREAM-XMP"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1511,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-STREAM-XMP"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 3373,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_srgb": {
+          "output_bytes": 2669,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P17-ICC-DESC-TAG",
+      "category": "active_icc_binary_profile_tags",
+      "title": "Active `/ICCBased` ICC Binary `desc` Tag (Monitor/Profile Description)",
+      "description": "Active /ICCBased RGB profile storing canary in ICC `desc` tag (survives gs pdfwrite; purged by -sColorConversionStrategy=sRGB).",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-ICC-DESC-MONITOR"
+      ],
+      "input_bytes": 1402,
+      "input_sha256": "f17280b8ce2b55e46b9880d1f1bb23877b5630174445010083fd447ed4ee314a",
+      "stages": {
+        "original": {
+          "output_bytes": 1402,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-DESC-MONITOR"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1160,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-DESC-MONITOR"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 3383,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-DESC-MONITOR"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_srgb": {
+          "output_bytes": 2670,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P17-ICC-COPYRIGHT-TAG",
+      "category": "active_icc_binary_profile_tags",
+      "title": "Active `/ICCBased` ICC Binary `cprt` Tag (Copyright)",
+      "description": "Active /ICCBased RGB profile storing canary in ICC `cprt` tag (survives gs pdfwrite; purged by -sColorConversionStrategy=sRGB).",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-ICC-COPYRIGHT"
+      ],
+      "input_bytes": 1386,
+      "input_sha256": "d463db8df2b78d367ed09be41686fc3f31e746a30ebe7158811e26a320fcd150",
+      "stages": {
+        "original": {
+          "output_bytes": 1386,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-COPYRIGHT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1151,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-COPYRIGHT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 3367,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-COPYRIGHT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_srgb": {
+          "output_bytes": 2670,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P17-ICC-DEVICE-MFG-TAG",
+      "category": "active_icc_binary_profile_tags",
+      "title": "Active `/ICCBased` ICC Binary `dmnd` Tag (Device Manufacturer)",
+      "description": "Active /ICCBased RGB profile storing canary in ICC `dmnd` tag (survives gs pdfwrite; purged by -sColorConversionStrategy=sRGB).",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-ICC-DEVICE-MFG"
+      ],
+      "input_bytes": 1382,
+      "input_sha256": "0332dc37aabf8b4c40c337c4abf03e59a699c9710bd363c3861bc5f5e9455dda",
+      "stages": {
+        "original": {
+          "output_bytes": 1382,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-DEVICE-MFG"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1150,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-DEVICE-MFG"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 3363,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-DEVICE-MFG"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_srgb": {
+          "output_bytes": 2670,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P17-ICC-PRIVATE-TAG",
+      "category": "active_icc_binary_profile_tags",
+      "title": "Active `/ICCBased` Arbitrary Private ICC Tag (`xPRV`)",
+      "description": "Active /ICCBased RGB profile storing canary in a private 4-byte ICC tag `xPRV` (survives gs pdfwrite; purged by sRGB conversion).",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-ICC-PRIVATE-TAG"
+      ],
+      "input_bytes": 1438,
+      "input_sha256": "21567325fbf299e1a36d8a23ef3a12d5fcec6f2bc7966d802f3415de13132ed3",
+      "stages": {
+        "original": {
+          "output_bytes": 1438,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-PRIVATE-TAG"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1181,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-PRIVATE-TAG"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 3419,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-PRIVATE-TAG"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_srgb": {
+          "output_bytes": 2670,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P17-SEPARATION-SPOT-COLORANT",
+      "category": "spot_indexed_and_white_text_surviving_srgb",
+      "title": "Named `/Separation` Spot Colorant Surviving `sRGB` Conversion",
+      "description": "Active `/Separation /CANARY_SPOT_COLORANT` colorant name survives both default gs pdfwrite and -sColorConversionStrategy=sRGB.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY_SPOT_COLORANT"
+      ],
+      "input_bytes": 803,
+      "input_sha256": "3bafa22b36227a1660f96fc0d2e9150c4d55a5e0aef2b1d978ee393ab2065e35",
+      "stages": {
+        "original": {
+          "output_bytes": 803,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY_SPOT_COLORANT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 916,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY_SPOT_COLORANT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2740,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY_SPOT_COLORANT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_srgb": {
+          "output_bytes": 2805,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY_SPOT_COLORANT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P17-DEVICEN-COLORANT-NAMES",
+      "category": "spot_indexed_and_white_text_surviving_srgb",
+      "title": "Multi-Colorant `/DeviceN` Names Surviving `sRGB` Conversion",
+      "description": "Active `/DeviceN [/CANARY_DEVN_INK1 /CANARY_DEVN_INK2]` names survive both default gs pdfwrite and -sColorConversionStrategy=sRGB.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY_DEVN_INK1",
+        "CANARY_DEVN_INK2"
+      ],
+      "input_bytes": 860,
+      "input_sha256": "f4d542a5d315328fbf44a8e7ea93c94e634b7762480746d48641a81913adade3",
+      "stages": {
+        "original": {
+          "output_bytes": 860,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY_DEVN_INK1",
+            "CANARY_DEVN_INK2"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 991,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY_DEVN_INK1",
+            "CANARY_DEVN_INK2"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2822,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY_DEVN_INK1",
+            "CANARY_DEVN_INK2"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_srgb": {
+          "output_bytes": 2886,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY_DEVN_INK1",
+            "CANARY_DEVN_INK2"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P17-INDEXED-PALETTE-LUT",
+      "category": "spot_indexed_and_white_text_surviving_srgb",
+      "title": "Unused `/Indexed` Palette Lookup Table Bytes Surviving `sRGB` Conversion",
+      "description": "Active `/Indexed /DeviceRGB` lookup table with unused trailing palette entries survives default gs pdfwrite and sRGB conversion (re-encoded as hex string).",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-INDEXED-LUT"
+      ],
+      "input_bytes": 771,
+      "input_sha256": "674f6f49cd054a59823b46f7159c333c38eb24878cf3d2e2a044dd9b2178dafc",
+      "stages": {
+        "original": {
+          "output_bytes": 771,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INDEXED-LUT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 906,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INDEXED-LUT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2707,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INDEXED-LUT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_srgb": {
+          "output_bytes": 2769,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INDEXED-LUT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P17-ICC-WHITE-ON-WHITE-TEXT",
+      "category": "spot_indexed_and_white_text_surviving_srgb",
+      "title": "White-on-White Text (`1 1 1 sc`) in Active `/ICCBased` RGB",
+      "description": "White-on-white text painted in /ICCBased RGB renders with 0 changed pixels and survives both gs pdfwrite and sRGB conversion.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-ICC-WHITE-TEXT"
+      ],
+      "input_bytes": 1469,
+      "input_sha256": "375d9ed251adff2f62f7b9ffb1276bb8cb2b8d299949dc4dccd1fb5341f73fdc",
+      "stages": {
+        "original": {
+          "output_bytes": 1469,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [
+            "CANARY-ICC-WHITE-TEXT"
+          ],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-WHITE-TEXT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 1189,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [
+            "CANARY-ICC-WHITE-TEXT"
+          ],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-WHITE-TEXT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 3407,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [
+            "CANARY-ICC-WHITE-TEXT"
+          ],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-WHITE-TEXT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_srgb": {
+          "output_bytes": 2706,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [
+            "CANARY-ICC-WHITE-TEXT"
+          ],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ICC-WHITE-TEXT"
+          ],
+          "hidden_canary_leaked": true,
+          "poppler_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "poppler_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    }
+  ]
+}
