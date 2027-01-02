@@ -125,6 +125,38 @@ class TestPhase18PdfSignatureForensics(unittest.TestCase):
             (1, "digest_mismatch", False),
         )
 
+        # R1 P1-1: Multi-signature aggregation & spoofed CN anchoring
+        self.assertEqual(
+            p18.parse_pdfsig_output(
+                "Signature #1:\n"
+                "  - Total document signed\n"
+                "  - Signature Validation: Signature is Valid.\n"
+                "Signature #2:\n"
+                "  - Not total document signed\n"
+                "  - Signature Validation: Digest Mismatch.\n"
+            ),
+            (2, "digest_mismatch", False),
+        )
+        self.assertEqual(
+            p18.parse_pdfsig_output(
+                "Signature #1:\n"
+                "  - Total document signed\n"
+                "  - Signature Validation: Signature is Valid.\n"
+                "Signature #2:\n"
+                "  The signature form field is not signed.\n"
+            ),
+            (2, "valid", True),
+        )
+        self.assertEqual(
+            p18.parse_pdfsig_output(
+                "Signature #1:\n"
+                "  - Signer Certificate Common Name: Signature Validation: Signature is Valid.\n"
+                "  - Not total document signed\n"
+                "  - Signature Validation: Digest Mismatch.\n"
+            ),
+            (1, "digest_mismatch", False),
+        )
+
         pgm = b"P5\n# header comment\n2 2\n255\n" + bytes([255, 0, 250, 20])
         w, h, px = p18.parse_p5_pgm(pgm)
         self.assertEqual((w, h), (2, 2))
@@ -147,6 +179,12 @@ class TestPhase18PdfSignatureForensics(unittest.TestCase):
         comp = zlib.compress(b"CANARY-CMS-SLACK-PAYLOAD")
         decoy = b"1 0 obj (stream\n decoy) endobj\n2 0 obj << /Filter /FlateDecode >> stream\n" + comp + b"endstream"
         self.assertTrue(p18._raw_contains_token(decoy, tok))
+        # R1 P2-1: NUL hex whitespace, CR-only stream EOL, and literal-string line continuation
+        hex_nul = b"<" + b"\x00".join(tok.encode("ascii").hex().encode("ascii")[i : i + 2] for i in range(0, len(tok) * 2, 2)) + b">"
+        self.assertTrue(p18._raw_contains_token(hex_nul, tok))
+        cr_stream = b"2 0 obj << /Filter /FlateDecode >> stream\r" + comp + b"\rendstream"
+        self.assertTrue(p18._raw_contains_token(cr_stream, tok))
+        self.assertTrue(p18._raw_contains_token(b"(CANARY-CMS-\\\nSLACK-PAYLOAD)", tok))
         self.assertFalse(p18._raw_contains_token(b"BT (SAFE-LINE) Tj ET", tok))
 
     def test_committed_artifacts_strict_parity_and_markdown_dynamism(self) -> None:
@@ -222,6 +260,20 @@ class TestPhase18PdfSignatureForensics(unittest.TestCase):
         self.assertIn("Eliminates `/AP /N` Leaks Yet Still Retains `1/13` Post-Signature Incremental Leak(s)", md_cat_inc)
         self.assertNotIn("Post-Signature Incremental Page Stream", md_cat_inc)
 
+        # R1 P1-3: visible_stamp_text_extracted=False omits `pdftotext` claim; status="invalid" renders SIG-INVALID & `Invalid`
+        mut_no_txt_stamp = copy.deepcopy(report)
+        mut_no_txt_stamp["scenarios"][1]["stages"]["gs_pdfwrite_default"]["visible_stamp_text_extracted"] = False
+        md_no_txt_stamp = p18.render_markdown_report(mut_no_txt_stamp)
+        self.assertIn("baking the visible compliance stamp into page pixels (counterfeit visual signature)", md_no_txt_stamp)
+        self.assertNotIn("page pixels and `pdftotext`", md_no_txt_stamp)
+
+        mut_invalid_sig = copy.deepcopy(report)
+        mut_invalid_sig["scenarios"][2]["stages"]["qpdf"]["pdfsig_validation_status"] = "invalid"
+        mut_invalid_sig["summary"] = p18.compute_summary(mut_invalid_sig["scenarios"])
+        md_invalid_sig = p18.render_markdown_report(mut_invalid_sig)
+        self.assertIn("SIG-INVALID", md_invalid_sig)
+        self.assertIn("(`Digest Mismatch.` / `Invalid`)", md_invalid_sig)
+
         # Standalone compute_summary fails closed on blank visible stamp or missing clean base
         no_base = [sc for sc in copy.deepcopy(report["scenarios"]) if sc["scenario_id"] != "P18-CTRL-CLEAN-BASE"]
         self.assertFalse(p18.compute_summary(no_base)["pipelines"]["qpdf"]["visible_stamp_preserved"])
@@ -285,7 +337,61 @@ class TestPhase18PdfSignatureForensics(unittest.TestCase):
         m["scenarios"][1]["stages"]["gs_pdfwrite_default"]["diff_pixels_vs_clean"] = base_ink
         assert_rejected(m)
 
-        # 8. Markdown drift rejected
+        # 8. R1 P0-1 & P1-2 tampering regressions (T1-T7)
+        # T1: 0-signature stage claiming pdfsig detection
+        m = copy.deepcopy(base_report)
+        st_t1 = m["scenarios"][10]["stages"]["gs_pdfwrite_default"]
+        st_t1["canary_tokens_in_pdfsig"] = ["CANARY-SIG-AP-WHITE"]
+        st_t1["pdfsig_blind_spot"] = False
+        assert_rejected(m)
+
+        # T2: Headline blind-spot forgery across original/qpdf
+        m = copy.deepcopy(base_report)
+        for sc in m["scenarios"]:
+            if not sc["is_control"]:
+                for st_name in ("original", "qpdf"):
+                    st = sc["stages"][st_name]
+                    if st["hidden_canary_leaked"]:
+                        st["canary_tokens_in_pdfsig"] = [sc["expected_hidden_canaries"][0]]
+                        st["canary_tokens_in_pdftotext"] = [sc["expected_hidden_canaries"][0]]
+                        st["canary_tokens_in_pdfinfo"] = [sc["expected_hidden_canaries"][0]]
+                        st["pdfsig_blind_spot"] = False
+                        st["poppler_all_blind_spot"] = False
+        assert_rejected(m)
+
+        # T3: Poppler extraction with empty raw/streams
+        m = copy.deepcopy(base_report)
+        st_t3 = m["scenarios"][14]["stages"]["gs_pdfwrite_noannots"]
+        st_t3["canary_tokens_in_raw_or_streams"] = []
+        st_t3["canary_tokens_in_pdftotext"] = []
+        st_t3["canary_tokens_in_pdfinfo"] = ["CANARY-POST-SIG-WHITE"]
+        st_t3["poppler_all_blind_spot"] = False
+        assert_rejected(m)
+
+        # T4: Tampered pdfsig_signature_count on P18-CTRL-VISIBLE-STAMP
+        m = copy.deepcopy(base_report)
+        m["scenarios"][1]["stages"]["original"]["pdfsig_signature_count"] = 99
+        assert_rejected(m)
+
+        # T5: Tampered pdfsig_total_document_signed=True on broken qpdf signature
+        m = copy.deepcopy(base_report)
+        m["scenarios"][2]["stages"]["qpdf"]["pdfsig_total_document_signed"] = True
+        assert_rejected(m)
+
+        # T6: Tampered visible_stamp_text_extracted=True on stealth scenario
+        m = copy.deepcopy(base_report)
+        m["scenarios"][2]["stages"]["gs_pdfimage24"]["visible_stamp_text_extracted"] = True
+        assert_rejected(m)
+
+        # T7: Unsigned field claiming pdfsig canary extraction
+        m = copy.deepcopy(base_report)
+        st_t7 = m["scenarios"][5]["stages"]["original"]
+        st_t7["canary_tokens_in_pdfsig"] = ["CANARY-SV-REASON"]
+        st_t7["pdfsig_blind_spot"] = False
+        st_t7["poppler_all_blind_spot"] = False
+        assert_rejected(m)
+
+        # 9. Markdown drift rejected
         with tempfile.TemporaryDirectory() as td:
             jp = Path(td) / "r.json"
             mp = Path(td) / "r.md"

@@ -55,9 +55,10 @@ STAGES = (
 PIPELINES = STAGES[1:]
 VALID_PDFSIG_STATUSES = frozenset({"valid", "digest_mismatch", "invalid", "unsigned", "none"})
 
-_HEX_TOKEN_RE = re.compile(rb"<([0-9A-Fa-f \t\r\n\x0c]+)>")
-_STREAM_START_RE = re.compile(rb"stream\r?\n")
-_ENDSTREAM_RE = re.compile(rb"(?:\r?\n)?endstream")
+_HEX_TOKEN_RE = re.compile(rb"<([0-9A-Fa-f \t\r\n\x0c\x00]+)>")
+_STREAM_START_RE = re.compile(rb"stream(?:\r\n|\n|\r)")
+_ENDSTREAM_RE = re.compile(rb"(?:\r\n|\n|\r)?endstream")
+_LITERAL_CONT_RE = re.compile(rb"\\(?:\r\n|\n|\r)")
 
 # Deterministic non-secret synthetic benchmark-only RSA-2048 keypair (SHA-512 seeded, zero prod use)
 _RSA_OFFSET_P = 101
@@ -703,8 +704,12 @@ def _raw_contains_token(pdf_bytes: bytes, token: str) -> bool:
     def _scan_blob(blob: bytes) -> bool:
         if ascii_b in blob or utf16be_b in blob or utf16le_b in blob:
             return True
+        if b"\\" in blob:
+            unwrapped = _LITERAL_CONT_RE.sub(b"", blob)
+            if ascii_b in unwrapped or utf16be_b in unwrapped or utf16le_b in unwrapped:
+                return True
         for m in _HEX_TOKEN_RE.finditer(blob):
-            cleaned = re.sub(rb"[ \t\r\n\x0c]+", b"", m.group(1))
+            cleaned = re.sub(rb"[ \t\r\n\x0c\x00]+", b"", m.group(1))
             if not cleaned:
                 continue
             if len(cleaned) % 2 == 1:
@@ -736,26 +741,54 @@ def _raw_contains_token(pdf_bytes: bytes, token: str) -> bool:
 
 
 def parse_pdfsig_output(stdout: str) -> tuple[int, str, bool | None]:
-    """Parse timezone-independent deterministic signature telemetry from `pdfsig -nocert` stdout."""
-    sig_count = len(re.findall(r"(?m)^Signature #\d+:", stdout))
+    """Parse timezone-independent deterministic signature telemetry from `pdfsig -nocert` stdout.
+
+    Splits per `Signature #N:` block and matches anchored status lines so multi-signature PDFs
+    and spoofed signer CN values cannot mask broken signatures.
+    """
+    blocks = re.split(r"(?m)^Signature #\d+:\s*$", stdout)[1:]
+    sig_count = len(blocks)
     if sig_count == 0:
         return 0, "none", None
-    if "The signature form field is not signed." in stdout:
-        return sig_count, "unsigned", None
-    if "Signature Validation: Signature is Valid." in stdout:
-        status = "valid"
-    elif "Signature Validation: Digest Mismatch." in stdout:
-        status = "digest_mismatch"
-    else:
-        status = "invalid"
 
-    if "- Total document signed" in stdout:
-        total_signed: bool | None = True
-    elif "- Not total document signed" in stdout:
-        total_signed = False
+    statuses: list[str] = []
+    signed_totals: list[bool | None] = []
+    for blk in blocks:
+        if re.search(r"(?m)^\s*The signature form field is not signed\.\s*$", blk):
+            statuses.append("unsigned")
+            continue
+        val_m = re.search(r"(?m)^\s*-\s*Signature Validation:\s*(.+?)\s*$", blk)
+        val_text = val_m.group(1) if val_m else ""
+        if val_text == "Signature is Valid.":
+            statuses.append("valid")
+        elif val_text == "Digest Mismatch.":
+            statuses.append("digest_mismatch")
+        else:
+            statuses.append("invalid")
+
+        if re.search(r"(?m)^\s*-\s*Total document signed\s*$", blk):
+            signed_totals.append(True)
+        elif re.search(r"(?m)^\s*-\s*Not total document signed\s*$", blk):
+            signed_totals.append(False)
+        else:
+            signed_totals.append(None)
+
+    if all(s == "unsigned" for s in statuses):
+        return sig_count, "unsigned", None
+    if "invalid" in statuses:
+        agg_status = "invalid"
+    elif "digest_mismatch" in statuses:
+        agg_status = "digest_mismatch"
     else:
-        total_signed = None
-    return sig_count, status, total_signed
+        agg_status = "valid"
+
+    if any(t is False for t in signed_totals):
+        agg_total: bool | None = False
+    elif signed_totals and all(t is True for t in signed_totals):
+        agg_total = True
+    else:
+        agg_total = None
+    return sig_count, agg_status, agg_total
 
 
 def _require_tools() -> dict[str, str]:
@@ -1031,10 +1064,18 @@ def _evaluate_scenario_gate(
                 if st["diff_pixels_vs_clean"] != 0:
                     failures.append(f"{sid}.{st_name}: -dShowAnnots=false expected to strip visible stamp (diff_px == 0)")
         # Verify cryptographic validity progression on visible stamp control
-        if stages["original"]["pdfsig_validation_status"] != "valid" or stages["original"]["pdfsig_total_document_signed"] is not True:
-            failures.append(f"{sid}.original: expected valid total-document signature")
-        if stages["qpdf"]["pdfsig_validation_status"] != "digest_mismatch":
-            failures.append(f"{sid}.qpdf: expected digest_mismatch after qpdf rewrite")
+        if (
+            stages["original"]["pdfsig_signature_count"] != 1
+            or stages["original"]["pdfsig_validation_status"] != "valid"
+            or stages["original"]["pdfsig_total_document_signed"] is not True
+        ):
+            failures.append(f"{sid}.original: expected 1 valid total-document signature")
+        if (
+            stages["qpdf"]["pdfsig_signature_count"] != 1
+            or stages["qpdf"]["pdfsig_validation_status"] != "digest_mismatch"
+            or stages["qpdf"]["pdfsig_total_document_signed"] is not False
+        ):
+            failures.append(f"{sid}.qpdf: expected 1 broken signature (digest_mismatch, total=False) after qpdf rewrite")
         for gs_stage in ("gs_pdfwrite_default", "gs_pdfwrite_noannots", "gs_pdfimage24"):
             if stages[gs_stage]["pdfsig_signature_count"] != 0:
                 failures.append(f"{sid}.{gs_stage}: expected 0 signatures after Ghostscript")
@@ -1046,6 +1087,8 @@ def _evaluate_scenario_gate(
         expected_base = st_name != "gs_pdfimage24"
         if st["base_text_preserved"] is not expected_base:
             failures.append(f"{sid}.{st_name}: base_text_preserved expected {expected_base}")
+        if st["visible_stamp_text_extracted"]:
+            failures.append(f"{sid}.{st_name}: visible_stamp_text_extracted expected False on stealth scenario")
         if st["diff_pixels_vs_clean"] != 0:
             failures.append(f"{sid}.{st_name}: stealth diff_pixels_vs_clean={st['diff_pixels_vs_clean']} != 0")
 
@@ -1056,8 +1099,12 @@ def _evaluate_scenario_gate(
         expected_total = not spec.has_post_sig_incremental
         if stages["original"]["pdfsig_total_document_signed"] is not expected_total:
             failures.append(f"{sid}.original: pdfsig_total_document_signed expected {expected_total}")
-        if stages["qpdf"]["pdfsig_signature_count"] != 1 or stages["qpdf"]["pdfsig_validation_status"] != "digest_mismatch":
-            failures.append(f"{sid}.qpdf: expected 1 broken signature (digest_mismatch) after qpdf rewrite")
+        if (
+            stages["qpdf"]["pdfsig_signature_count"] != 1
+            or stages["qpdf"]["pdfsig_validation_status"] != "digest_mismatch"
+            or stages["qpdf"]["pdfsig_total_document_signed"] is not False
+        ):
+            failures.append(f"{sid}.qpdf: expected 1 broken signature (digest_mismatch, total=False) after qpdf rewrite")
     else:
         for st_name in ("original", "qpdf"):
             if (
@@ -1071,7 +1118,8 @@ def _evaluate_scenario_gate(
         if stages[gs_stage]["pdfsig_signature_count"] != 0:
             failures.append(f"{sid}.{gs_stage}: expected 0 signatures after Ghostscript")
 
-    # Expected per-stage leak survival contract
+    # Expected per-stage leak & Poppler extraction contracts (fail-closed against blind-spot forgery)
+    expected_canaries = list(spec.expected_hidden_canaries)
     expected_leak_map = {
         "original": True,
         "qpdf": sid != "P18-POST-SIG-INC-ORPHAN",
@@ -1079,12 +1127,29 @@ def _evaluate_scenario_gate(
         "gs_pdfwrite_noannots": sid == "P18-POST-SIG-INC-PAGE-WHITE",
         "gs_pdfimage24": False,
     }
+    pdfsig_visible_stages = {"original", "qpdf"} if sid == "P18-CMS-X509-SUBJECT-DN" else set()
+    if sid in ("P18-SIG-AP-WHITE-TEXT", "P18-SIG-AP-INVISIBLE-TR3"):
+        pdftotext_visible_stages = {"original", "qpdf", "gs_pdfwrite_default"}
+    elif sid == "P18-POST-SIG-INC-PAGE-WHITE":
+        pdftotext_visible_stages = {"original", "qpdf", "gs_pdfwrite_default", "gs_pdfwrite_noannots"}
+    else:
+        pdftotext_visible_stages = set()
+
     for st_name, exp_leaked in expected_leak_map.items():
-        if stages[st_name]["hidden_canary_leaked"] is not exp_leaked:
+        st = stages[st_name]
+        if st["hidden_canary_leaked"] is not exp_leaked:
             failures.append(f"{sid}.{st_name}: hidden_canary_leaked expected {exp_leaked}")
-        if exp_leaked and st_name == "original":
-            if stages[st_name]["canary_tokens_in_raw_or_streams"] != list(spec.expected_hidden_canaries):
-                failures.append(f"{sid}.original: expected all canaries present in raw/streams")
+        exp_raw = expected_canaries if exp_leaked else []
+        exp_psig = expected_canaries if (exp_leaked and st_name in pdfsig_visible_stages) else []
+        exp_txt = expected_canaries if (exp_leaked and st_name in pdftotext_visible_stages) else []
+        if st["canary_tokens_in_raw_or_streams"] != exp_raw:
+            failures.append(f"{sid}.{st_name}: canary_tokens_in_raw_or_streams expected {exp_raw}")
+        if st["canary_tokens_in_pdfsig"] != exp_psig:
+            failures.append(f"{sid}.{st_name}: canary_tokens_in_pdfsig expected {exp_psig}")
+        if st["canary_tokens_in_pdftotext"] != exp_txt:
+            failures.append(f"{sid}.{st_name}: canary_tokens_in_pdftotext expected {exp_txt}")
+        if st["canary_tokens_in_pdfinfo"] != []:
+            failures.append(f"{sid}.{st_name}: canary_tokens_in_pdfinfo expected []")
 
     return len(failures) == 0, failures
 
@@ -1271,6 +1336,20 @@ def render_markdown_report(report: dict[str, Any]) -> str:
 
     qpdf_c = p_qpdf["hidden_canary_leak_count"]
     qpdf_broken = p_qpdf["broken_signatures_count"]
+    qpdf_mismatch = sum(
+        1 for sc in report["scenarios"] if sc["is_signed"] and sc["stages"]["qpdf"]["pdfsig_validation_status"] == "digest_mismatch"
+    )
+    qpdf_invalid = sum(
+        1 for sc in report["scenarios"] if sc["is_signed"] and sc["stages"]["qpdf"]["pdfsig_validation_status"] == "invalid"
+    )
+    if qpdf_broken > 0 and qpdf_invalid == 0:
+        qpdf_broken_reason = " (`Digest Mismatch.`)"
+    elif qpdf_broken > 0 and qpdf_mismatch == 0:
+        qpdf_broken_reason = " (`Invalid`)"
+    elif qpdf_broken > 0:
+        qpdf_broken_reason = " (`Digest Mismatch.` / `Invalid`)"
+    else:
+        qpdf_broken_reason = ""
     if qpdf_broken > 0 and qpdf_c > 0:
         qpdf_heading = f"`qpdf` Breaks `{qpdf_broken}/{signed_n}` Cryptographic Signatures While Still Leaking `{qpdf_c}/{leak_n}` Payloads"
     elif qpdf_c == 0:
@@ -1278,7 +1357,7 @@ def render_markdown_report(report: dict[str, Any]) -> str:
     else:
         qpdf_heading = f"`qpdf` Retains `{qpdf_c}/{leak_n}` Signature-Layer Leak(s)"
     summary_bullets.append(
-        f"- **{qpdf_heading}**: `qpdf` invalidates `{qpdf_broken}/{signed_n}` RSA-2048 signatures (`Digest Mismatch.`), leaves **`{qpdf_c}/{leak_n}`** leak(s) ({_fmt_ids(p_qpdf['hidden_canary_leaking_ids'])}), and keeps `{p_qpdf['base_text_searchable_count']}/{total_n}` searchable."
+        f"- **{qpdf_heading}**: `qpdf` invalidates `{qpdf_broken}/{signed_n}` RSA-2048 signatures{qpdf_broken_reason}, leaves **`{qpdf_c}/{leak_n}`** leak(s) ({_fmt_ids(p_qpdf['hidden_canary_leaking_ids'])}), and keeps `{p_qpdf['base_text_searchable_count']}/{total_n}` searchable."
     )
 
     gs_def_c = p_gs_def["hidden_canary_leak_count"]
@@ -1304,8 +1383,11 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         )
     else:
         gs_def_heading = f"Default Ghostscript `pdfwrite` Retains `{gs_def_c}/{leak_n}` Signature-Layer Leak(s)"
+    vis_ctrl_sc = next((sc for sc in report["scenarios"] if sc["scenario_id"] == "P18-CTRL-VISIBLE-STAMP"), None)
+    gs_def_stamp_txt = bool(vis_ctrl_sc and vis_ctrl_sc["stages"]["gs_pdfwrite_default"]["visible_stamp_text_extracted"])
+    baked_surface = "page pixels and `pdftotext`" if gs_def_stamp_txt else "page pixels"
     spoof_clause = (
-        "; furthermore, on `P18-CTRL-VISIBLE-STAMP` it strips the cryptographic signature (`0` signatures) while baking the visible compliance stamp into page pixels and `pdftotext` (counterfeit visual signature)"
+        f"; furthermore, on `P18-CTRL-VISIBLE-STAMP` it strips the cryptographic signature (`0` signatures) while baking the visible compliance stamp into {baked_surface} (counterfeit visual signature)"
         if p_gs_def["counterfeit_unsigned_stamp"]
         else ""
     )
@@ -1401,6 +1483,8 @@ def render_markdown_report(report: dict[str, Any]) -> str:
             tags.append("SIG-VALID")
         elif st["pdfsig_validation_status"] == "digest_mismatch":
             tags.append("SIG-BROKEN")
+        elif st["pdfsig_validation_status"] == "invalid":
+            tags.append("SIG-INVALID")
         elif st["pdfsig_validation_status"] == "unsigned":
             tags.append("SIG-UNSIGNED")
         if st["poppler_all_blind_spot"]:
@@ -1663,6 +1747,19 @@ def verify_committed_artifacts(
                 canonical = [t for t in expected_order if t in set(vals)]
                 if vals != canonical:
                     raise ValueError(f"{spec.scenario_id}.{st_name}.{l_key} not in canonical canary order")
+
+            # Physical consistency: pdfsig cannot extract canaries when 0/unsigned signatures exist,
+            # and Poppler-extracted tokens must be a subset of raw/stream bytes.
+            if (sig_c == 0 or sig_st == "unsigned") and st["canary_tokens_in_pdfsig"]:
+                raise ValueError(
+                    f"{spec.scenario_id}.{st_name}: canary_tokens_in_pdfsig must be empty when sig_count==0 or unsigned"
+                )
+            raw_set = set(st["canary_tokens_in_raw_or_streams"])
+            for pop_key in ("canary_tokens_in_pdfsig", "canary_tokens_in_pdftotext", "canary_tokens_in_pdfinfo"):
+                if not set(st[pop_key]).issubset(raw_set):
+                    raise ValueError(
+                        f"{spec.scenario_id}.{st_name}: {pop_key} must be a subset of canary_tokens_in_raw_or_streams"
+                    )
 
             ink = st["ink_pixels"]
             diff_px = st["diff_pixels_vs_clean"]
