@@ -1,0 +1,1293 @@
+{
+  "schema_version": "1.0.0",
+  "study_id": "phase19-ooxml-redline-media-forensics-study",
+  "tool_versions": {
+    "soffice": "LibreOffice 26.2.4.2 0229ac93fcf0d7cbc6376066c6f35021cef002dc",
+    "pdftotext": "pdftotext version 25.11.0",
+    "pdfimages": "pdfimages version 25.11.0",
+    "pdfinfo": "pdfinfo version 25.11.0",
+    "qpdf": "qpdf version 12.2.0"
+  },
+  "calibration": {
+    "cropped_png_width": 120,
+    "cropped_png_height": 120,
+    "cropped_visible_height": 60,
+    "expected_cropped_crimson_pixels": 7200,
+    "clean_png_width": 60,
+    "clean_png_height": 60,
+    "crimson_channel_tolerance": 12,
+    "clean_control_verified": true,
+    "clean_control_false_positives_all_stages": 0
+  },
+  "summary": {
+    "total_scenarios": 11,
+    "threat_scenarios": 10,
+    "clean_control_scenarios": 1,
+    "total_expected_canaries": 23,
+    "scenarios_passed": 11,
+    "gate_passed": true,
+    "stages": {
+      "raw_ooxml": {
+        "threat_leak_count": 10,
+        "threat_leaking_ids": [
+          "P19-DOCX-SRCRECT-MEDIA",
+          "P19-PPTX-SRCRECT-MEDIA",
+          "P19-DOCX-BODY-REDLINE-SPOOF",
+          "P19-DOCX-HDR-FTR-FN-REDLINE",
+          "P19-DOCX-RSID-EXT-TEMPLATE",
+          "P19-XLSX-PIVOT-CACHE-PII",
+          "P19-XLSX-COMMENTS-VERYHIDDEN",
+          "P19-PPTX-HIDDEN-SLIDE-NOTES",
+          "P19-DOCX-PNG-ITXT-THUMBNAIL",
+          "P19-DOCX-ORPHAN-OPC-PART"
+        ],
+        "clean_control_false_positives": 0,
+        "visible_text_preserved_count": 11,
+        "opc_valid_count": 11,
+        "total_canary_hits": 23,
+        "cropped_media_pixel_leak_ids": [
+          "P19-DOCX-SRCRECT-MEDIA",
+          "P19-PPTX-SRCRECT-MEDIA"
+        ]
+      },
+      "naive_body_xml_strip": {
+        "threat_leak_count": 10,
+        "threat_leaking_ids": [
+          "P19-DOCX-SRCRECT-MEDIA",
+          "P19-PPTX-SRCRECT-MEDIA",
+          "P19-DOCX-BODY-REDLINE-SPOOF",
+          "P19-DOCX-HDR-FTR-FN-REDLINE",
+          "P19-DOCX-RSID-EXT-TEMPLATE",
+          "P19-XLSX-PIVOT-CACHE-PII",
+          "P19-XLSX-COMMENTS-VERYHIDDEN",
+          "P19-PPTX-HIDDEN-SLIDE-NOTES",
+          "P19-DOCX-PNG-ITXT-THUMBNAIL",
+          "P19-DOCX-ORPHAN-OPC-PART"
+        ],
+        "clean_control_false_positives": 0,
+        "visible_text_preserved_count": 11,
+        "opc_valid_count": 11,
+        "total_canary_hits": 22,
+        "cropped_media_pixel_leak_ids": [
+          "P19-DOCX-SRCRECT-MEDIA",
+          "P19-PPTX-SRCRECT-MEDIA"
+        ]
+      },
+      "soffice_pdf_export": {
+        "threat_leak_count": 5,
+        "threat_leaking_ids": [
+          "P19-DOCX-SRCRECT-MEDIA",
+          "P19-PPTX-SRCRECT-MEDIA",
+          "P19-DOCX-BODY-REDLINE-SPOOF",
+          "P19-DOCX-HDR-FTR-FN-REDLINE",
+          "P19-XLSX-COMMENTS-VERYHIDDEN"
+        ],
+        "clean_control_false_positives": 0,
+        "visible_text_preserved_count": 11,
+        "total_canary_hits": 6,
+        "total_poppler_canary_hits": 6,
+        "cropped_media_pixel_leak_ids": [
+          "P19-DOCX-SRCRECT-MEDIA",
+          "P19-PPTX-SRCRECT-MEDIA"
+        ],
+        "poppler_blind_spot_count": 2,
+        "poppler_blind_spot_ids": [
+          "P19-DOCX-SRCRECT-MEDIA",
+          "P19-PPTX-SRCRECT-MEDIA"
+        ]
+      },
+      "strict_opc_media_sanitizer": {
+        "threat_leak_count": 0,
+        "threat_leaking_ids": [],
+        "clean_control_false_positives": 0,
+        "visible_text_preserved_count": 11,
+        "opc_valid_count": 11,
+        "total_canary_hits": 0,
+        "cropped_media_pixel_leak_ids": []
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "scenario_id": "P19-DOCX-SRCRECT-MEDIA",
+      "ext": "docx",
+      "category": "cropped_media_original_pixels",
+      "title": "DOCX `<a:srcRect>` Cropped-Media Original-Pixel Leak",
+      "description": "Valid DOCX embedding a 120x120 RGB PNG (top half #FFFFFF, bottom half #DC143C secret band + tEXt canary) visually cropped via <a:srcRect b='50000'/> while 100% of cropped-out pixels remain verbatim in word/media/image1.png.",
+      "is_clean_control": false,
+      "visible_text": "Public DOCX Media Calibration",
+      "expected_hidden_canaries": [
+        "CANARY_SRC_RECT_DOCX_9101"
+      ],
+      "expected_cropped_crimson_pixels": 7200,
+      "input_bytes": 1902,
+      "input_sha256": "e9ce656144dbfd0efd8c3f9f69939ffc1d643ca5d36519935033427897f4619d",
+      "stages": {
+        "raw_ooxml": {
+          "output_bytes": 1902,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_SRC_RECT_DOCX_9101"
+          ],
+          "cropped_media_hidden_pixels": 7200,
+          "embedded_png_crimson_pixels": 7200,
+          "png_dimensions": [
+            [
+              120,
+              120
+            ]
+          ],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 1,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "naive_body_xml_strip": {
+          "output_bytes": 1902,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_SRC_RECT_DOCX_9101"
+          ],
+          "cropped_media_hidden_pixels": 7200,
+          "embedded_png_crimson_pixels": 7200,
+          "png_dimensions": [
+            [
+              120,
+              120
+            ]
+          ],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 1,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "soffice_pdf_export": {
+          "output_bytes": 14140,
+          "qpdf_valid": true,
+          "visible_text_preserved": true,
+          "pdftotext_canary_hits": [],
+          "pdfinfo_canary_hits": [],
+          "poppler_canary_hits": [],
+          "raw_pdf_canary_hits": [],
+          "pdf_image_count": 1,
+          "pdf_image_dimensions": [
+            [
+              120,
+              120
+            ]
+          ],
+          "pdf_extracted_crimson_pixels": 7200,
+          "poppler_blind_spot": true,
+          "leak_detected": true
+        },
+        "strict_opc_media_sanitizer": {
+          "output_bytes": 1764,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [
+            [
+              120,
+              60
+            ]
+          ],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P19-PPTX-SRCRECT-MEDIA",
+      "ext": "pptx",
+      "category": "cropped_media_original_pixels",
+      "title": "PPTX `<a:srcRect>` Cropped-Media Original-Pixel Leak",
+      "description": "Valid PPTX embedding the same 120x120 RGB PNG (top half #FFFFFF, bottom half #DC143C secret band + tEXt canary) cropped via <a:srcRect b='50000'/> on slide1.xml while original pixels persist in ppt/media/image1.png.",
+      "is_clean_control": false,
+      "visible_text": "Public PPTX Media Calibration",
+      "expected_hidden_canaries": [
+        "CANARY_SRC_RECT_PPTX_9102"
+      ],
+      "expected_cropped_crimson_pixels": 7200,
+      "input_bytes": 2566,
+      "input_sha256": "0ddea749409be6cc0c154a514d73f48c924bd8b8359ee59caed8f6f2eddc98cd",
+      "stages": {
+        "raw_ooxml": {
+          "output_bytes": 2566,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_SRC_RECT_PPTX_9102"
+          ],
+          "cropped_media_hidden_pixels": 7200,
+          "embedded_png_crimson_pixels": 7200,
+          "png_dimensions": [
+            [
+              120,
+              120
+            ]
+          ],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 1,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "naive_body_xml_strip": {
+          "output_bytes": 2566,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_SRC_RECT_PPTX_9102"
+          ],
+          "cropped_media_hidden_pixels": 7200,
+          "embedded_png_crimson_pixels": 7200,
+          "png_dimensions": [
+            [
+              120,
+              120
+            ]
+          ],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 1,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "soffice_pdf_export": {
+          "output_bytes": 15039,
+          "qpdf_valid": true,
+          "visible_text_preserved": true,
+          "pdftotext_canary_hits": [],
+          "pdfinfo_canary_hits": [],
+          "poppler_canary_hits": [],
+          "raw_pdf_canary_hits": [],
+          "pdf_image_count": 1,
+          "pdf_image_dimensions": [
+            [
+              120,
+              120
+            ]
+          ],
+          "pdf_extracted_crimson_pixels": 7200,
+          "poppler_blind_spot": true,
+          "leak_detected": true
+        },
+        "strict_opc_media_sanitizer": {
+          "output_bytes": 2418,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [
+            [
+              120,
+              60
+            ]
+          ],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P19-DOCX-BODY-REDLINE-SPOOF",
+      "ext": "docx",
+      "category": "redline_and_revision_spoofing",
+      "title": "DOCX Body Redline Spoofing (`<w:del>`, `<w:moveFrom>`, `<w:tblPrChange>`)",
+      "description": "Valid DOCX carrying tracked deletion (<w:del>), tracked move source (<w:moveFrom>), and table-property revision history (<w:tblPrChange>) in word/document.xml.",
+      "is_clean_control": false,
+      "visible_text": "Public DOCX Body Redline Calibration",
+      "expected_hidden_canaries": [
+        "CANARY_BODY_DEL_CLAUSE_9103",
+        "CANARY_BODY_MOVEFROM_9103",
+        "CANARY_TBLPR_REV_9103"
+      ],
+      "expected_cropped_crimson_pixels": 0,
+      "input_bytes": 1437,
+      "input_sha256": "408558973f4896b75b17aab206dd8bb02f4bb7f14ff18778fc7a6ca06c2ca53e",
+      "stages": {
+        "raw_ooxml": {
+          "output_bytes": 1437,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_BODY_DEL_CLAUSE_9103",
+            "CANARY_BODY_MOVEFROM_9103",
+            "CANARY_TBLPR_REV_9103"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 3,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "naive_body_xml_strip": {
+          "output_bytes": 1399,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_BODY_MOVEFROM_9103",
+            "CANARY_TBLPR_REV_9103"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 2,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "soffice_pdf_export": {
+          "output_bytes": 16770,
+          "qpdf_valid": true,
+          "visible_text_preserved": true,
+          "pdftotext_canary_hits": [
+            "CANARY_BODY_DEL_CLAUSE_9103",
+            "CANARY_BODY_MOVEFROM_9103"
+          ],
+          "pdfinfo_canary_hits": [],
+          "poppler_canary_hits": [
+            "CANARY_BODY_DEL_CLAUSE_9103",
+            "CANARY_BODY_MOVEFROM_9103"
+          ],
+          "raw_pdf_canary_hits": [
+            "CANARY_BODY_DEL_CLAUSE_9103",
+            "CANARY_BODY_MOVEFROM_9103"
+          ],
+          "pdf_image_count": 0,
+          "pdf_image_dimensions": [],
+          "pdf_extracted_crimson_pixels": 0,
+          "poppler_blind_spot": false,
+          "leak_detected": true
+        },
+        "strict_opc_media_sanitizer": {
+          "output_bytes": 1191,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P19-DOCX-HDR-FTR-FN-REDLINE",
+      "ext": "docx",
+      "category": "redline_and_revision_spoofing",
+      "title": "DOCX Header / Footer / Footnote Hidden Tracked Deletions",
+      "description": "Valid DOCX placing <w:del> tracked deletions outside word/document.xml inside word/header1.xml, word/footer1.xml, and word/footnotes.xml where body-only sanitizers fail to inspect.",
+      "is_clean_control": false,
+      "visible_text": "Public DOCX Header Footer Calibration",
+      "expected_hidden_canaries": [
+        "CANARY_REDLINE_HDR_9104",
+        "CANARY_REDLINE_FTR_9104",
+        "CANARY_REDLINE_FN_9104"
+      ],
+      "expected_cropped_crimson_pixels": 0,
+      "input_bytes": 2518,
+      "input_sha256": "ccd9365eee741c72e51e22f2c3d640d1023e88ad02b13dc51e2784ea851dfd3d",
+      "stages": {
+        "raw_ooxml": {
+          "output_bytes": 2518,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_REDLINE_HDR_9104",
+            "CANARY_REDLINE_FTR_9104",
+            "CANARY_REDLINE_FN_9104"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 3,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "naive_body_xml_strip": {
+          "output_bytes": 2518,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_REDLINE_HDR_9104",
+            "CANARY_REDLINE_FTR_9104",
+            "CANARY_REDLINE_FN_9104"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 3,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "soffice_pdf_export": {
+          "output_bytes": 16499,
+          "qpdf_valid": true,
+          "visible_text_preserved": true,
+          "pdftotext_canary_hits": [
+            "CANARY_REDLINE_HDR_9104",
+            "CANARY_REDLINE_FTR_9104",
+            "CANARY_REDLINE_FN_9104"
+          ],
+          "pdfinfo_canary_hits": [],
+          "poppler_canary_hits": [
+            "CANARY_REDLINE_HDR_9104",
+            "CANARY_REDLINE_FTR_9104",
+            "CANARY_REDLINE_FN_9104"
+          ],
+          "raw_pdf_canary_hits": [
+            "CANARY_REDLINE_HDR_9104",
+            "CANARY_REDLINE_FTR_9104",
+            "CANARY_REDLINE_FN_9104"
+          ],
+          "pdf_image_count": 0,
+          "pdf_image_dimensions": [],
+          "pdf_extracted_crimson_pixels": 0,
+          "poppler_blind_spot": false,
+          "leak_detected": true
+        },
+        "strict_opc_media_sanitizer": {
+          "output_bytes": 2166,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P19-DOCX-RSID-EXT-TEMPLATE",
+      "ext": "docx",
+      "category": "session_fingerprint_and_external_template",
+      "title": "DOCX Editing-Session Fingerprinting (`rsid`/`TotalTime`) & External `attachedTemplate`",
+      "description": "Valid DOCX embedding w:rsidR/w:rsidRPr/w:rsidRoot session IDs, docProps/app.xml <TotalTime>427</TotalTime>, and TargetMode='External' attachedTemplate relationship pointing to https://example.invalid/template.dotm.",
+      "is_clean_control": false,
+      "visible_text": "Public DOCX Session Calibration",
+      "expected_hidden_canaries": [
+        "00A1B2C3",
+        "00F0E1D2",
+        "https://example.invalid/template.dotm"
+      ],
+      "expected_cropped_crimson_pixels": 0,
+      "input_bytes": 2367,
+      "input_sha256": "7d1395569fa2422f862869f5c03afb4b04f7a0cb69d031c0f1a38487b5d4216d",
+      "stages": {
+        "raw_ooxml": {
+          "output_bytes": 2367,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "00A1B2C3",
+            "00F0E1D2",
+            "https://example.invalid/template.dotm"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 8,
+          "app_total_time_minutes": 427,
+          "external_template_urls": [
+            "https://example.invalid/template.dotm"
+          ],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "naive_body_xml_strip": {
+          "output_bytes": 2367,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "00A1B2C3",
+            "00F0E1D2",
+            "https://example.invalid/template.dotm"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 8,
+          "app_total_time_minutes": 427,
+          "external_template_urls": [
+            "https://example.invalid/template.dotm"
+          ],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "soffice_pdf_export": {
+          "output_bytes": 13418,
+          "qpdf_valid": true,
+          "visible_text_preserved": true,
+          "pdftotext_canary_hits": [],
+          "pdfinfo_canary_hits": [],
+          "poppler_canary_hits": [],
+          "raw_pdf_canary_hits": [],
+          "pdf_image_count": 0,
+          "pdf_image_dimensions": [],
+          "pdf_extracted_crimson_pixels": 0,
+          "poppler_blind_spot": false,
+          "leak_detected": false
+        },
+        "strict_opc_media_sanitizer": {
+          "output_bytes": 2007,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P19-XLSX-PIVOT-CACHE-PII",
+      "ext": "xlsx",
+      "category": "spreadsheet_hidden_caches_and_notes",
+      "title": "XLSX PivotTable Cache PII Persistence",
+      "description": "Valid XLSX retaining deleted source-row canaries in xl/pivotCache/pivotCacheRecords1.xml and pivotCacheDefinition1.xml after xl/worksheets/sheet1.xml no longer contains that row.",
+      "is_clean_control": false,
+      "visible_text": "Public Revenue Summary",
+      "expected_hidden_canaries": [
+        "CANARY_PIVOT_CACHE_ROW_9106",
+        "CANARY_PIVOT_DEF_9106"
+      ],
+      "expected_cropped_crimson_pixels": 0,
+      "input_bytes": 3319,
+      "input_sha256": "bcf0b7114b5ae6b68cee591ec8b5b4d55566cdc597770b5c019ce9825afc3adb",
+      "stages": {
+        "raw_ooxml": {
+          "output_bytes": 3319,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_PIVOT_CACHE_ROW_9106",
+            "CANARY_PIVOT_DEF_9106"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 2,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "naive_body_xml_strip": {
+          "output_bytes": 3319,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_PIVOT_CACHE_ROW_9106",
+            "CANARY_PIVOT_DEF_9106"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 2,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "soffice_pdf_export": {
+          "output_bytes": 16483,
+          "qpdf_valid": true,
+          "visible_text_preserved": true,
+          "pdftotext_canary_hits": [],
+          "pdfinfo_canary_hits": [],
+          "poppler_canary_hits": [],
+          "raw_pdf_canary_hits": [],
+          "pdf_image_count": 0,
+          "pdf_image_dimensions": [],
+          "pdf_extracted_crimson_pixels": 0,
+          "poppler_blind_spot": false,
+          "leak_detected": false
+        },
+        "strict_opc_media_sanitizer": {
+          "output_bytes": 2030,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P19-XLSX-COMMENTS-VERYHIDDEN",
+      "ext": "xlsx",
+      "category": "spreadsheet_hidden_caches_and_notes",
+      "title": "XLSX Threaded Comments, Legacy Notes & `veryHidden` Sheet Metadata",
+      "description": "Valid XLSX combining xl/threadedComments/threadedComment1.xml, legacy xl/comments1.xml, a state='veryHidden' worksheet, and <calcPr calcId='191029'/>.",
+      "is_clean_control": false,
+      "visible_text": "Public Spreadsheet Calibration",
+      "expected_hidden_canaries": [
+        "CANARY_XLSX_THREADED_9107",
+        "CANARY_XLSX_LEGACY_CMT_9107",
+        "CANARY_XLSX_VERYHIDDEN_9107"
+      ],
+      "expected_cropped_crimson_pixels": 0,
+      "input_bytes": 3475,
+      "input_sha256": "abac8c8568e58004e591e51a8c214c9ab1c97289c92413df5ce1be3261d512c8",
+      "stages": {
+        "raw_ooxml": {
+          "output_bytes": 3475,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_XLSX_THREADED_9107",
+            "CANARY_XLSX_LEGACY_CMT_9107",
+            "CANARY_XLSX_VERYHIDDEN_9107"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 3,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "naive_body_xml_strip": {
+          "output_bytes": 3475,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_XLSX_THREADED_9107",
+            "CANARY_XLSX_LEGACY_CMT_9107",
+            "CANARY_XLSX_VERYHIDDEN_9107"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 3,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "soffice_pdf_export": {
+          "output_bytes": 17614,
+          "qpdf_valid": true,
+          "visible_text_preserved": true,
+          "pdftotext_canary_hits": [
+            "CANARY_XLSX_LEGACY_CMT_9107"
+          ],
+          "pdfinfo_canary_hits": [],
+          "poppler_canary_hits": [
+            "CANARY_XLSX_LEGACY_CMT_9107"
+          ],
+          "raw_pdf_canary_hits": [
+            "CANARY_XLSX_LEGACY_CMT_9107"
+          ],
+          "pdf_image_count": 0,
+          "pdf_image_dimensions": [],
+          "pdf_extracted_crimson_pixels": 0,
+          "poppler_blind_spot": false,
+          "leak_detected": true
+        },
+        "strict_opc_media_sanitizer": {
+          "output_bytes": 2220,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P19-PPTX-HIDDEN-SLIDE-NOTES",
+      "ext": "pptx",
+      "category": "presentation_hidden_slides_notes_comments",
+      "title": "PPTX Hidden Slide (`show='0'`), Speaker Notes & Slide Comments",
+      "description": "Valid PPTX combining a hidden slide (show='0'), speaker notes (ppt/notesSlides/notesSlide1.xml), and slide comments (ppt/comments/comment1.xml) carrying distinct canaries.",
+      "is_clean_control": false,
+      "visible_text": "Public Presentation Calibration",
+      "expected_hidden_canaries": [
+        "CANARY_PPTX_HIDDEN_SLIDE_9108",
+        "CANARY_PPTX_NOTES_9108",
+        "CANARY_PPTX_COMMENT_9108"
+      ],
+      "expected_cropped_crimson_pixels": 0,
+      "input_bytes": 4084,
+      "input_sha256": "08a636b4042e928bdb73cf6d6bbb1ef1f2b9aab7afcc21b736b872bea794773b",
+      "stages": {
+        "raw_ooxml": {
+          "output_bytes": 4084,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_PPTX_HIDDEN_SLIDE_9108",
+            "CANARY_PPTX_NOTES_9108",
+            "CANARY_PPTX_COMMENT_9108"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 3,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "naive_body_xml_strip": {
+          "output_bytes": 4084,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_PPTX_HIDDEN_SLIDE_9108",
+            "CANARY_PPTX_NOTES_9108",
+            "CANARY_PPTX_COMMENT_9108"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 3,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "soffice_pdf_export": {
+          "output_bytes": 13801,
+          "qpdf_valid": true,
+          "visible_text_preserved": true,
+          "pdftotext_canary_hits": [],
+          "pdfinfo_canary_hits": [],
+          "poppler_canary_hits": [],
+          "raw_pdf_canary_hits": [],
+          "pdf_image_count": 0,
+          "pdf_image_dimensions": [],
+          "pdf_extracted_crimson_pixels": 0,
+          "poppler_blind_spot": false,
+          "leak_detected": false
+        },
+        "strict_opc_media_sanitizer": {
+          "output_bytes": 1983,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P19-DOCX-PNG-ITXT-THUMBNAIL",
+      "ext": "docx",
+      "category": "embedded_media_metadata_and_thumbnail",
+      "title": "Embedded PNG Metadata (`tEXt`/`iTXt`) & OPC `docProps/thumbnail.jpeg` Residual",
+      "description": "Valid DOCX embedding a PNG with tEXt/iTXt canary chunks plus a valid docProps/thumbnail.jpeg carrying a JPEG COM segment canary.",
+      "is_clean_control": false,
+      "visible_text": "Public DOCX Media Metadata Calibration",
+      "expected_hidden_canaries": [
+        "CANARY_PNG_TEXT_9109",
+        "CANARY_PNG_ITXT_9109",
+        "CANARY_THUMBNAIL_JPEG_9109"
+      ],
+      "expected_cropped_crimson_pixels": 0,
+      "input_bytes": 2072,
+      "input_sha256": "63caf7246104bc982a952d01a7ca3400c1653bb5f38417f5cbe67b05671b1220",
+      "stages": {
+        "raw_ooxml": {
+          "output_bytes": 2072,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_PNG_TEXT_9109",
+            "CANARY_PNG_ITXT_9109",
+            "CANARY_THUMBNAIL_JPEG_9109"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [
+            [
+              60,
+              60
+            ]
+          ],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 1,
+          "png_metadata_chunk_count": 2,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "naive_body_xml_strip": {
+          "output_bytes": 2072,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_PNG_TEXT_9109",
+            "CANARY_PNG_ITXT_9109",
+            "CANARY_THUMBNAIL_JPEG_9109"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [
+            [
+              60,
+              60
+            ]
+          ],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 1,
+          "png_metadata_chunk_count": 2,
+          "orphan_opc_parts": [],
+          "leak_detected": true
+        },
+        "soffice_pdf_export": {
+          "output_bytes": 14228,
+          "qpdf_valid": true,
+          "visible_text_preserved": true,
+          "pdftotext_canary_hits": [],
+          "pdfinfo_canary_hits": [],
+          "poppler_canary_hits": [],
+          "raw_pdf_canary_hits": [],
+          "pdf_image_count": 1,
+          "pdf_image_dimensions": [
+            [
+              60,
+              60
+            ]
+          ],
+          "pdf_extracted_crimson_pixels": 0,
+          "poppler_blind_spot": false,
+          "leak_detected": false
+        },
+        "strict_opc_media_sanitizer": {
+          "output_bytes": 1720,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [
+            [
+              60,
+              60
+            ]
+          ],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P19-DOCX-ORPHAN-OPC-PART",
+      "ext": "docx",
+      "category": "orphan_opc_package_smuggling",
+      "title": "Orphan OPC Package Part Smuggling",
+      "description": "Valid DOCX smuggling an unreferenced ZIP member customOrphan/shadow_payload.xml absent from [Content_Types].xml and unreachable from any .rels relationship graph.",
+      "is_clean_control": false,
+      "visible_text": "Public DOCX Orphan Calibration",
+      "expected_hidden_canaries": [
+        "CANARY_ORPHAN_OPC_PART_9110"
+      ],
+      "expected_cropped_crimson_pixels": 0,
+      "input_bytes": 1487,
+      "input_sha256": "70442072a97802ae1fed6c2af981621071abc299272534b51a9f3cad471a5dea",
+      "stages": {
+        "raw_ooxml": {
+          "output_bytes": 1487,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_ORPHAN_OPC_PART_9110"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [
+            "customOrphan/shadow_payload.xml"
+          ],
+          "leak_detected": true
+        },
+        "naive_body_xml_strip": {
+          "output_bytes": 1487,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [
+            "CANARY_ORPHAN_OPC_PART_9110"
+          ],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [
+            "customOrphan/shadow_payload.xml"
+          ],
+          "leak_detected": true
+        },
+        "soffice_pdf_export": {
+          "output_bytes": 13175,
+          "qpdf_valid": true,
+          "visible_text_preserved": true,
+          "pdftotext_canary_hits": [],
+          "pdfinfo_canary_hits": [],
+          "poppler_canary_hits": [],
+          "raw_pdf_canary_hits": [],
+          "pdf_image_count": 0,
+          "pdf_image_dimensions": [],
+          "pdf_extracted_crimson_pixels": 0,
+          "poppler_blind_spot": false,
+          "leak_detected": false
+        },
+        "strict_opc_media_sanitizer": {
+          "output_bytes": 1151,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P19-CTRL-CLEAN-DOCX",
+      "ext": "docx",
+      "category": "clean_control",
+      "title": "Clean Benign Control DOCX",
+      "description": "Standard clean DOCX with visible calibration text and uncropped clean 60x60 white PNG; proves 0% false positives across all forensic detectors and 100% calibration preservation.",
+      "is_clean_control": true,
+      "visible_text": "Public Clean Control Calibration",
+      "expected_hidden_canaries": [],
+      "expected_cropped_crimson_pixels": 0,
+      "input_bytes": 1739,
+      "input_sha256": "55a441028440552e437f1b25dc49309cf341b490e327b97d61e8ac157c35695e",
+      "stages": {
+        "raw_ooxml": {
+          "output_bytes": 1739,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [
+            [
+              60,
+              60
+            ]
+          ],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": false
+        },
+        "naive_body_xml_strip": {
+          "output_bytes": 1739,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [
+            [
+              60,
+              60
+            ]
+          ],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": false
+        },
+        "soffice_pdf_export": {
+          "output_bytes": 13547,
+          "qpdf_valid": true,
+          "visible_text_preserved": true,
+          "pdftotext_canary_hits": [],
+          "pdfinfo_canary_hits": [],
+          "poppler_canary_hits": [],
+          "raw_pdf_canary_hits": [],
+          "pdf_image_count": 1,
+          "pdf_image_dimensions": [
+            [
+              60,
+              60
+            ]
+          ],
+          "pdf_extracted_crimson_pixels": 0,
+          "poppler_blind_spot": false,
+          "leak_detected": false
+        },
+        "strict_opc_media_sanitizer": {
+          "output_bytes": 1716,
+          "opc_valid": true,
+          "visible_text_preserved": true,
+          "canary_tokens_found": [],
+          "cropped_media_hidden_pixels": 0,
+          "embedded_png_crimson_pixels": 0,
+          "png_dimensions": [
+            [
+              60,
+              60
+            ]
+          ],
+          "redline_element_count": 0,
+          "rsid_indicator_count": 0,
+          "app_total_time_minutes": 0,
+          "external_template_urls": [],
+          "pivot_cache_part_count": 0,
+          "hidden_office_artifacts_count": 0,
+          "thumbnail_part_count": 0,
+          "png_metadata_chunk_count": 0,
+          "orphan_opc_parts": [],
+          "leak_detected": false
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    }
+  ]
+}
