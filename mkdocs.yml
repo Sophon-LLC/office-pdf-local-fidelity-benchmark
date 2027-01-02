@@ -6,3 +6,32 @@ theme:
   name: readthedocs
 nav:
   - Home: index.md
+  - Master Forensic Matrix: MASTER_FORENSIC_MATRIX.md
+  - PDF Redaction & Visual Deception:
+      - "Phase 1: PDF Redaction Reliability": studies/PDF-REDACTION-RELIABILITY-STUDY.md
+      - "Phase 1.1: Post-Study Verification": studies/PHASE-1.1-POST-STUDY-VERIFICATION.md
+      - "Phase 8: Text vs. Visual Divergence": studies/PDF-TEXT-VISUAL-DIVERGENCE-STUDY.md
+      - "Phase 9: Embedded-Image Forensics": studies/PDF-IMAGE-FORENSICS-STUDY.md
+      - "Phase 10: Annotations, Forms & /Redact": studies/PDF-ANNOT-FORM-HYGIENE-STUDY.md
+      - "Phase 11: OCG Layers (View vs. Print)": studies/PDF-OCG-LAYER-HYGIENE-STUDY.md
+      - "Phase 12: Structure Tree & Nav Metadata": studies/PDF-STRUCT-NAV-METADATA-HYGIENE-STUDY.md
+      - "Phase 14: Graphics & Transparency Concealment": studies/PDF-GRAPHICS-TRANSPARENCY-HYGIENE-STUDY.md
+      - "CLI Remediation Matrix": studies/CLI-REMEDIATION-MATRIX.md
+  - PDF Crypto, Structure & Forensic Hygiene:
+      - "Phase 4: PDF Sanitization Pipelines": studies/PDF-SANITIZATION-PIPELINE-STUDY.md
+      - "Phase 6: Encryption, DRM & Metadata": studies/PDF-ENCRYPTION-HYGIENE-STUDY.md
+      - "Phase 7: Merge, Split & Linearization": studies/PDF-MERGE-SPLIT-HYGIENE-STUDY.md
+      - "Phase 13: Active Actions & Attachments": studies/PDF-ACTIVE-ACTIONS-ATTACHMENTS-HYGIENE-STUDY.md
+      - "Phase 15: Incremental & Shadow Objects": studies/PDF-INCREMENTAL-SHADOW-OBJECT-HYGIENE-STUDY.md
+      - "Phase 16: Embedded Font Forensics": studies/PDF-FONT-FORENSICS-HYGIENE-STUDY.md
+      - "Phase 17: Color-Space & ICC Forensics": studies/PDF-COLORSPACE-ICC-HYGIENE-STUDY.md
+      - "Phase 18: Digital Signature Forensics": studies/PDF-SIGNATURE-FORENSICS-HYGIENE-STUDY.md
+  - OOXML Fidelity & Export Hygiene:
+      - "Phase 2: OOXML Hidden-Data Parity": studies/OOXML-HIDDEN-DATA-PARITY-REPORT.md
+      - "Phase 2.1: OOXML Remediation Parity": studies/OOXML-REMEDIATION-STUDY.md
+      - "Phase 3: OOXML to PDF Export Hygiene": studies/OOXML-TO-PDF-EXPORT-HYGIENE-STUDY.md
+      - "Phase 5: OOXML Round-Trip Fidelity": studies/OOXML-ROUNDTRIP-FIDELITY-STUDY.md
+      - "Phase 19: OOXML Redlines, Cropped Media & Orphan OPC": studies/OOXML-REDLINE-MEDIA-FORENSICS-STUDY.md
+  - Baseline & Cross-Runtime Parity:
+      - "Baseline Verification Report": studies/BASELINE-REPORT.md
+      - "Cross-Runtime Parity (Node vs. Python)": studies/CROSS-RUNTIME-PARITY-REPORT.md

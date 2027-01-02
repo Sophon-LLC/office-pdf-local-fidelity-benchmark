@@ -1,0 +1,894 @@
+{
+  "schema_version": "1.0.0",
+  "generator": "scripts/build_master_matrix.py",
+  "summary": {
+    "total_studies": 24,
+    "phased_studies": 21,
+    "total_scenarios": 353,
+    "total_leak_scenarios": 185,
+    "studies_with_pipeline_rates": 14,
+    "studies_with_poppler_blind_spots": 9,
+    "gated_studies_count": 23,
+    "gated_studies_passed": 23,
+    "ungated_studies_count": 1,
+    "all_gated_studies_passed": true,
+    "domain_counts": {
+      "pdf": 17,
+      "ooxml": 5,
+      "cross-runtime": 1,
+      "corpus-baseline": 1
+    },
+    "pillar_counts": {
+      "pdf-redaction-visual-deception": 9,
+      "pdf-crypto-structure-forensic-hygiene": 8,
+      "ooxml-fidelity-export-hygiene": 5,
+      "baseline-cross-runtime-parity": 2
+    }
+  },
+  "studies": [
+    {
+      "study_id": "baseline-verification",
+      "phase": null,
+      "title": "Baseline Verification Report \u2014 Office & PDF Local Fidelity Benchmark (`v1.0.0`)",
+      "domain": "corpus-baseline",
+      "pillar": "baseline-cross-runtime-parity",
+      "scenario_count": 25,
+      "leak_scenario_count": null,
+      "passed_count": 25,
+      "all_passed": true,
+      "pipeline_survival_rates": {},
+      "poppler_blind_spots": null,
+      "report_path": "results/BASELINE-REPORT.md",
+      "docs_study_path": "docs/studies/BASELINE-REPORT.md",
+      "json_path": "results/baseline-verification.json",
+      "json_sha256_prefix": "c3bd2957d22c"
+    },
+    {
+      "study_id": "cli-remediation-experiments",
+      "phase": null,
+      "title": "Empirical CLI Remediation Matrix (`Ghostscript` & `qpdf`)",
+      "domain": "pdf",
+      "pillar": "pdf-redaction-visual-deception",
+      "scenario_count": 5,
+      "leak_scenario_count": null,
+      "passed_count": 5,
+      "all_passed": true,
+      "pipeline_survival_rates": {},
+      "poppler_blind_spots": null,
+      "report_path": "results/CLI-REMEDIATION-MATRIX.md",
+      "docs_study_path": "docs/studies/CLI-REMEDIATION-MATRIX.md",
+      "json_path": "results/cli-remediation-experiments.json",
+      "json_sha256_prefix": "07467d8a8dbb"
+    },
+    {
+      "study_id": "cross-runtime-parity-report",
+      "phase": null,
+      "title": "Cross-Runtime Parity Verification (Node.js ESM vs. Python 3 Stdlib)",
+      "domain": "cross-runtime",
+      "pillar": "baseline-cross-runtime-parity",
+      "scenario_count": 22,
+      "leak_scenario_count": null,
+      "passed_count": 22,
+      "all_passed": true,
+      "pipeline_survival_rates": {},
+      "poppler_blind_spots": null,
+      "report_path": "results/CROSS-RUNTIME-PARITY-REPORT.md",
+      "docs_study_path": "docs/studies/CROSS-RUNTIME-PARITY-REPORT.md",
+      "json_path": "results/cross-runtime-parity-report.json",
+      "json_sha256_prefix": "bdbf59e77745"
+    },
+    {
+      "study_id": "pdf-redaction-reliability-study",
+      "phase": "1",
+      "title": "PDF Redaction Reliability: A Reproducible Study of Document Sharing Workflows (Phase 1)",
+      "domain": "pdf",
+      "pillar": "pdf-redaction-visual-deception",
+      "scenario_count": 16,
+      "leak_scenario_count": 7,
+      "passed_count": null,
+      "all_passed": null,
+      "pipeline_survival_rates": {},
+      "poppler_blind_spots": null,
+      "report_path": "results/PDF-REDACTION-RELIABILITY-STUDY.md",
+      "docs_study_path": "docs/studies/PDF-REDACTION-RELIABILITY-STUDY.md",
+      "json_path": "results/pdf-redaction-reliability-study.json",
+      "json_sha256_prefix": "8a5889ade262"
+    },
+    {
+      "study_id": "phase-1.1-post-study-verification",
+      "phase": "1.1",
+      "title": "Phase 1.1 Post-Study Engineering Verification Addendum",
+      "domain": "pdf",
+      "pillar": "pdf-redaction-visual-deception",
+      "scenario_count": 22,
+      "leak_scenario_count": null,
+      "passed_count": 22,
+      "all_passed": true,
+      "pipeline_survival_rates": {},
+      "poppler_blind_spots": null,
+      "report_path": "results/PHASE-1.1-POST-STUDY-VERIFICATION.md",
+      "docs_study_path": "docs/studies/PHASE-1.1-POST-STUDY-VERIFICATION.md",
+      "json_path": "results/phase-1.1-post-study-verification.json",
+      "json_sha256_prefix": "34e140f9009a"
+    },
+    {
+      "study_id": "ooxml-hidden-data-parity-report",
+      "phase": "2",
+      "title": "Phase 2 OOXML Hidden-Data & Cross-Runtime Parity Study (Node.js ESM vs. Python 3 Stdlib)",
+      "domain": "ooxml",
+      "pillar": "ooxml-fidelity-export-hygiene",
+      "scenario_count": 24,
+      "leak_scenario_count": null,
+      "passed_count": 24,
+      "all_passed": true,
+      "pipeline_survival_rates": {},
+      "poppler_blind_spots": null,
+      "report_path": "results/OOXML-HIDDEN-DATA-PARITY-REPORT.md",
+      "docs_study_path": "docs/studies/OOXML-HIDDEN-DATA-PARITY-REPORT.md",
+      "json_path": "results/ooxml-hidden-data-parity-report.json",
+      "json_sha256_prefix": "7dfcde8f36ad"
+    },
+    {
+      "study_id": "ooxml-remediation-study",
+      "phase": "2.1",
+      "title": "Phase 2.1 OOXML Sanitization Remediation & Bit-Exact Cross-Runtime Parity Study",
+      "domain": "ooxml",
+      "pillar": "ooxml-fidelity-export-hygiene",
+      "scenario_count": 12,
+      "leak_scenario_count": 10,
+      "passed_count": 12,
+      "all_passed": true,
+      "pipeline_survival_rates": {},
+      "poppler_blind_spots": null,
+      "report_path": "results/OOXML-REMEDIATION-STUDY.md",
+      "docs_study_path": "docs/studies/OOXML-REMEDIATION-STUDY.md",
+      "json_path": "results/ooxml-remediation-study.json",
+      "json_sha256_prefix": "10d715005897"
+    },
+    {
+      "study_id": "phase3_ooxml_to_pdf_export_hygiene",
+      "phase": "3",
+      "title": "Phase 3 OOXML \u2192 PDF Export Hygiene, Hidden-Data Leakage & Formula-Continuity Study",
+      "domain": "ooxml",
+      "pillar": "ooxml-fidelity-export-hygiene",
+      "scenario_count": 18,
+      "leak_scenario_count": 11,
+      "passed_count": 18,
+      "all_passed": true,
+      "pipeline_survival_rates": {},
+      "poppler_blind_spots": null,
+      "report_path": "results/OOXML-TO-PDF-EXPORT-HYGIENE-STUDY.md",
+      "docs_study_path": "docs/studies/OOXML-TO-PDF-EXPORT-HYGIENE-STUDY.md",
+      "json_path": "results/ooxml-to-pdf-export-hygiene-study.json",
+      "json_sha256_prefix": "b9952b329505"
+    },
+    {
+      "study_id": "phase4_pdf_sanitization_pipeline_survival",
+      "phase": "4",
+      "title": "Phase 4 PDF Sanitization, Metadata-Scrubbing & Active-Threat Survival Study",
+      "domain": "pdf",
+      "pillar": "pdf-crypto-structure-forensic-hygiene",
+      "scenario_count": 13,
+      "leak_scenario_count": 12,
+      "passed_count": 13,
+      "all_passed": true,
+      "pipeline_survival_rates": {
+        "qpdf_rewrite": {
+          "leaked": 11,
+          "total": 12,
+          "survival_rate_pct": 91.7,
+          "base_text_searchable_count": 13
+        },
+        "gs_pdfwrite_default": {
+          "leaked": 8,
+          "total": 12,
+          "survival_rate_pct": 66.7,
+          "base_text_searchable_count": 13
+        },
+        "gs_pdfwrite_hardened": {
+          "leaked": 5,
+          "total": 12,
+          "survival_rate_pct": 41.7,
+          "base_text_searchable_count": 13
+        },
+        "gs_pdfimage24_raster": {
+          "leaked": 0,
+          "total": 12,
+          "survival_rate_pct": 0.0,
+          "base_text_searchable_count": 0
+        }
+      },
+      "poppler_blind_spots": null,
+      "report_path": "results/PDF-SANITIZATION-PIPELINE-STUDY.md",
+      "docs_study_path": "docs/studies/PDF-SANITIZATION-PIPELINE-STUDY.md",
+      "json_path": "results/pdf-sanitization-pipeline-study.json",
+      "json_sha256_prefix": "71f7fd79e3ef"
+    },
+    {
+      "study_id": "phase5_ooxml_roundtrip_fidelity",
+      "phase": "5",
+      "title": "Phase 5 OOXML Cross-Format Round-Trip Fidelity & Silent-Loss Study",
+      "domain": "ooxml",
+      "pillar": "ooxml-fidelity-export-hygiene",
+      "scenario_count": 14,
+      "leak_scenario_count": 10,
+      "passed_count": 14,
+      "all_passed": true,
+      "pipeline_survival_rates": {
+        "ooxml_direct_resave": {
+          "leaked": 9,
+          "total": 10,
+          "survival_rate_pct": 90.0,
+          "hidden_data_persisted": 8,
+          "hidden_state_downgraded": 1
+        },
+        "odf_roundtrip": {
+          "leaked": 8,
+          "total": 10,
+          "survival_rate_pct": 80.0,
+          "hidden_data_persisted": 7,
+          "hidden_state_downgraded": 1
+        },
+        "legacy_bin_roundtrip": {
+          "leaked": 8,
+          "total": 10,
+          "survival_rate_pct": 80.0,
+          "hidden_data_persisted": 7,
+          "hidden_state_downgraded": 1
+        }
+      },
+      "poppler_blind_spots": null,
+      "report_path": "results/OOXML-ROUNDTRIP-FIDELITY-STUDY.md",
+      "docs_study_path": "docs/studies/OOXML-ROUNDTRIP-FIDELITY-STUDY.md",
+      "json_path": "results/ooxml-roundtrip-fidelity-study.json",
+      "json_sha256_prefix": "5b17109d4bf7"
+    },
+    {
+      "study_id": "phase6_pdf_encryption_hygiene",
+      "phase": "6",
+      "title": "Phase 6 PDF Encryption, Owner-Permission Bypass, Cleartext-Metadata Exposure & Decryption Hygiene Study",
+      "domain": "pdf",
+      "pillar": "pdf-crypto-structure-forensic-hygiene",
+      "scenario_count": 12,
+      "leak_scenario_count": null,
+      "passed_count": 12,
+      "all_passed": true,
+      "pipeline_survival_rates": {},
+      "poppler_blind_spots": null,
+      "report_path": "results/PDF-ENCRYPTION-HYGIENE-STUDY.md",
+      "docs_study_path": "docs/studies/PDF-ENCRYPTION-HYGIENE-STUDY.md",
+      "json_path": "results/pdf-encryption-hygiene-study.json",
+      "json_sha256_prefix": "8e73701065c4"
+    },
+    {
+      "study_id": "phase7_pdf_merge_split_hygiene",
+      "phase": "7",
+      "title": "Phase 7 PDF Page-Splitting, Cross-Document Merging & Linearization Hygiene Study",
+      "domain": "pdf",
+      "pillar": "pdf-crypto-structure-forensic-hygiene",
+      "scenario_count": 12,
+      "leak_scenario_count": null,
+      "passed_count": 12,
+      "all_passed": true,
+      "pipeline_survival_rates": {},
+      "poppler_blind_spots": null,
+      "report_path": "results/PDF-MERGE-SPLIT-HYGIENE-STUDY.md",
+      "docs_study_path": "docs/studies/PDF-MERGE-SPLIT-HYGIENE-STUDY.md",
+      "json_path": "results/pdf-merge-split-hygiene-study.json",
+      "json_sha256_prefix": "cb5e585e2c46"
+    },
+    {
+      "study_id": "phase8_pdf_text_visual_divergence",
+      "phase": "8",
+      "title": "Phase 8: PDF Invisible-Text Injection, Text-Layer vs. Visual-Render Divergence & Sanitization Survival Study",
+      "domain": "pdf",
+      "pillar": "pdf-redaction-visual-deception",
+      "scenario_count": 12,
+      "leak_scenario_count": 10,
+      "passed_count": 12,
+      "all_passed": true,
+      "pipeline_survival_rates": {
+        "qpdf": {
+          "leaked": 10,
+          "total": 10,
+          "survival_rate_pct": 100.0
+        },
+        "gs_pdfwrite": {
+          "leaked": 6,
+          "total": 10,
+          "survival_rate_pct": 60.0
+        },
+        "gs_no_output_fonts": {
+          "leaked": 4,
+          "total": 10,
+          "survival_rate_pct": 40.0,
+          "raw_surviving": 1,
+          "vector_outline_surviving": 3
+        },
+        "gs_pdfimage24": {
+          "leaked": 0,
+          "total": 10,
+          "survival_rate_pct": 0.0
+        }
+      },
+      "poppler_blind_spots": {
+        "stealth_raw_only_missed_by_pdftotext_count": 1,
+        "leak_scenarios": 10
+      },
+      "report_path": "results/PDF-TEXT-VISUAL-DIVERGENCE-STUDY.md",
+      "docs_study_path": "docs/studies/PDF-TEXT-VISUAL-DIVERGENCE-STUDY.md",
+      "json_path": "results/pdf-text-visual-divergence-study.json",
+      "json_sha256_prefix": "ac0f09a94d87"
+    },
+    {
+      "study_id": "phase9_pdf_image_forensics",
+      "phase": "9",
+      "title": "Phase 9: PDF Embedded-Image Forensics, Hidden Metadata/Pixel Concealment & Re-Encoding Hygiene Study",
+      "domain": "pdf",
+      "pillar": "pdf-redaction-visual-deception",
+      "scenario_count": 14,
+      "leak_scenario_count": 12,
+      "passed_count": 14,
+      "all_passed": true,
+      "pipeline_survival_rates": {
+        "qpdf": {
+          "leaked": 12,
+          "total": 12,
+          "survival_rate_pct": 100.0
+        },
+        "gs_pdfwrite_default": {
+          "leaked": 10,
+          "total": 12,
+          "survival_rate_pct": 83.3
+        },
+        "gs_pdfwrite_reencode_jpeg": {
+          "leaked": 9,
+          "total": 12,
+          "survival_rate_pct": 75.0
+        },
+        "gs_pdfimage24": {
+          "leaked": 0,
+          "total": 12,
+          "survival_rate_pct": 0.0
+        }
+      },
+      "poppler_blind_spots": {
+        "pdfimages_blindspot_source_missed_by_pdfimages_count": 2,
+        "by_pipeline": {
+          "gs_pdfwrite_default": {
+            "pdfimages_blind_spot_count": 1
+          }
+        },
+        "leak_scenarios": 12
+      },
+      "report_path": "results/PDF-IMAGE-FORENSICS-STUDY.md",
+      "docs_study_path": "docs/studies/PDF-IMAGE-FORENSICS-STUDY.md",
+      "json_path": "results/pdf-image-forensics-study.json",
+      "json_sha256_prefix": "7ed9e9f287b4"
+    },
+    {
+      "study_id": "phase10_pdf_annot_form_hygiene",
+      "phase": "10",
+      "title": "Phase 10: PDF Annotation, AcroForm `/V` vs. `/AP` Spoofing, Unapplied `/Redact`, Visibility-Flag (`/F`) Divergence & Flattening Hygiene Study",
+      "domain": "pdf",
+      "pillar": "pdf-redaction-visual-deception",
+      "scenario_count": 12,
+      "leak_scenario_count": 10,
+      "passed_count": 12,
+      "all_passed": true,
+      "pipeline_survival_rates": {
+        "qpdf": {
+          "leaked": 10,
+          "total": 10,
+          "survival_rate_pct": 100.0
+        },
+        "gs_pdfwrite_default": {
+          "leaked": 8,
+          "total": 10,
+          "survival_rate_pct": 80.0
+        },
+        "gs_pdfwrite_no_annots": {
+          "leaked": 1,
+          "total": 10,
+          "survival_rate_pct": 10.0
+        },
+        "gs_pdfimage24": {
+          "leaked": 0,
+          "total": 10,
+          "survival_rate_pct": 0.0
+        }
+      },
+      "poppler_blind_spots": null,
+      "report_path": "results/PDF-ANNOT-FORM-HYGIENE-STUDY.md",
+      "docs_study_path": "docs/studies/PDF-ANNOT-FORM-HYGIENE-STUDY.md",
+      "json_path": "results/pdf-annot-form-hygiene-study.json",
+      "json_sha256_prefix": "24866cdf77ce"
+    },
+    {
+      "study_id": "phase11-pdf-ocg-layer-hygiene-study",
+      "phase": "11",
+      "title": "Phase 11: PDF Optional Content Groups (OCG / Layers), Usage-Intent (`View` vs. `Print`) Divergence & Flattening Hygiene Study",
+      "domain": "pdf",
+      "pillar": "pdf-redaction-visual-deception",
+      "scenario_count": 12,
+      "leak_scenario_count": 10,
+      "passed_count": 12,
+      "all_passed": true,
+      "pipeline_survival_rates": {
+        "qpdf": {
+          "leaked": 10,
+          "total": 10,
+          "survival_rate_pct": 100.0,
+          "base_text_searchable_count": 12
+        },
+        "gs_pdfwrite_default": {
+          "leaked": 10,
+          "total": 10,
+          "survival_rate_pct": 100.0,
+          "base_text_searchable_count": 12
+        },
+        "gs_pdfimage24_view": {
+          "leaked": 0,
+          "total": 10,
+          "survival_rate_pct": 0.0,
+          "base_text_searchable_count": 0
+        },
+        "gs_pdfimage24_print": {
+          "leaked": 0,
+          "total": 10,
+          "survival_rate_pct": 0.0,
+          "base_text_searchable_count": 0
+        }
+      },
+      "poppler_blind_spots": null,
+      "report_path": "results/PDF-OCG-LAYER-HYGIENE-STUDY.md",
+      "docs_study_path": "docs/studies/PDF-OCG-LAYER-HYGIENE-STUDY.md",
+      "json_path": "results/pdf-ocg-layer-hygiene-study.json",
+      "json_sha256_prefix": "a5842ccd0164"
+    },
+    {
+      "study_id": "phase12-pdf-struct-nav-metadata-hygiene-study",
+      "phase": "12",
+      "title": "Phase 12: PDF Structure Tree (`/StructTreeRoot`), Accessibility Overrides (`/ActualText`/`/Alt`/`/E`), Navigation Metadata (`/Outlines`/`/PageLabels`/`/Dests`/`/Threads`) & `/PieceInfo` Hygiene Study",
+      "domain": "pdf",
+      "pillar": "pdf-redaction-visual-deception",
+      "scenario_count": 12,
+      "leak_scenario_count": 10,
+      "passed_count": 12,
+      "all_passed": true,
+      "pipeline_survival_rates": {
+        "qpdf": {
+          "leaked": 10,
+          "total": 10,
+          "survival_rate_pct": 100.0,
+          "base_text_searchable_count": 11
+        },
+        "gs_pdfwrite_default": {
+          "leaked": 5,
+          "total": 10,
+          "survival_rate_pct": 50.0,
+          "base_text_searchable_count": 11
+        },
+        "gs_pdfwrite_no_mc": {
+          "leaked": 2,
+          "total": 10,
+          "survival_rate_pct": 20.0,
+          "base_text_searchable_count": 12
+        },
+        "gs_pdfimage24": {
+          "leaked": 0,
+          "total": 10,
+          "survival_rate_pct": 0.0,
+          "base_text_searchable_count": 0
+        }
+      },
+      "poppler_blind_spots": null,
+      "report_path": "results/PDF-STRUCT-NAV-METADATA-HYGIENE-STUDY.md",
+      "docs_study_path": "docs/studies/PDF-STRUCT-NAV-METADATA-HYGIENE-STUDY.md",
+      "json_path": "results/pdf-struct-nav-metadata-hygiene-study.json",
+      "json_sha256_prefix": "0a3c1ee9ed13"
+    },
+    {
+      "study_id": "phase13-pdf-active-actions-attachments-hygiene-study",
+      "phase": "13",
+      "title": "Phase 13: PDF Active Actions (`/OpenAction`/`/AA`/`/Names /JavaScript`), External-Action Links (`/URI`/`/Launch`/`/GoToR`/`/SubmitForm`), Embedded Attachments (`/EmbeddedFiles`/`/FileAttachment`/`/AF`) & Sanitization Survival Study",
+      "domain": "pdf",
+      "pillar": "pdf-crypto-structure-forensic-hygiene",
+      "scenario_count": 13,
+      "leak_scenario_count": 11,
+      "passed_count": 13,
+      "all_passed": true,
+      "pipeline_survival_rates": {
+        "qpdf": {
+          "leaked": 11,
+          "total": 11,
+          "survival_rate_pct": 100.0,
+          "base_text_searchable_count": 13
+        },
+        "gs_pdfwrite_default": {
+          "leaked": 7,
+          "total": 11,
+          "survival_rate_pct": 63.6,
+          "base_text_searchable_count": 13
+        },
+        "gs_pdfwrite_no_annots": {
+          "leaked": 2,
+          "total": 11,
+          "survival_rate_pct": 18.2,
+          "base_text_searchable_count": 13
+        },
+        "gs_pdfimage24": {
+          "leaked": 0,
+          "total": 11,
+          "survival_rate_pct": 0.0,
+          "base_text_searchable_count": 0
+        }
+      },
+      "poppler_blind_spots": {
+        "original_pdfdetach_blind_spot_count": 1,
+        "by_pipeline": {
+          "qpdf": {
+            "pdfdetach_blind_spot_count": 1
+          },
+          "gs_pdfwrite_default": {
+            "pdfdetach_blind_spot_count": 0
+          },
+          "gs_pdfwrite_no_annots": {
+            "pdfdetach_blind_spot_count": 0
+          },
+          "gs_pdfimage24": {
+            "pdfdetach_blind_spot_count": 0
+          }
+        },
+        "leak_scenarios": 11
+      },
+      "report_path": "results/PDF-ACTIVE-ACTIONS-ATTACHMENTS-HYGIENE-STUDY.md",
+      "docs_study_path": "docs/studies/PDF-ACTIVE-ACTIONS-ATTACHMENTS-HYGIENE-STUDY.md",
+      "json_path": "results/pdf-active-actions-attachments-hygiene-study.json",
+      "json_sha256_prefix": "7c17df503275"
+    },
+    {
+      "study_id": "phase14-pdf-graphics-transparency-hygiene-study",
+      "phase": "14",
+      "title": "Phase 14: PDF Graphics-State Concealment \u2014 Transparency Groups (`/SMask`/`/ca 0`/`/BM`), Tiling Patterns (`/PatternType 1`), Form XObject `/BBox`/`/Matrix` Clipping & PDF 1.3 Flattening Survival Study",
+      "domain": "pdf",
+      "pillar": "pdf-redaction-visual-deception",
+      "scenario_count": 14,
+      "leak_scenario_count": 12,
+      "passed_count": 14,
+      "all_passed": true,
+      "pipeline_survival_rates": {
+        "qpdf": {
+          "leaked": 12,
+          "total": 12,
+          "survival_rate_pct": 100.0,
+          "base_text_searchable_count": 14
+        },
+        "gs_pdfwrite_default": {
+          "leaked": 8,
+          "total": 12,
+          "survival_rate_pct": 66.7,
+          "base_text_searchable_count": 14
+        },
+        "gs_pdfwrite_pdf13": {
+          "leaked": 4,
+          "total": 12,
+          "survival_rate_pct": 33.3,
+          "base_text_searchable_count": 10
+        },
+        "gs_pdfimage24": {
+          "leaked": 0,
+          "total": 12,
+          "survival_rate_pct": 0.0,
+          "base_text_searchable_count": 0
+        }
+      },
+      "poppler_blind_spots": {
+        "original_pdftotext_blind_spot_count": 5,
+        "by_pipeline": {
+          "qpdf": {
+            "pdftotext_blind_spot_count": 5
+          },
+          "gs_pdfwrite_default": {
+            "pdftotext_blind_spot_count": 2
+          },
+          "gs_pdfwrite_pdf13": {
+            "pdftotext_blind_spot_count": 2
+          },
+          "gs_pdfimage24": {
+            "pdftotext_blind_spot_count": 0
+          }
+        },
+        "leak_scenarios": 12
+      },
+      "report_path": "results/PDF-GRAPHICS-TRANSPARENCY-HYGIENE-STUDY.md",
+      "docs_study_path": "docs/studies/PDF-GRAPHICS-TRANSPARENCY-HYGIENE-STUDY.md",
+      "json_path": "results/pdf-graphics-transparency-hygiene-study.json",
+      "json_sha256_prefix": "5940a3906f4e"
+    },
+    {
+      "study_id": "phase15-pdf-incremental-shadow-object-hygiene-study",
+      "phase": "15",
+      "title": "Phase 15: PDF Incremental Revision History (`%%EOF`), Shadow/Freed Objects, Orphan XRef Streams, Non-Standard Dictionary Extensions (`/Catalog`/`/Page`/`trailer`/`/Info`), Page XMP & Post-EOF Smuggling Hygiene Study",
+      "domain": "pdf",
+      "pillar": "pdf-crypto-structure-forensic-hygiene",
+      "scenario_count": 14,
+      "leak_scenario_count": 12,
+      "passed_count": 14,
+      "all_passed": true,
+      "pipeline_survival_rates": {
+        "qpdf": {
+          "leaked": 6,
+          "total": 12,
+          "survival_rate_pct": 50.0,
+          "base_text_searchable_count": 14
+        },
+        "qpdf_linearize": {
+          "leaked": 6,
+          "total": 12,
+          "survival_rate_pct": 50.0,
+          "base_text_searchable_count": 14
+        },
+        "gs_pdfwrite_default": {
+          "leaked": 1,
+          "total": 12,
+          "survival_rate_pct": 8.3,
+          "base_text_searchable_count": 14
+        },
+        "gs_pdfimage24": {
+          "leaked": 0,
+          "total": 12,
+          "survival_rate_pct": 0.0,
+          "base_text_searchable_count": 0
+        }
+      },
+      "poppler_blind_spots": {
+        "original_pdfinfo_blind_spot_count": 11,
+        "by_pipeline": {
+          "qpdf": {
+            "pdfinfo_blind_spot_count": 5
+          },
+          "qpdf_linearize": {
+            "pdfinfo_blind_spot_count": 5
+          },
+          "gs_pdfwrite_default": {
+            "pdfinfo_blind_spot_count": 0
+          },
+          "gs_pdfimage24": {
+            "pdfinfo_blind_spot_count": 0
+          }
+        },
+        "leak_scenarios": 12
+      },
+      "report_path": "results/PDF-INCREMENTAL-SHADOW-OBJECT-HYGIENE-STUDY.md",
+      "docs_study_path": "docs/studies/PDF-INCREMENTAL-SHADOW-OBJECT-HYGIENE-STUDY.md",
+      "json_path": "results/pdf-incremental-shadow-object-hygiene-study.json",
+      "json_sha256_prefix": "7ee6cda843c9"
+    },
+    {
+      "study_id": "phase16-pdf-font-forensics-hygiene-study",
+      "phase": "16",
+      "title": "Phase 16: PDF Embedded Font Forensics \u2014 TrueType/OpenType `name` & Private SFNT Tables (`/FontFile2`), `/CIDSystemInfo`, Unreferenced `/Font` Resources, Type 3 `/CharProcs`, `/ToUnicode` CMap Spoofing & Outline-Conversion (`-dNoOutputFonts`) Hygiene Study",
+      "domain": "pdf",
+      "pillar": "pdf-crypto-structure-forensic-hygiene",
+      "scenario_count": 14,
+      "leak_scenario_count": 12,
+      "passed_count": 14,
+      "all_passed": true,
+      "pipeline_survival_rates": {
+        "qpdf": {
+          "leaked": 12,
+          "total": 12,
+          "survival_rate_pct": 100.0,
+          "base_text_searchable_count": 13
+        },
+        "gs_pdfwrite_default": {
+          "leaked": 6,
+          "total": 12,
+          "survival_rate_pct": 50.0,
+          "base_text_searchable_count": 14
+        },
+        "gs_pdfwrite_no_output_fonts": {
+          "leaked": 0,
+          "total": 12,
+          "survival_rate_pct": 0.0,
+          "base_text_searchable_count": 0
+        },
+        "gs_pdfimage24": {
+          "leaked": 0,
+          "total": 12,
+          "survival_rate_pct": 0.0,
+          "base_text_searchable_count": 0
+        }
+      },
+      "poppler_blind_spots": {
+        "original_poppler_blind_spot_count": 9,
+        "by_pipeline": {
+          "qpdf": {
+            "poppler_blind_spot_count": 9
+          },
+          "gs_pdfwrite_default": {
+            "poppler_blind_spot_count": 5
+          },
+          "gs_pdfwrite_no_output_fonts": {
+            "poppler_blind_spot_count": 0
+          },
+          "gs_pdfimage24": {
+            "poppler_blind_spot_count": 0
+          }
+        },
+        "leak_scenarios": 12
+      },
+      "report_path": "results/PDF-FONT-FORENSICS-HYGIENE-STUDY.md",
+      "docs_study_path": "docs/studies/PDF-FONT-FORENSICS-HYGIENE-STUDY.md",
+      "json_path": "results/pdf-font-forensics-hygiene-study.json",
+      "json_sha256_prefix": "7ddbd21ddd7f"
+    },
+    {
+      "study_id": "phase17-pdf-colorspace-icc-hygiene-study",
+      "phase": "17",
+      "title": "Phase 17: PDF Color-Space & ICC Profile Forensics \u2014 Embedded `/ICCBased` Binary Tags (`desc`/`cprt`/`dmnd`/Private `xPRV`), Catalog `/OutputIntents`, `/Separation /None` & Named Spot Colorants (`/Separation`, `/DeviceN`), `/FunctionType 4` Streams, `/Indexed` LUTs & `sRGB` Color-Conversion Hygiene Study",
+      "domain": "pdf",
+      "pillar": "pdf-crypto-structure-forensic-hygiene",
+      "scenario_count": 15,
+      "leak_scenario_count": 13,
+      "passed_count": 15,
+      "all_passed": true,
+      "pipeline_survival_rates": {
+        "qpdf": {
+          "leaked": 13,
+          "total": 13,
+          "survival_rate_pct": 100.0,
+          "base_text_searchable_count": 15
+        },
+        "gs_pdfwrite_default": {
+          "leaked": 8,
+          "total": 13,
+          "survival_rate_pct": 61.5,
+          "base_text_searchable_count": 15
+        },
+        "gs_pdfwrite_srgb": {
+          "leaked": 4,
+          "total": 13,
+          "survival_rate_pct": 30.8,
+          "base_text_searchable_count": 15
+        },
+        "gs_pdfimage24": {
+          "leaked": 0,
+          "total": 13,
+          "survival_rate_pct": 0.0,
+          "base_text_searchable_count": 0
+        }
+      },
+      "poppler_blind_spots": {
+        "original_poppler_blind_spot_count": 11,
+        "by_pipeline": {
+          "qpdf": {
+            "poppler_blind_spot_count": 11
+          },
+          "gs_pdfwrite_default": {
+            "poppler_blind_spot_count": 7
+          },
+          "gs_pdfwrite_srgb": {
+            "poppler_blind_spot_count": 3
+          },
+          "gs_pdfimage24": {
+            "poppler_blind_spot_count": 0
+          }
+        },
+        "leak_scenarios": 13
+      },
+      "report_path": "results/PDF-COLORSPACE-ICC-HYGIENE-STUDY.md",
+      "docs_study_path": "docs/studies/PDF-COLORSPACE-ICC-HYGIENE-STUDY.md",
+      "json_path": "results/pdf-colorspace-icc-hygiene-study.json",
+      "json_sha256_prefix": "28a0faae4f3e"
+    },
+    {
+      "study_id": "phase18-pdf-signature-forensics-hygiene-study",
+      "phase": "18",
+      "title": "Phase 18: PDF Digital Signature Forensics \u2014 Cryptographic Validity vs. Sanitization Survival, Signature-Dictionary Metadata, Binary X.509/CMS Slack Space, PAdES `/DSS` LTV, `/AP /N` Concealment & Post-Signature Incremental Update Hygiene Study",
+      "domain": "pdf",
+      "pillar": "pdf-crypto-structure-forensic-hygiene",
+      "scenario_count": 15,
+      "leak_scenario_count": 13,
+      "passed_count": 15,
+      "all_passed": true,
+      "pipeline_survival_rates": {
+        "qpdf": {
+          "leaked": 12,
+          "total": 13,
+          "survival_rate_pct": 92.3,
+          "base_text_searchable_count": 15
+        },
+        "gs_pdfwrite_default": {
+          "leaked": 3,
+          "total": 13,
+          "survival_rate_pct": 23.1,
+          "base_text_searchable_count": 15
+        },
+        "gs_pdfwrite_noannots": {
+          "leaked": 1,
+          "total": 13,
+          "survival_rate_pct": 7.7,
+          "base_text_searchable_count": 15
+        },
+        "gs_pdfimage24": {
+          "leaked": 0,
+          "total": 13,
+          "survival_rate_pct": 0.0,
+          "base_text_searchable_count": 0
+        }
+      },
+      "poppler_blind_spots": {
+        "original_pdfsig_blind_spot_count": 12,
+        "original_poppler_all_blind_spot_count": 9,
+        "by_pipeline": {
+          "qpdf": {
+            "pdfsig_blind_spot_count": 11,
+            "poppler_all_blind_spot_count": 8
+          },
+          "gs_pdfwrite_default": {
+            "pdfsig_blind_spot_count": 3,
+            "poppler_all_blind_spot_count": 0
+          },
+          "gs_pdfwrite_noannots": {
+            "pdfsig_blind_spot_count": 1,
+            "poppler_all_blind_spot_count": 0
+          },
+          "gs_pdfimage24": {
+            "pdfsig_blind_spot_count": 0,
+            "poppler_all_blind_spot_count": 0
+          }
+        },
+        "leak_scenarios": 13
+      },
+      "report_path": "results/PDF-SIGNATURE-FORENSICS-HYGIENE-STUDY.md",
+      "docs_study_path": "docs/studies/PDF-SIGNATURE-FORENSICS-HYGIENE-STUDY.md",
+      "json_path": "results/pdf-signature-forensics-hygiene-study.json",
+      "json_sha256_prefix": "8ee1120a052a"
+    },
+    {
+      "study_id": "phase19-ooxml-redline-media-forensics-study",
+      "phase": "19",
+      "title": "Phase 19: OOXML Redline Spoofing, `<a:srcRect>` Cropped-Media Original-Pixel Leaks, Revision-ID (`rsid`) Fingerprinting & Orphan OPC Package Forensics Study",
+      "domain": "ooxml",
+      "pillar": "ooxml-fidelity-export-hygiene",
+      "scenario_count": 11,
+      "leak_scenario_count": 10,
+      "passed_count": 11,
+      "all_passed": true,
+      "pipeline_survival_rates": {
+        "naive_body_xml_strip": {
+          "leaked": 10,
+          "total": 10,
+          "survival_rate_pct": 100.0,
+          "visible_text_preserved_count": 11
+        },
+        "soffice_pdf_export": {
+          "leaked": 5,
+          "total": 10,
+          "survival_rate_pct": 50.0,
+          "visible_text_preserved_count": 11
+        },
+        "strict_opc_media_sanitizer": {
+          "leaked": 0,
+          "total": 10,
+          "survival_rate_pct": 0.0,
+          "visible_text_preserved_count": 11
+        }
+      },
+      "poppler_blind_spots": {
+        "by_pipeline": {
+          "soffice_pdf_export": {
+            "poppler_blind_spot_count": 2
+          }
+        },
+        "leak_scenarios": 10
+      },
+      "report_path": "results/OOXML-REDLINE-MEDIA-FORENSICS-STUDY.md",
+      "docs_study_path": "docs/studies/OOXML-REDLINE-MEDIA-FORENSICS-STUDY.md",
+      "json_path": "results/ooxml-redline-media-forensics-study.json",
+      "json_sha256_prefix": "cc9bc8a8e36c"
+    }
+  ]
+}
