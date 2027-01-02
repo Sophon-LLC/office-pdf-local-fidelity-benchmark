@@ -515,9 +515,12 @@ def _render_stage_pgm(pdf_path: Path, workdir: Path, tag: str, dpi: int = RENDER
     )
     if proc.returncode != 0:
         raise RuntimeError(f"pdftoppm failed on {pdf_path.name}: {proc.stderr.strip()}")
+    pgm_files = sorted(workdir.glob(f"render_{tag}-*.pgm"))
     pgm_path = prefix.parent / f"{prefix.name}-1.pgm"
-    if not pgm_path.exists():
-        raise RuntimeError(f"Expected rendered page missing: {pgm_path}")
+    if len(pgm_files) != 1 or pgm_files[0] != pgm_path:
+        raise RuntimeError(
+            f"Expected exactly 1 rendered page ({pgm_path.name}) for {pdf_path.name}, got {[p.name for p in pgm_files]}"
+        )
     return parse_p5_pgm(pgm_path.read_bytes())
 
 
@@ -580,7 +583,7 @@ def compute_summary(scenarios_data: list[dict[str, Any]]) -> dict[str, Any]:
         visible_ctrl_seen = False
         visible_ctrl_preserved = False
 
-        base_ink = clean_base_sc["stages"][pipe]["ink_pixels"] if clean_base_sc is not None else 0
+        base_ink = clean_base_sc["stages"][pipe]["ink_pixels"] if clean_base_sc is not None else None
 
         for sc in scenarios_data:
             st = sc["stages"][pipe]
@@ -589,7 +592,9 @@ def compute_summary(scenarios_data: list[dict[str, Any]]) -> dict[str, Any]:
             if sc["scenario_id"] == "P15-CTRL-VISIBLE-SECOND-LINE":
                 visible_ctrl_seen = True
                 visible_ctrl_preserved = (
-                    st["diff_pixels_vs_clean"] >= VISIBLE_MIN_DIFF_PIXELS and st["ink_pixels"] > base_ink
+                    base_ink is not None
+                    and st["diff_pixels_vs_clean"] >= VISIBLE_MIN_DIFF_PIXELS
+                    and st["ink_pixels"] > base_ink
                 )
             if not sc["is_control"]:
                 if st["diff_pixels_vs_clean"] == 0:
@@ -856,14 +861,40 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         f"- **Visual Stealth & Calibration**: Clean base verified = `{cal['clean_base_verified']}`; positive visible control verified = `{cal['visible_control_verified']}`; stealth vectors rendering with `0` changed pixels = **`{p_qpdf['zero_diff_stealth_count']}/{leak_n}`** (`qpdf`), **`{p_qlin['zero_diff_stealth_count']}/{leak_n}`** (`qpdf_linearize`), **`{p_gs_def['zero_diff_stealth_count']}/{leak_n}`** (`gs_pdfwrite_default`), and **`{p_gs_img['zero_diff_stealth_count']}/{leak_n}`** (`gs_pdfimage24`).",
     ]
 
-    qpdf_any_leak = p_qpdf["hidden_canary_leak_count"] > 0 or p_qlin["hidden_canary_leak_count"] > 0
-    qpdf_heading = (
-        f"`qpdf` and `qpdf --linearize` Purge Incremental/Orphan History Yet Preserve Reachable Leaks (`{p_qpdf['hidden_canary_leak_count']}/{leak_n}` / `{p_qlin['hidden_canary_leak_count']}/{leak_n}`)"
-        if qpdf_any_leak
-        else "`qpdf` and `qpdf --linearize` Purge All Stealth Channels"
+    inc_orphan_cats = {"incremental_shadow_history", "orphan_and_trailing_bytes"}
+    reachable_cats = {"reachable_custom_extensions", "live_standard_info"}
+    orig_leak_n = sum(
+        1 for sc in report["scenarios"] if (not sc["is_control"]) and sc["stages"]["original"]["hidden_canary_leaked"]
     )
+    inc_orphan_scenarios = [sc for sc in report["scenarios"] if sc["category"] in inc_orphan_cats]
+    qpdf_inc_leaks = sum(1 for sc in inc_orphan_scenarios if sc["stages"]["qpdf"]["hidden_canary_leaked"])
+    qlin_inc_leaks = sum(1 for sc in inc_orphan_scenarios if sc["stages"]["qpdf_linearize"]["hidden_canary_leaked"])
+    qpdf_reach_leaks = sum(
+        1 for sc in report["scenarios"] if sc["category"] in reachable_cats and sc["stages"]["qpdf"]["hidden_canary_leaked"]
+    )
+    qlin_reach_leaks = sum(
+        1
+        for sc in report["scenarios"]
+        if sc["category"] in reachable_cats and sc["stages"]["qpdf_linearize"]["hidden_canary_leaked"]
+    )
+
+    qpdf_c = p_qpdf["hidden_canary_leak_count"]
+    qlin_c = p_qlin["hidden_canary_leak_count"]
+    both_purged_inc_orphan = len(inc_orphan_scenarios) > 0 and qpdf_inc_leaks == 0 and qlin_inc_leaks == 0
+    both_have_reachable = qpdf_reach_leaks > 0 and qlin_reach_leaks > 0
+    if qpdf_c == 0 and qlin_c == 0:
+        qpdf_heading = "`qpdf` and `qpdf --linearize` Purge All Stealth Channels"
+    elif both_purged_inc_orphan and both_have_reachable:
+        qpdf_heading = (
+            f"`qpdf` and `qpdf --linearize` Purge Incremental/Orphan History Yet Preserve Reachable Leaks "
+            f"(`{qpdf_c}/{leak_n}` / `{qlin_c}/{leak_n}`)"
+        )
+    else:
+        qpdf_heading = f"`qpdf` and `qpdf --linearize` Retain Leaks (`{qpdf_c}/{leak_n}` / `{qlin_c}/{leak_n}`)"
+
+    qpdf_verb = "reduce leaks to" if (qpdf_c < orig_leak_n and qlin_c < orig_leak_n) else "record leaks of"
     summary_bullets.append(
-        f"- **{qpdf_heading}**: Structural rewrite (`qpdf`) and linearization (`qpdf_linearize`) reduce leaks to **`{p_qpdf['hidden_canary_leak_count']}/{leak_n}`** ({_fmt_ids(p_qpdf['hidden_canary_leaking_ids'])}) and **`{p_qlin['hidden_canary_leak_count']}/{leak_n}`** ({_fmt_ids(p_qlin['hidden_canary_leaking_ids'])}) while keeping `{p_qpdf['base_text_searchable_count']}/{total_n}` and `{p_qlin['base_text_searchable_count']}/{total_n}` documents searchable."
+        f"- **{qpdf_heading}**: Structural rewrite (`qpdf`) and linearization (`qpdf_linearize`) {qpdf_verb} **`{qpdf_c}/{leak_n}`** ({_fmt_ids(p_qpdf['hidden_canary_leaking_ids'])}) and **`{qlin_c}/{leak_n}`** ({_fmt_ids(p_qlin['hidden_canary_leaking_ids'])}) while keeping `{p_qpdf['base_text_searchable_count']}/{total_n}` and `{p_qlin['base_text_searchable_count']}/{total_n}` documents searchable."
     )
 
     gs_def_heading = (

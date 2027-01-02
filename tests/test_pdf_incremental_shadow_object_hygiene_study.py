@@ -110,12 +110,38 @@ class TestPhase15PdfIncrementalShadowObjectHygiene(unittest.TestCase):
         md3 = p15.render_markdown_report(mut3)
         self.assertIn("`qpdf` and `qpdf --linearize` Purge All Stealth Channels", md3)
 
-        # Standalone compute_summary mirrors visible-control blank-page guard
+        # R1 P1-1 regressions: all-12 leaking, incremental-only leak, and asymmetric qpdf vs qpdf_linearize
+        mut_all12 = copy.deepcopy(report)
+        for sc in mut_all12["scenarios"]:
+            if not sc["is_control"]:
+                for pipe in ("qpdf", "qpdf_linearize"):
+                    sc["stages"][pipe]["hidden_canary_leaked"] = True
+                    sc["stages"][pipe]["canary_tokens_in_raw_or_streams"] = list(sc["expected_hidden_canaries"])
+        mut_all12["summary"] = p15.compute_summary(mut_all12["scenarios"])
+        md_all12 = p15.render_markdown_report(mut_all12)
+        self.assertIn("Retain Leaks (`12/12` / `12/12`)", md_all12)
+        self.assertNotIn("Purge Incremental/Orphan History", md_all12)
+        self.assertNotIn("reduce leaks to", md_all12)
+
+        mut_asym = copy.deepcopy(report)
+        for sc in mut_asym["scenarios"]:
+            sc["stages"]["qpdf_linearize"]["hidden_canary_leaked"] = False
+            sc["stages"]["qpdf_linearize"]["canary_tokens_in_raw_or_streams"] = []
+            sc["stages"]["qpdf_linearize"]["canary_tokens_in_pdfinfo"] = []
+            sc["stages"]["qpdf_linearize"]["pdfinfo_blind_spot"] = False
+        mut_asym["summary"] = p15.compute_summary(mut_asym["scenarios"])
+        md_asym = p15.render_markdown_report(mut_asym)
+        self.assertIn("Retain Leaks (`6/12` / `0/12`)", md_asym)
+        self.assertNotIn("Purge Incremental/Orphan History Yet Preserve Reachable Leaks", md_asym)
+
+        # Standalone compute_summary mirrors visible-control blank-page guard and fails closed without clean base (R1 P2-2)
         blank_vis = copy.deepcopy(report["scenarios"])
         base_qpdf_ink = report["calibration"]["clean_base_ink_pixels_by_stage"]["qpdf"]
         blank_vis[1]["stages"]["qpdf"]["ink_pixels"] = 0
         blank_vis[1]["stages"]["qpdf"]["diff_pixels_vs_clean"] = base_qpdf_ink
         self.assertFalse(p15.compute_summary(blank_vis)["pipelines"]["qpdf"]["visible_control_preserved"])
+        no_base = [sc for sc in copy.deepcopy(report["scenarios"]) if sc["scenario_id"] != "P15-CTRL-CLEAN-BASE"]
+        self.assertFalse(p15.compute_summary(no_base)["pipelines"]["qpdf"]["visible_control_preserved"])
 
     def test_verify_committed_artifacts_fail_closed_tampering(self) -> None:
         base_report = json.loads(p15.JSON_OUT_PATH.read_text(encoding="utf-8"))
