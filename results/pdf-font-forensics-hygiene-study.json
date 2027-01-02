@@ -378,11 +378,11 @@
       "expected_hidden_canaries": [
         "CANARY-FONTDESC-FAMILY"
       ],
-      "input_bytes": 2252,
-      "input_sha256": "1cd0e67d9abda1660212c501086d7813317d3b4acb84301e900bb20e8b636f58",
+      "input_bytes": 2248,
+      "input_sha256": "72496cf518f0ddc66efc719e8d5a4b5ce51daa848e6444bedc2bda3fc9ed430b",
       "stages": {
         "original": {
-          "output_bytes": 2252,
+          "output_bytes": 2248,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -397,7 +397,7 @@
           "diff_pixels_vs_clean": 0
         },
         "qpdf": {
-          "output_bytes": 1819,
+          "output_bytes": 1817,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -412,7 +412,7 @@
           "diff_pixels_vs_clean": 0
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 3433,
+          "output_bytes": 3426,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -425,7 +425,7 @@
           "diff_pixels_vs_clean": 0
         },
         "gs_pdfwrite_no_output_fonts": {
-          "output_bytes": 5595,
+          "output_bytes": 5596,
           "pdffonts_count": 0,
           "base_text_preserved": false,
           "visible_control_text_extracted": false,
@@ -807,11 +807,11 @@
       "expected_hidden_canaries": [
         "CANARY-TTF-NAME-COPYRIGHT"
       ],
-      "input_bytes": 2211,
-      "input_sha256": "5139795522302050122efe3850cd11496b2927e1e6f6aa38c49c732790a51047",
+      "input_bytes": 2207,
+      "input_sha256": "ae3cc67a0ef368221b6753542a8d4371147fc667f412175a020f9aee93aff912",
       "stages": {
         "original": {
-          "output_bytes": 2211,
+          "output_bytes": 2207,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -826,7 +826,7 @@
           "diff_pixels_vs_clean": 0
         },
         "qpdf": {
-          "output_bytes": 1814,
+          "output_bytes": 1811,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -841,7 +841,7 @@
           "diff_pixels_vs_clean": 0
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 3469,
+          "output_bytes": 3456,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -894,11 +894,11 @@
       "expected_hidden_canaries": [
         "CANARY-TTF-NAME-DESIGNER"
       ],
-      "input_bytes": 2211,
-      "input_sha256": "5fc2b437ec070603080e60d3289f35dff9cc00d0e0f489069b6607d97c80226b",
+      "input_bytes": 2207,
+      "input_sha256": "8f05fccb308b983fa151de811c3f5b14f83702b192478a56b4712ed1c0c78632",
       "stages": {
         "original": {
-          "output_bytes": 2211,
+          "output_bytes": 2207,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -913,7 +913,7 @@
           "diff_pixels_vs_clean": 0
         },
         "qpdf": {
-          "output_bytes": 1815,
+          "output_bytes": 1813,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -928,7 +928,7 @@
           "diff_pixels_vs_clean": 0
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 3467,
+          "output_bytes": 3455,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -981,11 +981,11 @@
       "expected_hidden_canaries": [
         "CANARY-TTF-PRIVATE-SFNT"
       ],
-      "input_bytes": 2255,
-      "input_sha256": "218a84dfe7be417ba895b9e718bfe12841ac79c3f21d0593c256d6189e1c0cc3",
+      "input_bytes": 2251,
+      "input_sha256": "2c4df27f4dc195073a2666c344c70547faed20ac9036fad205c6ace9f77c8363",
       "stages": {
         "original": {
-          "output_bytes": 2255,
+          "output_bytes": 2251,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -1000,7 +1000,7 @@
           "diff_pixels_vs_clean": 0
         },
         "qpdf": {
-          "output_bytes": 1818,
+          "output_bytes": 1821,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -1015,7 +1015,7 @@
           "diff_pixels_vs_clean": 0
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 3471,
+          "output_bytes": 3462,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -1068,11 +1068,11 @@
       "expected_hidden_canaries": [
         "CANARY_TTF_PSNAME"
       ],
-      "input_bytes": 2257,
-      "input_sha256": "9a183a0b323e6c838b9567c6dbaab4c410a69487b30b78970c363b177011cb99",
+      "input_bytes": 2253,
+      "input_sha256": "6f04cc2186a1abef33b79f5e40e3357e2d79cee383df7cbddef426d96c334a49",
       "stages": {
         "original": {
-          "output_bytes": 2257,
+          "output_bytes": 2253,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -1089,7 +1089,7 @@
           "diff_pixels_vs_clean": 0
         },
         "qpdf": {
-          "output_bytes": 1824,
+          "output_bytes": 1823,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -1106,7 +1106,7 @@
           "diff_pixels_vs_clean": 0
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 3471,
+          "output_bytes": 3462,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -1161,11 +1161,11 @@
       "expected_hidden_canaries": [
         "CANARY-TTF-3TR-COPYRIGHT"
       ],
-      "input_bytes": 2212,
-      "input_sha256": "9423f46d5192ec78a2a8684fbd229d9abb017680984f33fbba474611244a8b8e",
+      "input_bytes": 2208,
+      "input_sha256": "49de45c5800a0346c59ce7137427de42e9f56c320c593b83d0ad5dcfc4018e73",
       "stages": {
         "original": {
-          "output_bytes": 2212,
+          "output_bytes": 2208,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -1180,7 +1180,7 @@
           "diff_pixels_vs_clean": 0
         },
         "qpdf": {
-          "output_bytes": 1817,
+          "output_bytes": 1818,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -1195,7 +1195,7 @@
           "diff_pixels_vs_clean": 0
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 3457,
+          "output_bytes": 3459,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -1249,11 +1249,11 @@
         "CANARY-CID-REGISTRY",
         "CANARY-CID-ORDERING"
       ],
-      "input_bytes": 2403,
-      "input_sha256": "b96331c020c40506695dc4fcc4e86cb8d8d3ba7f18abb5651ec02626ffdf1d02",
+      "input_bytes": 2399,
+      "input_sha256": "30b39dc62a310ed6189e56f82d9b90b9f2292634141e6ab7e0f1d7d04a69e136",
       "stages": {
         "original": {
-          "output_bytes": 2403,
+          "output_bytes": 2399,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -1269,7 +1269,7 @@
           "diff_pixels_vs_clean": 0
         },
         "qpdf": {
-          "output_bytes": 1972,
+          "output_bytes": 1970,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,
@@ -1285,7 +1285,7 @@
           "diff_pixels_vs_clean": 0
         },
         "gs_pdfwrite_default": {
-          "output_bytes": 3258,
+          "output_bytes": 3247,
           "pdffonts_count": 2,
           "base_text_preserved": true,
           "visible_control_text_extracted": false,

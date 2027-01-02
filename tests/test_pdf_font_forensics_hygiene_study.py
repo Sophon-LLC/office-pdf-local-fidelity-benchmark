@@ -27,6 +27,36 @@ class TestPhase16PdfFontForensicsHygiene(unittest.TestCase):
         padded = ttf + b"\x00" * ((4 - len(ttf) % 4) % 4)
         total = sum(struct.unpack(">I", padded[i : i + 4])[0] for i in range(0, len(padded), 4)) & 0xFFFFFFFF
         self.assertEqual(total, 0xB1B0AFBA)
+
+        # OpenType table-level structural invariants (R1 P1-1)
+        _, num_tables, _, _, _ = struct.unpack_from(">IHHHH", ttf, 0)
+        table_dir: dict[bytes, tuple[int, int, int]] = {}
+        seen_tags: list[bytes] = []
+        for idx in range(num_tables):
+            tag, csum, off, length = struct.unpack_from(">4sIII", ttf, 12 + idx * 16)
+            seen_tags.append(tag)
+            table_dir[tag] = (csum, off, length)
+            raw_tbl = ttf[off : off + length]
+            if tag == b"head":
+                raw_tbl = raw_tbl[:8] + b"\x00\x00\x00\x00" + raw_tbl[12:]
+            tp = raw_tbl + b"\x00" * ((4 - len(raw_tbl) % 4) % 4)
+            calc = sum(struct.unpack(">I", tp[i : i + 4])[0] for i in range(0, len(tp), 4)) & 0xFFFFFFFF
+            self.assertEqual(calc, csum, f"SFNT checksum mismatch for {tag!r}")
+        self.assertEqual(seen_tags, sorted(seen_tags))
+        self.assertEqual(table_dir[b"head"][2], 54)
+        self.assertEqual(table_dir[b"hhea"][2], 36)
+        self.assertEqual(table_dir[b"maxp"][2], 32)
+        self.assertEqual(table_dir[b"post"][2], 32)
+        self.assertEqual(table_dir[b"OS/2"][2], 86)
+        hhea_off = table_dir[b"hhea"][1]
+        self.assertEqual(struct.unpack_from(">H", ttf, hhea_off + 34)[0], 2)  # numberOfHMetrics
+        post_off = table_dir[b"post"][1]
+        self.assertEqual(struct.unpack_from(">IihhI", ttf, post_off), (0x00030000, 0, -100, 50, 0))
+        cmap_off = table_dir[b"cmap"][1]
+        sub_off = cmap_off + struct.unpack_from(">I", ttf, cmap_off + 8)[0]
+        fmt, _, _, seg_x2, sr, es, rs = struct.unpack_from(">HHHHHHH", ttf, sub_off)
+        self.assertEqual((fmt, seg_x2, sr, es, rs), (4, 4, 4, 1, 0))
+
         self.assertIn(b"CANARY-TTF-CHECK", ttf)
         self.assertIn(b"CANARY-PRIVATE-TBL", ttf)
         with self.assertRaises(ValueError):
@@ -60,6 +90,8 @@ class TestPhase16PdfFontForensicsHygiene(unittest.TestCase):
         self.assertEqual(p16.count_ink_and_diff_pixels(px, bytes([255, 255, 255, 255])), (2, 2))
         with self.assertRaises(ValueError):
             p16.parse_p5_pgm(b"P2\n2 2\n255\n0 0 0 0")
+        with self.assertRaises(ValueError):
+            p16.parse_p5_pgm(b"P51 1 255\n\x00")
         with self.assertRaises(ValueError):
             p16.count_ink_and_diff_pixels(b"\x00\x00", b"\x00")
 
@@ -173,6 +205,19 @@ class TestPhase16PdfFontForensicsHygiene(unittest.TestCase):
         m = copy.deepcopy(base_report)
         m["scenarios"][0]["stages"]["qpdf"]["pdffonts_count"] = True
         assert_rejected(m, recompute=False)
+
+        # 3b. pdffonts_count = 0 tampering on live font stage (R1 P1-2)
+        m = copy.deepcopy(base_report)
+        m["scenarios"][11]["stages"]["qpdf"]["pdffonts_count"] = 0
+        m["scenarios"][11]["stages"]["gs_pdfwrite_default"]["pdffonts_count"] = 0
+        assert_rejected(m)
+
+        # 3c. Clean base ink_pixels == 0 rejected by both _evaluate_scenario_gate and compute_summary (R1 P2-1)
+        m = copy.deepcopy(base_report)
+        m["scenarios"][0]["stages"]["gs_pdfimage24"]["ink_pixels"] = 0
+        ok, _ = p16._evaluate_scenario_gate(p16.build_scenarios()[0], m["scenarios"][0]["stages"])
+        self.assertFalse(ok)
+        self.assertFalse(p16.compute_summary(m["scenarios"])["pipelines"]["gs_pdfimage24"]["visible_control_preserved"])
 
         # 4. Inconsistent poppler_blind_spot flag
         m = copy.deepcopy(base_report)

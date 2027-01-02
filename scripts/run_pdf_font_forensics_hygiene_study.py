@@ -111,33 +111,32 @@ def build_minimal_space_ttf(
         )
     )
     hhea = struct.pack(
-        ">IhhhHhhhhhhhhhhhhH",
-        0x00010000,
-        800,
-        -200,
-        0,
-        500,
-        0,
-        0,
-        500,
-        1,
-        0,
-        0,
-        0,
-        0,
+        ">IhhhHhhhhhhhhhhhH",
+        0x00010000,  # version
+        800,  # ascender
+        -200,  # descender
+        0,  # lineGap
+        500,  # advanceWidthMax
+        0,  # minLeftSideBearing
+        0,  # minRightSideBearing
+        500,  # xMaxExtent
+        1,  # caretSlopeRise
+        0,  # caretSlopeRun
+        0,  # caretOffset
         0,
         0,
         0,
-        0,
-        2,
+        0,  # reserved[4]
+        0,  # metricDataFormat
+        2,  # numberOfHMetrics
     )
-    maxp = struct.pack(">IHhhhhhhhhhhhhh", 0x00010000, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0)
+    maxp = struct.pack(">IHHHHHHHHHHHHHH", 0x00010000, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0)
     hmtx = struct.pack(">HhHh", 500, 0, 500, 0)
     loca = struct.pack(">HHH", 0, 0, 0)
     glyf = b"\x00\x00\x00\x00"
-    post = struct.pack(">IiiHIIII", 0x00030000, 0, -100, 50, 0, 0, 0, 0)
+    post = struct.pack(">IihhIIIII", 0x00030000, 0, -100, 50, 0, 0, 0, 0, 0)
     os2 = struct.pack(
-        ">HhHHHhHhHhHhHhHh10sIIII4sHHHhhhHHII",
+        ">HhHHHhhhhhhhhhhh10sIIII4sHHHhhhHHII",
         1,
         500,
         400,
@@ -172,9 +171,9 @@ def build_minimal_space_ttf(
         0,
     )
 
-    # cmap Format 4 mapping U+0020 -> glyph 1
+    # cmap Format 4 mapping U+0020 -> glyph 1 (segCount=2 -> segCountX2=4, searchRange=4, entrySelector=1, rangeShift=0)
     fmt4_body = (
-        struct.pack(">HHHH", 4, 2, 1, 0)
+        struct.pack(">HHHH", 4, 4, 1, 0)
         + struct.pack(">HH", 0x0020, 0xFFFF)
         + b"\x00\x00"
         + struct.pack(">HH", 0x0020, 0xFFFF)
@@ -565,7 +564,7 @@ def build_scenarios() -> list[ScenarioSpec]:
 
 def parse_p5_pgm(raw: bytes) -> tuple[int, int, bytes]:
     """Parse an 8-bit binary P5 PGM grayscale bitmap produced by pdftoppm -gray."""
-    if not raw.startswith(b"P5"):
+    if len(raw) < 3 or raw[:2] != b"P5" or raw[2] not in b" \t\r\n#":
         raise ValueError("Not a P5 binary PGM file")
     i = 2
     n = len(raw)
@@ -802,6 +801,7 @@ def compute_summary(scenarios_data: list[dict[str, Any]]) -> dict[str, Any]:
                 visible_ctrl_seen = True
                 visible_ctrl_preserved = (
                     base_ink is not None
+                    and base_ink > 0
                     and st["diff_pixels_vs_clean"] >= VISIBLE_MIN_DIFF_PIXELS
                     and st["ink_pixels"] > base_ink
                 )
@@ -859,6 +859,8 @@ def _evaluate_scenario_gate(
                 failures.append(f"{sid}.{st_name}: visible_control_text_extracted expected False")
             if st["diff_pixels_vs_clean"] != 0:
                 failures.append(f"{sid}.{st_name}: clean base diff_pixels_vs_clean != 0")
+            if st["ink_pixels"] <= 0:
+                failures.append(f"{sid}.{st_name}: clean base ink_pixels must be > 0")
             if st["hidden_canary_leaked"] or st["poppler_blind_spot"]:
                 failures.append(f"{sid}.{st_name}: clean base unexpected leak/blind-spot flag")
             if (
@@ -921,10 +923,13 @@ def _evaluate_scenario_gate(
             if st["pdffonts_count"] != 0:
                 failures.append(f"{sid}.{st_name}: expected 0 fonts in pdffonts, got {st['pdffonts_count']}")
             expected_base = False
-        elif sid == "P16-TOUNICODE-SPOOF-CMAP" and st_name in ("original", "qpdf"):
-            expected_base = False
         else:
-            expected_base = True
+            if st["pdffonts_count"] < 1:
+                failures.append(f"{sid}.{st_name}: expected >= 1 font in pdffonts, got {st['pdffonts_count']}")
+            if sid == "P16-TOUNICODE-SPOOF-CMAP" and st_name in ("original", "qpdf"):
+                expected_base = False
+            else:
+                expected_base = True
 
         if st["base_text_preserved"] is not expected_base:
             failures.append(f"{sid}.{st_name}: base_text_preserved expected {expected_base}")
@@ -1398,6 +1403,14 @@ def verify_committed_artifacts(
                     raise ValueError(f"{spec.scenario_id}.{st_name}.{l_key} must be list[str]")
                 if len(set(st[l_key])) != len(st[l_key]):
                     raise ValueError(f"{spec.scenario_id}.{st_name}.{l_key} has duplicate tokens")
+            if (
+                st["canary_tokens_in_pdffonts"]
+                or st["base_text_preserved"]
+                or st["visible_control_text_extracted"]
+            ) and st["pdffonts_count"] < 1:
+                raise ValueError(
+                    f"{spec.scenario_id}.{st_name}: pdffonts_count must be >= 1 when text or font canaries are extracted"
+                )
             ink = st["ink_pixels"]
             diff_px = st["diff_pixels_vs_clean"]
             if (
