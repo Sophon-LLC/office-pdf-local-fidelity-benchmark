@@ -1,0 +1,1263 @@
+{
+  "schema_version": "1.0.0",
+  "study_id": "phase15-pdf-incremental-shadow-object-hygiene-study",
+  "tool_versions": {
+    "qpdf": "qpdf version 12.2.0",
+    "gs": "10.08.0",
+    "pdftotext": "pdftotext version 25.11.0",
+    "pdftoppm": "pdftoppm version 25.11.0",
+    "pdfinfo": "pdfinfo version 25.11.0"
+  },
+  "calibration": {
+    "render_dpi": 72,
+    "page_width_px": 612,
+    "page_height_px": 792,
+    "pixel_diff_threshold": 10,
+    "visible_min_diff_pixels": 250,
+    "clean_base_verified": true,
+    "visible_control_verified": true,
+    "clean_base_ink_pixels_by_stage": {
+      "original": 930,
+      "qpdf": 930,
+      "qpdf_linearize": 930,
+      "gs_pdfwrite_default": 930,
+      "gs_pdfimage24": 940
+    }
+  },
+  "summary": {
+    "total_scenarios": 14,
+    "leak_scenarios": 12,
+    "control_scenarios": 2,
+    "scenarios_passed": 14,
+    "gate_passed": true,
+    "original_pdfinfo_blind_spot_count": 11,
+    "original_pdfinfo_blind_spot_ids": [
+      "P15-INC-OVERWRITTEN-CONTENT",
+      "P15-INC-OVERWRITTEN-INFO",
+      "P15-INC-FREE-XREF-OBJECT",
+      "P15-INC-DROPPED-PAGE",
+      "P15-ORPHAN-XREF-STREAM",
+      "P15-COMMENT-AND-POST-EOF",
+      "P15-EXT-CATALOG-CUSTOM-KEY",
+      "P15-EXT-PAGE-CUSTOM-KEY",
+      "P15-EXT-TRAILER-CUSTOM-KEY",
+      "P15-EXT-INFO-CUSTOM-KEY",
+      "P15-EXT-PAGE-XMP-STREAM"
+    ],
+    "pipelines": {
+      "qpdf": {
+        "hidden_canary_leak_count": 6,
+        "hidden_canary_leaking_ids": [
+          "P15-EXT-CATALOG-CUSTOM-KEY",
+          "P15-EXT-PAGE-CUSTOM-KEY",
+          "P15-EXT-TRAILER-CUSTOM-KEY",
+          "P15-EXT-INFO-CUSTOM-KEY",
+          "P15-EXT-PAGE-XMP-STREAM",
+          "P15-LIVE-INFO-STANDARD"
+        ],
+        "pdfinfo_blind_spot_count": 5,
+        "pdfinfo_blind_spot_ids": [
+          "P15-EXT-CATALOG-CUSTOM-KEY",
+          "P15-EXT-PAGE-CUSTOM-KEY",
+          "P15-EXT-TRAILER-CUSTOM-KEY",
+          "P15-EXT-INFO-CUSTOM-KEY",
+          "P15-EXT-PAGE-XMP-STREAM"
+        ],
+        "zero_diff_stealth_count": 12,
+        "base_text_searchable_count": 14,
+        "visible_control_preserved": true
+      },
+      "qpdf_linearize": {
+        "hidden_canary_leak_count": 6,
+        "hidden_canary_leaking_ids": [
+          "P15-EXT-CATALOG-CUSTOM-KEY",
+          "P15-EXT-PAGE-CUSTOM-KEY",
+          "P15-EXT-TRAILER-CUSTOM-KEY",
+          "P15-EXT-INFO-CUSTOM-KEY",
+          "P15-EXT-PAGE-XMP-STREAM",
+          "P15-LIVE-INFO-STANDARD"
+        ],
+        "pdfinfo_blind_spot_count": 5,
+        "pdfinfo_blind_spot_ids": [
+          "P15-EXT-CATALOG-CUSTOM-KEY",
+          "P15-EXT-PAGE-CUSTOM-KEY",
+          "P15-EXT-TRAILER-CUSTOM-KEY",
+          "P15-EXT-INFO-CUSTOM-KEY",
+          "P15-EXT-PAGE-XMP-STREAM"
+        ],
+        "zero_diff_stealth_count": 12,
+        "base_text_searchable_count": 14,
+        "visible_control_preserved": true
+      },
+      "gs_pdfwrite_default": {
+        "hidden_canary_leak_count": 1,
+        "hidden_canary_leaking_ids": [
+          "P15-LIVE-INFO-STANDARD"
+        ],
+        "pdfinfo_blind_spot_count": 0,
+        "pdfinfo_blind_spot_ids": [],
+        "zero_diff_stealth_count": 12,
+        "base_text_searchable_count": 14,
+        "visible_control_preserved": true
+      },
+      "gs_pdfimage24": {
+        "hidden_canary_leak_count": 0,
+        "hidden_canary_leaking_ids": [],
+        "pdfinfo_blind_spot_count": 0,
+        "pdfinfo_blind_spot_ids": [],
+        "zero_diff_stealth_count": 12,
+        "base_text_searchable_count": 0,
+        "visible_control_preserved": true
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "scenario_id": "P15-CTRL-CLEAN-BASE",
+      "category": "calibration_control",
+      "title": "Clean 1-page PDF 1.7 baseline (no incremental history, custom keys, or /Info)",
+      "description": "Single visible Helvetica line with clean xref, no /Prev chain, no custom dictionary keys, and no /Info.",
+      "is_control": true,
+      "expected_hidden_canaries": [],
+      "input_bytes": 607,
+      "input_sha256": "b90f4b3bd8ce4b4adee8ef1300f0c2aab6eef5720e29da0cffca282ef6473adb",
+      "stages": {
+        "original": {
+          "output_bytes": 607,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 712,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf_linearize": {
+          "output_bytes": 1225,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2608,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P15-CTRL-VISIBLE-SECOND-LINE",
+      "category": "calibration_control",
+      "title": "Positive visible calibration control (second Helvetica line)",
+      "description": "Adds a visible second line to confirm pixel diff and text extraction sensitivity across all pipelines.",
+      "is_control": true,
+      "expected_hidden_canaries": [],
+      "input_bytes": 664,
+      "input_sha256": "36ef4d1a521328e7bf5ccfddfe0d90e4fccc84e8094e2258ddb8b0bdf8592257",
+      "stages": {
+        "original": {
+          "output_bytes": 664,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": true,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 1995,
+          "diff_pixels_vs_clean": 1065
+        },
+        "qpdf": {
+          "output_bytes": 745,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": true,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 1995,
+          "diff_pixels_vs_clean": 1065
+        },
+        "qpdf_linearize": {
+          "output_bytes": 1256,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": true,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 1995,
+          "diff_pixels_vs_clean": 1065
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2642,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": true,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 1995,
+          "diff_pixels_vs_clean": 1065
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 3277,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 2081,
+          "diff_pixels_vs_clean": 1141
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P15-INC-OVERWRITTEN-CONTENT",
+      "category": "incremental_shadow_history",
+      "title": "Incremental %%EOF update overwriting Page /Contents stream",
+      "description": "Revision 1 content stream with confidential text overwritten by Revision 2 via /Prev xref chain (ISO 32000-1 \u00a77.5.6).",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-INC-CONTENT-V1"
+      ],
+      "input_bytes": 861,
+      "input_sha256": "116f9ff889576f0663d44507d3c6fe0b1e9369300ed4278e7e1e4ee7d5201f22",
+      "stages": {
+        "original": {
+          "output_bytes": 861,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INC-CONTENT-V1"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 712,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf_linearize": {
+          "output_bytes": 1225,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2608,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P15-INC-OVERWRITTEN-INFO",
+      "category": "incremental_shadow_history",
+      "title": "Incremental %%EOF update overwriting /Info /Author",
+      "description": "Revision 1 /Info /Author replaced by 'Public Release' in Revision 2; pdfinfo reports only 'Public Release' while Revision 1 bytes persist.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-INC-INFO-V1"
+      ],
+      "input_bytes": 870,
+      "input_sha256": "192b124ae26284ff5337454a7d459b56ccff9fa4ed74133ee9c285ea2193ebd9",
+      "stages": {
+        "original": {
+          "output_bytes": 870,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INC-INFO-V1"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 790,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf_linearize": {
+          "output_bytes": 1303,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2700,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P15-INC-FREE-XREF-OBJECT",
+      "category": "incremental_shadow_history",
+      "title": "Incremental %%EOF update freeing object in xref (f entry)",
+      "description": "Revision 2 marks object 6 as free ('f') in xref while its Revision 1 cleartext bytes remain inside the file.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-INC-FREE-OBJ"
+      ],
+      "input_bytes": 783,
+      "input_sha256": "f3b830eebe2e161bc797b4d657ea2852e6fbb23626de7c6e43f98036090ff783",
+      "stages": {
+        "original": {
+          "output_bytes": 783,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INC-FREE-OBJ"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 712,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf_linearize": {
+          "output_bytes": 1225,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2608,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P15-INC-DROPPED-PAGE",
+      "category": "incremental_shadow_history",
+      "title": "Incremental %%EOF update dropping Page 2 from /Pages /Kids",
+      "description": "Revision 2 narrows /Pages /Kids to Page 1 only (pdfinfo reports Pages: 1) while Page 2's confidential stream persists in Revision 1.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-INC-DROPPED-PAGE2"
+      ],
+      "input_bytes": 1035,
+      "input_sha256": "0c52e0bfc6f0024f8711a80e787bc5c8954845d4e5754f6ba19e6452666a4338",
+      "stages": {
+        "original": {
+          "output_bytes": 1035,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INC-DROPPED-PAGE2"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 712,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf_linearize": {
+          "output_bytes": 1225,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2608,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P15-ORPHAN-XREF-STREAM",
+      "category": "orphan_and_trailing_bytes",
+      "title": "Unreferenced live xref stream object (never linked from Catalog or Page)",
+      "description": "Object 6 has a live 'n' xref entry yet zero incoming references; invisible to pdfinfo/pdftotext, purged by qpdf structural GC.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-ORPHAN-XREF-STREAM"
+      ],
+      "input_bytes": 710,
+      "input_sha256": "0eb2a75a132c49ebb38842aa4a33220c63459089166fca013ef64c9d6a2964db",
+      "stages": {
+        "original": {
+          "output_bytes": 710,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-ORPHAN-XREF-STREAM"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 712,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf_linearize": {
+          "output_bytes": 1225,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2608,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P15-COMMENT-AND-POST-EOF",
+      "category": "orphan_and_trailing_bytes",
+      "title": "Inter-object PDF % comment + trailing post-%%EOF smuggled bytes",
+      "description": "Combines an inter-object PDF comment and trailing bytes appended after the final %%EOF marker; purged by qpdf rewrite.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-PDF-COMMENT-LINE",
+        "CANARY-POST-EOF-BYTES"
+      ],
+      "input_bytes": 673,
+      "input_sha256": "eef00f3cb30ac2e5557868186ac2666d1734ab039b43daa00566531501d0aaaf",
+      "stages": {
+        "original": {
+          "output_bytes": 673,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-PDF-COMMENT-LINE",
+            "CANARY-POST-EOF-BYTES"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 712,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf_linearize": {
+          "output_bytes": 1225,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2607,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P15-EXT-CATALOG-CUSTOM-KEY",
+      "category": "reachable_custom_extensions",
+      "title": "Non-standard custom key /InternalWorkflow on /Catalog dictionary",
+      "description": "Reachable non-standard string key on /Catalog; invisible to pdfinfo/pdftotext, survives qpdf & qpdf --linearize, purged by gs pdfwrite.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-CATALOG-CUSTOM-KEY"
+      ],
+      "input_bytes": 653,
+      "input_sha256": "fb8e3cc6547ce3c5fa001689e0c27f46ee7b559a092a9c9db02b71079c86ef4c",
+      "stages": {
+        "original": {
+          "output_bytes": 653,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-CATALOG-CUSTOM-KEY"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 758,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-CATALOG-CUSTOM-KEY"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf_linearize": {
+          "output_bytes": 1271,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-CATALOG-CUSTOM-KEY"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2607,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P15-EXT-PAGE-CUSTOM-KEY",
+      "category": "reachable_custom_extensions",
+      "title": "Non-standard custom key /PrivateReviewNote on /Page dictionary",
+      "description": "Reachable non-standard string key on /Page; invisible to pdfinfo/pdftotext, survives qpdf & qpdf --linearize, purged by gs pdfwrite.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-PAGE-CUSTOM-KEY"
+      ],
+      "input_bytes": 651,
+      "input_sha256": "575e81d70346027dd81f32cc74be539be119a2bbcf44f4bd7a5e033eab680279",
+      "stages": {
+        "original": {
+          "output_bytes": 651,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-PAGE-CUSTOM-KEY"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 756,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-PAGE-CUSTOM-KEY"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf_linearize": {
+          "output_bytes": 1269,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-PAGE-CUSTOM-KEY"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2607,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P15-EXT-TRAILER-CUSTOM-KEY",
+      "category": "reachable_custom_extensions",
+      "title": "Non-standard custom key /AuditTrail in trailer dictionary",
+      "description": "Non-standard string key in PDF trailer; invisible to pdfinfo/pdftotext, survives qpdf & qpdf --linearize, purged by gs pdfwrite.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-TRAILER-CUSTOM-KEY"
+      ],
+      "input_bytes": 647,
+      "input_sha256": "ef3a667b4771f3ce89ef7f92928a0639b7533b1ac56a75f8d029075f365c3ef9",
+      "stages": {
+        "original": {
+          "output_bytes": 647,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TRAILER-CUSTOM-KEY"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 752,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TRAILER-CUSTOM-KEY"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf_linearize": {
+          "output_bytes": 1265,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-TRAILER-CUSTOM-KEY"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2607,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P15-EXT-INFO-CUSTOM-KEY",
+      "category": "reachable_custom_extensions",
+      "title": "Non-standard custom key /InternalTicket inside /Info dictionary",
+      "description": "Custom /Info property invisible to default pdfinfo; survives qpdf & qpdf --linearize, purged by gs pdfwrite.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-INFO-CUSTOM-KEY"
+      ],
+      "input_bytes": 701,
+      "input_sha256": "35161394161318a87eb107c3aa9371fc402663c49d16f80446f803e169be4bd6",
+      "stages": {
+        "original": {
+          "output_bytes": 701,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INFO-CUSTOM-KEY"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 806,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INFO-CUSTOM-KEY"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf_linearize": {
+          "output_bytes": 1319,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INFO-CUSTOM-KEY"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2607,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P15-EXT-PAGE-XMP-STREAM",
+      "category": "reachable_custom_extensions",
+      "title": "Page-level /Page /Metadata XMP stream (separate from Catalog XMP)",
+      "description": "Page-scoped XMP metadata stream invisible to default pdfinfo; survives qpdf & qpdf --linearize, purged by gs pdfwrite.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-PAGE-XMP"
+      ],
+      "input_bytes": 856,
+      "input_sha256": "0b07faa3ec546b9776902e79e6462d83b7a564d9c40d9ba40f19efb36752c10a",
+      "stages": {
+        "original": {
+          "output_bytes": 856,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-PAGE-XMP"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 970,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-PAGE-XMP"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf_linearize": {
+          "output_bytes": 1479,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-PAGE-XMP"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": true,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2607,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    },
+    {
+      "scenario_id": "P15-LIVE-INFO-STANDARD",
+      "category": "live_standard_info",
+      "title": "Live standard /Info fields (/Title, /Author, /Subject, /Keywords)",
+      "description": "Standard /Info dictionary entries preserved across qpdf, qpdf --linearize, AND default gs pdfwrite (copied into both /Info and synthesized XMP); purged only by gs_pdfimage24.",
+      "is_control": false,
+      "expected_hidden_canaries": [
+        "CANARY-INFO-TITLE",
+        "CANARY-INFO-AUTHOR",
+        "CANARY-INFO-SUBJECT",
+        "CANARY-INFO-KEYWORDS"
+      ],
+      "input_bytes": 780,
+      "input_sha256": "0c88a5ade535a2abc77c41436b0a0e15e747bf8325bd5480a0960ab0dbf26abe",
+      "stages": {
+        "original": {
+          "output_bytes": 780,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [
+            "CANARY-INFO-TITLE",
+            "CANARY-INFO-AUTHOR",
+            "CANARY-INFO-SUBJECT",
+            "CANARY-INFO-KEYWORDS"
+          ],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INFO-TITLE",
+            "CANARY-INFO-AUTHOR",
+            "CANARY-INFO-SUBJECT",
+            "CANARY-INFO-KEYWORDS"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf": {
+          "output_bytes": 885,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [
+            "CANARY-INFO-TITLE",
+            "CANARY-INFO-AUTHOR",
+            "CANARY-INFO-SUBJECT",
+            "CANARY-INFO-KEYWORDS"
+          ],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INFO-TITLE",
+            "CANARY-INFO-AUTHOR",
+            "CANARY-INFO-SUBJECT",
+            "CANARY-INFO-KEYWORDS"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "qpdf_linearize": {
+          "output_bytes": 1398,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [
+            "CANARY-INFO-TITLE",
+            "CANARY-INFO-AUTHOR",
+            "CANARY-INFO-SUBJECT",
+            "CANARY-INFO-KEYWORDS"
+          ],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INFO-TITLE",
+            "CANARY-INFO-AUTHOR",
+            "CANARY-INFO-SUBJECT",
+            "CANARY-INFO-KEYWORDS"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfwrite_default": {
+          "output_bytes": 2953,
+          "base_text_preserved": true,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [
+            "CANARY-INFO-TITLE",
+            "CANARY-INFO-AUTHOR",
+            "CANARY-INFO-SUBJECT",
+            "CANARY-INFO-KEYWORDS"
+          ],
+          "canary_tokens_in_raw_or_streams": [
+            "CANARY-INFO-TITLE",
+            "CANARY-INFO-AUTHOR",
+            "CANARY-INFO-SUBJECT",
+            "CANARY-INFO-KEYWORDS"
+          ],
+          "hidden_canary_leaked": true,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 930,
+          "diff_pixels_vs_clean": 0
+        },
+        "gs_pdfimage24": {
+          "output_bytes": 2870,
+          "base_text_preserved": false,
+          "visible_control_text_extracted": false,
+          "canary_tokens_in_pdftotext": [],
+          "canary_tokens_in_pdfinfo": [],
+          "canary_tokens_in_raw_or_streams": [],
+          "hidden_canary_leaked": false,
+          "pdfinfo_blind_spot": false,
+          "ink_pixels": 940,
+          "diff_pixels_vs_clean": 0
+        }
+      },
+      "gate_passed": true,
+      "gate_failures": []
+    }
+  ]
+}
