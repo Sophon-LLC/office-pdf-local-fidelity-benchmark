@@ -399,7 +399,7 @@ def count_cropped_out_crimson_pixels(
     b_units: int = 0,
 ) -> int:
     """Count secret crimson pixels lying strictly outside the visible `<a:srcRect>` window."""
-    if l_units == 0 and t_units == 0 and r_units == 0 and b_units == 0:
+    if max(l_units, t_units, r_units, b_units) <= 0:
         return 0
     parsed = parse_png(png_bytes)
     w, h, rows = parsed["width"], parsed["height"], parsed["rgb_rows"]
@@ -520,6 +520,7 @@ def make_deterministic_zip(entries: dict[str, bytes | str]) -> bytes:
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for name in sorted(entries):
             zi = zipfile.ZipInfo(name, date_time=DETERMINISTIC_ZIP_DT)
+            zi.create_system = 3
             zi.compress_type = zipfile.ZIP_DEFLATED
             zi.external_attr = 0o644 << 16
             payload = entries[name]
@@ -2010,8 +2011,32 @@ def sanitize_ooxml_strict(blob: bytes) -> bytes:
         entries["docProps/app.xml"] = _serialize_xml(app_root, default_ns=EP_NS)
 
     # 4. Scrub WordprocessingML redlines & rsid* across ALL word/*.xml parts AND physically crop <a:srcRect> PNGs
-    cropped_targets: set[str] = set()
+    orig_media: dict[str, bytes] = {k: v for k, v in entries.items() if k.endswith(".png")}
+    img_ref_counts: dict[str, int] = {}
     for name in sorted(entries.keys()):
+        if not name.endswith(".xml") or name == "[Content_Types].xml":
+            continue
+        rpath = rels_path_for_part(name)
+        if rpath not in entries:
+            continue
+        rel_map_scan: dict[str, str] = {}
+        for rel in ET.fromstring(entries[rpath]).findall(f"{{{OPC_REL_NS}}}Relationship"):
+            if rel.attrib.get("TargetMode", "Internal") == "Internal":
+                rid_s = rel.attrib.get("Id")
+                tgt_s = rel.attrib.get("Target")
+                if rid_s and tgt_s:
+                    rel_map_scan[rid_s] = resolve_opc_target(rpath, tgt_s)
+        scan_root = ET.fromstring(entries[name])
+        for blip_s in scan_root.iter(f"{{{A_NS}}}blip"):
+            rid_s = blip_s.attrib.get(f"{{{R_NS}}}embed")
+            if rid_s and rid_s in rel_map_scan:
+                tgt_part = rel_map_scan[rid_s]
+                if tgt_part in orig_media:
+                    img_ref_counts[tgt_part] = img_ref_counts.get(tgt_part, 0) + 1
+
+    cropped_targets: set[str] = set()
+    created_new_png = False
+    for name in sorted(list(entries.keys())):
         if not name.endswith(".xml") or name == "[Content_Types].xml":
             continue
         root = ET.fromstring(entries[name])
@@ -2023,7 +2048,10 @@ def sanitize_ooxml_strict(blob: bytes) -> bytes:
 
         # Check DrawingML <a:srcRect> crops in any XML part (DOCX / PPTX / XLSX drawings)
         rpath = rels_path_for_part(name)
+        rel_root: ET.Element | None = None
         rel_map: dict[str, str] = {}
+        rel_modified = False
+        replaced_rids: set[str] = set()
         if rpath in entries:
             rel_root = ET.fromstring(entries[rpath])
             for rel in rel_root.findall(f"{{{OPC_REL_NS}}}Relationship"):
@@ -2044,21 +2072,104 @@ def sanitize_ooxml_strict(blob: bytes) -> bytes:
             t_u = int(srect.attrib.get("t", "0") or "0")
             r_u = int(srect.attrib.get("r", "0") or "0")
             b_u = int(srect.attrib.get("b", "0") or "0")
-            if (l_u, t_u, r_u, b_u) == (0, 0, 0, 0):
+            if max(l_u, t_u, r_u, b_u) <= 0:
                 continue
             rid = blip.attrib.get(f"{{{R_NS}}}embed")
             if not rid or rid not in rel_map:
                 continue
             img_part = rel_map[rid]
-            if img_part in entries and img_part.endswith(".png"):
-                entries[img_part] = physically_crop_png(entries[img_part], l_u, t_u, r_u, b_u)
-                cropped_targets.add(img_part)
-                bf.remove(srect)
+            if img_part in orig_media:
+                cropped_png = physically_crop_png(
+                    orig_media[img_part],
+                    max(0, l_u),
+                    max(0, t_u),
+                    max(0, r_u),
+                    max(0, b_u),
+                )
+                if img_ref_counts.get(img_part, 0) <= 1:
+                    entries[img_part] = cropped_png
+                    cropped_targets.add(img_part)
+                else:
+                    # Shared media: emit a dedicated cropped part so sibling/uncropped refs are never corrupted
+                    img_dir, img_base = posixpath.split(img_part)
+                    stem, ext_s = posixpath.splitext(img_base)
+                    crop_idx = 1
+                    while True:
+                        cand = posixpath.join(img_dir, f"{stem}_crop{crop_idx}{ext_s}") if img_dir else f"{stem}_crop{crop_idx}{ext_s}"
+                        if cand not in entries:
+                            new_part = cand
+                            break
+                        crop_idx += 1
+                    entries[new_part] = cropped_png
+                    cropped_targets.add(new_part)
+                    created_new_png = True
+
+                    if rel_root is None:
+                        raise ValueError(f"Missing relationship file {rpath} for shared media crop")
+                    existing_ids = {
+                        r_el.attrib.get("Id", "")
+                        for r_el in rel_root.findall(f"{{{OPC_REL_NS}}}Relationship")
+                    }
+                    rid_idx = 1
+                    while f"rIdCrop{rid_idx}" in existing_ids:
+                        rid_idx += 1
+                    new_rid = f"rIdCrop{rid_idx}"
+                    owner_dir = owner_dir_for_rels(rpath)
+                    rel_target = posixpath.relpath(new_part, owner_dir) if owner_dir else new_part
+                    ET.SubElement(
+                        rel_root,
+                        f"{{{OPC_REL_NS}}}Relationship",
+                        {
+                            "Id": new_rid,
+                            "Type": REL_IMAGE,
+                            "Target": rel_target,
+                        },
+                    )
+                    rel_map[new_rid] = new_part
+                    replaced_rids.add(rid)
+                    blip.attrib[f"{{{R_NS}}}embed"] = new_rid
+                    rel_modified = True
+
+                # Preserve any negative outset attributes while clearing cropped positive sides
+                for side_key, side_val in (("l", l_u), ("t", t_u), ("r", r_u), ("b", b_u)):
+                    if side_val >= 0:
+                        srect.attrib.pop(side_key, None)
+                if not srect.attrib:
+                    bf.remove(srect)
                 modified = True
+
+        if rel_modified and rel_root is not None:
+            # Drop superseded image relationships that are no longer referenced anywhere in this XML part
+            still_referenced_rids: set[str] = set()
+            for el in root.iter():
+                for ak, av in el.attrib.items():
+                    if ak.startswith(f"{{{R_NS}}}"):
+                        still_referenced_rids.add(av)
+            kept_rels = [
+                r_el
+                for r_el in list(rel_root)
+                if not (
+                    r_el.tag == f"{{{OPC_REL_NS}}}Relationship"
+                    and r_el.attrib.get("Id") in replaced_rids
+                    and r_el.attrib.get("Id") not in still_referenced_rids
+                )
+            ]
+            rel_root[:] = kept_rels
+            entries[rpath] = _serialize_xml(rel_root, default_ns=OPC_REL_NS)
 
         if modified:
             default_ns = SML_NS if name.startswith("xl/") else None
             entries[name] = _serialize_xml(root, default_ns=default_ns)
+
+    if created_new_png:
+        ct_root = ET.fromstring(entries["[Content_Types].xml"])
+        has_png_default = any(
+            _local_name(ch.tag) == "Default" and (ch.attrib.get("Extension") or "").lower() == "png"
+            for ch in ct_root
+        )
+        if not has_png_default:
+            ET.SubElement(ct_root, f"{{{CT_NS}}}Default", {"Extension": "png", "ContentType": "image/png"})
+            entries["[Content_Types].xml"] = _serialize_xml(ct_root, default_ns=CT_NS)
 
     # 5. Strip PNG metadata chunks (`tEXt`/`iTXt`/`zTXt`/`eXIf`/`tIME`) from all remaining PNGs
     for name in sorted(entries.keys()):
@@ -2348,7 +2459,7 @@ def _run_soffice_pdf_export_and_audit(
     proc = subprocess.run(
         [
             "soffice",
-            f"-env:UserInstallation=file://{profile_dir}",
+            f"-env:UserInstallation={profile_dir.resolve().as_uri()}",
             "--headless",
             "--norestore",
             "--convert-to",

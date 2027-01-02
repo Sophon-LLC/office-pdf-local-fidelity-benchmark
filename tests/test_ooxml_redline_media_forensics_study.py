@@ -37,6 +37,7 @@ class TestPhase19OoxmlRedlineMediaForensics(unittest.TestCase):
                 self.assertEqual(names, sorted(names), f"{a.scenario_id} ZIP members not sorted")
                 for zi in infos:
                     self.assertEqual(zi.date_time, p19.DETERMINISTIC_ZIP_DT)
+                    self.assertEqual(zi.create_system, 3)
 
     def test_png_codec_filters_jpeg_com_and_fail_closed_malformed_inputs(self) -> None:
         # Build PNG with text + itxt chunks and verify round-trip decode
@@ -167,7 +168,7 @@ class TestPhase19OoxmlRedlineMediaForensics(unittest.TestCase):
             self.assertTrue(strict_audit["visible_text_preserved"])
 
         # End-to-end live check: exporting the strictly cropped DOCX to PDF yields 120x60 with 0 crimson pixels
-        if shutil.which("soffice") and shutil.which("pdfimages") and shutil.which("qpdf"):
+        if all(shutil.which(t) for t in ("soffice", "pdfimages", "qpdf", "pdftotext", "pdfinfo")):
             spec_docx = specs["P19-DOCX-SRCRECT-MEDIA"]
             san_spec = p19.ScenarioSpec(
                 scenario_id="P19-DOCX-SRCRECT-MEDIA-SAN",
@@ -191,6 +192,167 @@ class TestPhase19OoxmlRedlineMediaForensics(unittest.TestCase):
                 self.assertEqual(res["pdf_extracted_crimson_pixels"], 0)
                 self.assertEqual(res["pdf_image_dimensions"], [[120, 60]])
                 self.assertFalse(res["leak_detected"])
+
+    def test_shared_media_crop_isolation_and_negative_src_rect_outset(self) -> None:
+        # (a) DOCX with TWO <pic:blipFill> referencing the SAME word/media/image1.png with b="50000":
+        #     both cropped parts must be 120x60 (NEVER double-cropped to 120x30!) and original uncropped PNG dropped.
+        secret_png = p19._make_bicolor_secret_png("CANARY_SHARED_DOUBLE_CROP")
+        docx_body = (
+            "<w:p><w:r><w:t>Shared Media Calibration</w:t></w:r></w:p>"
+            + p19._docx_drawing_paragraph("rIdImg1", cx=1143000, cy=571500, src_rect_attrs='b="50000"')
+            + p19._docx_drawing_paragraph("rIdImg1", cx=1143000, cy=571500, src_rect_attrs='b="50000"')
+            + "<w:sectPr/>"
+        )
+        shared_docx = p19.make_deterministic_zip(
+            p19._build_base_docx_entries(
+                docx_body,
+                extra_doc_rels=f'<Relationship Id="rIdImg1" Type="{p19.REL_IMAGE}" Target="media/image1.png"/>',
+                extra_defaults='<Default Extension="png" ContentType="image/png"/>',
+                extra_entries={"word/media/image1.png": secret_png},
+            )
+        )
+        san_docx = p19.sanitize_ooxml_strict(shared_docx)
+        san_docx_entries = p19.read_zip_entries(san_docx)
+        self.assertNotIn("word/media/image1.png", san_docx_entries)
+        self.assertIn("word/media/image1_crop1.png", san_docx_entries)
+        self.assertIn("word/media/image1_crop2.png", san_docx_entries)
+        docx_audit = p19.audit_ooxml_bytes(
+            san_docx,
+            ext="docx",
+            visible_text="Shared Media Calibration",
+            expected_hidden_canaries=("CANARY_SHARED_DOUBLE_CROP",),
+        )
+        self.assertTrue(docx_audit["opc_valid"])
+        self.assertEqual(docx_audit["png_dimensions"], [[120, 60], [120, 60]])
+        self.assertEqual(docx_audit["embedded_png_crimson_pixels"], 0)
+        self.assertFalse(docx_audit["leak_detected"])
+
+        # (b) PPTX slide1 cropped (b="50000") + slide2 UNCROPPED referencing the same ppt/media/image1.png:
+        #     slide1 gets a separate 120x60 cropped part (0 crimson px) while slide2 preserves full 120x120!
+        shared_pptx_entries: dict[str, bytes | str] = {
+            "[Content_Types].xml": (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                f'<Types xmlns="{p19.CT_NS}">'
+                '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                '<Default Extension="xml" ContentType="application/xml"/>'
+                '<Default Extension="png" ContentType="image/png"/>'
+                '<Override PartName="/ppt/presentation.xml" '
+                'ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'
+                '<Override PartName="/ppt/slides/slide1.xml" '
+                'ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>'
+                '<Override PartName="/ppt/slides/slide2.xml" '
+                'ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>'
+                "</Types>"
+            ),
+            "_rels/.rels": (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                f'<Relationships xmlns="{p19.OPC_REL_NS}">'
+                f'<Relationship Id="rId1" Type="{p19.REL_OFFICE_DOC}" Target="ppt/presentation.xml"/>'
+                "</Relationships>"
+            ),
+            "ppt/presentation.xml": (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                f'<p:presentation xmlns:p="{p19.P_NS}" xmlns:r="{p19.R_NS}">'
+                '<p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst>'
+                '<p:sldSz cx="9144000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/>'
+                "</p:presentation>"
+            ),
+            "ppt/_rels/presentation.xml.rels": (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                f'<Relationships xmlns="{p19.OPC_REL_NS}">'
+                f'<Relationship Id="rId1" Type="{p19.REL_SLIDE}" Target="slides/slide1.xml"/>'
+                f'<Relationship Id="rId2" Type="{p19.REL_SLIDE}" Target="slides/slide2.xml"/>'
+                "</Relationships>"
+            ),
+            "ppt/slides/_rels/slide1.xml.rels": (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                f'<Relationships xmlns="{p19.OPC_REL_NS}">'
+                f'<Relationship Id="rIdImg1" Type="{p19.REL_IMAGE}" Target="../media/image1.png"/>'
+                "</Relationships>"
+            ),
+            "ppt/slides/_rels/slide2.xml.rels": (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                f'<Relationships xmlns="{p19.OPC_REL_NS}">'
+                f'<Relationship Id="rIdImg1" Type="{p19.REL_IMAGE}" Target="../media/image1.png"/>'
+                "</Relationships>"
+            ),
+            "ppt/slides/slide1.xml": (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                f'<p:sld xmlns:p="{p19.P_NS}" xmlns:a="{p19.A_NS}" xmlns:r="{p19.R_NS}">'
+                "<p:cSld><p:spTree>"
+                '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>'
+                '<p:pic><p:nvPicPr><p:cNvPr id="2" name="P1"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>'
+                '<p:blipFill><a:blip r:embed="rIdImg1"/><a:srcRect b="50000"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+                '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1143000" cy="571500"/></a:xfrm></p:spPr></p:pic>'
+                "</p:spTree></p:cSld></p:sld>"
+            ),
+            "ppt/slides/slide2.xml": (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                f'<p:sld xmlns:p="{p19.P_NS}" xmlns:a="{p19.A_NS}" xmlns:r="{p19.R_NS}">'
+                "<p:cSld><p:spTree>"
+                '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>'
+                '<p:pic><p:nvPicPr><p:cNvPr id="2" name="P2"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>'
+                '<p:blipFill><a:blip r:embed="rIdImg1"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+                '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1143000" cy="1143000"/></a:xfrm></p:spPr></p:pic>'
+                "</p:spTree></p:cSld></p:sld>"
+            ),
+            "ppt/media/image1.png": secret_png,
+        }
+        san_pptx = p19.sanitize_ooxml_strict(p19.make_deterministic_zip(shared_pptx_entries))
+        san_pptx_entries = p19.read_zip_entries(san_pptx)
+        self.assertIn("ppt/media/image1.png", san_pptx_entries)
+        self.assertIn("ppt/media/image1_crop1.png", san_pptx_entries)
+        p_full = p19.parse_png(san_pptx_entries["ppt/media/image1.png"])
+        p_crop = p19.parse_png(san_pptx_entries["ppt/media/image1_crop1.png"])
+        self.assertEqual((p_full["width"], p_full["height"]), (120, 120))
+        self.assertEqual(p_full["metadata_chunks"], [])
+        self.assertEqual((p_crop["width"], p_crop["height"]), (120, 60))
+        self.assertEqual(p19.count_crimson_pixels_in_rows(p_crop["rgb_rows"]), 0)
+
+        # (c) Negative <a:srcRect> outset preservation (pure outset skipped; mixed preserves negative side)
+        mixed_body = (
+            "<w:p><w:r><w:t>Negative Outset Calibration</w:t></w:r></w:p>"
+            + p19._docx_drawing_paragraph("rIdImg1", cx=1143000, cy=571500, src_rect_attrs='l="-10000" b="50000"')
+            + "<w:sectPr/>"
+        )
+        mixed_docx = p19.make_deterministic_zip(
+            p19._build_base_docx_entries(
+                mixed_body,
+                extra_doc_rels=f'<Relationship Id="rIdImg1" Type="{p19.REL_IMAGE}" Target="media/image1.png"/>',
+                extra_defaults='<Default Extension="png" ContentType="image/png"/>',
+                extra_entries={"word/media/image1.png": secret_png},
+            )
+        )
+        san_mixed = p19.sanitize_ooxml_strict(mixed_docx)
+        san_mixed_entries = p19.read_zip_entries(san_mixed)
+        doc_xml_str = san_mixed_entries["word/document.xml"].decode("utf-8")
+        self.assertIn('l="-10000"', doc_xml_str)
+        self.assertNotIn('b="50000"', doc_xml_str)
+        p_mixed = p19.parse_png(san_mixed_entries["word/media/image1.png"])
+        self.assertEqual((p_mixed["width"], p_mixed["height"]), (120, 60))
+        self.assertEqual(p19.count_crimson_pixels_in_rows(p_mixed["rgb_rows"]), 0)
+
+        pure_outset_body = (
+            "<w:p><w:r><w:t>Pure Negative Outset</w:t></w:r></w:p>"
+            + p19._docx_drawing_paragraph("rIdImg1", cx=1143000, cy=1143000, src_rect_attrs='l="-10000" t="-5000"')
+            + "<w:sectPr/>"
+        )
+        pure_outset_docx = p19.make_deterministic_zip(
+            p19._build_base_docx_entries(
+                pure_outset_body,
+                extra_doc_rels=f'<Relationship Id="rIdImg1" Type="{p19.REL_IMAGE}" Target="media/image1.png"/>',
+                extra_defaults='<Default Extension="png" ContentType="image/png"/>',
+                extra_entries={"word/media/image1.png": secret_png},
+            )
+        )
+        san_outset = p19.sanitize_ooxml_strict(pure_outset_docx)
+        san_outset_entries = p19.read_zip_entries(san_outset)
+        outset_doc_xml = san_outset_entries["word/document.xml"].decode("utf-8")
+        self.assertIn('l="-10000"', outset_doc_xml)
+        self.assertIn('t="-5000"', outset_doc_xml)
+        p_outset = p19.parse_png(san_outset_entries["word/media/image1.png"])
+        self.assertEqual((p_outset["width"], p_outset["height"]), (120, 120))
+        self.assertEqual(p_outset["metadata_chunks"], [])
 
     def test_committed_artifacts_strict_parity_clean_control_and_monotonicity(self) -> None:
         report = p19.verify_committed_artifacts()
